@@ -19,6 +19,15 @@ export interface RoutineSlot {
    * when nothing was chosen before.
    */
   exercise_ids: readonly [string, ...string[]];
+  /**
+   * With several variants: what Home calls the choice. Later sessions reuse
+   * the variant the latest finished session of this routine used.
+   */
+  choice?: {
+    label: string;
+    /** No default before the first choice: the owner picks one (the dip, §5). */
+    ask_first?: true;
+  };
   /** Rows the preset starts with. An extra set goes in with Add set. */
   sets: number;
   target: Target;
@@ -40,11 +49,13 @@ function main(
   sets: number,
   min: number,
   max: number,
+  choice?: RoutineSlot["choice"],
 ): RoutineSlot {
   return {
     slot: String(slot),
     kind: "main",
     exercise_ids,
+    ...(choice ? { choice } : {}),
     sets,
     target: { min, max, unit: "reps" },
     rest_sec: slot <= 2 ? LONG_REST : SHORT_REST,
@@ -66,6 +77,7 @@ export const ROUTINES: Readonly<Record<RoutineKey, Routine>> = {
         slot: "finisher",
         kind: "finisher",
         exercise_ids: ["copenhagen_plank", "adductor_squeeze"],
+        choice: { label: "Finisher" },
         sets: 1,
         target: { min: 15, max: 20, unit: "seconds" },
         rest_sec: SHORT_REST,
@@ -78,11 +90,12 @@ export const ROUTINES: Readonly<Record<RoutineKey, Routine>> = {
     slots: [
       main(1, ["seated_machine_row"], 3, 6, 10),
       // The owner picks the dip on the first B; later Bs reuse the latest.
-      main(2, ["chest_dip_machine", "chest_dip_bw"], 3, 10, 15),
+      main(2, ["chest_dip_machine", "chest_dip_bw"], 3, 10, 15, { label: "Dip", ask_first: true }),
       main(3, ["leg_press"], 2, 10, 15),
       main(4, ["seated_db_overhead_press"], 2, 8, 10),
       main(5, ["db_bicep_curl"], 2, 10, 15),
-      main(6, ["standing_calf_raise", "leg_press_calf_raise"], 2, 12, 15),
+      main(6, ["standing_calf_raise", "leg_press_calf_raise"], 2, 12, 15, { label: "Calf raise" }),
+      // Part of B, skipped by leaving it unchecked: never a third workout.
       {
         slot: "optional",
         kind: "optional",

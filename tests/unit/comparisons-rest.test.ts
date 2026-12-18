@@ -13,10 +13,13 @@ import {
   type DraftAction,
   type DraftState,
 } from "../../src/domain/draft.ts";
+import { catalogueDefinition } from "../../src/domain/exercises.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { loggableExerciseIds, summarize } from "../../src/domain/summaries.ts";
 import type { Workout } from "../../src/domain/types.ts";
 import { hold, lift, sets, timed, workout } from "./helpers.ts";
+
+const legPress = catalogueDefinition("leg_press")!;
 
 const T0 = Date.parse("2026-03-02T17:00:00Z");
 let keys = 0;
@@ -148,6 +151,6 @@ test("rest: the remembered rest replaces the routine's, and a change applies to 
 });
 
 test("rest: an added exercise takes its remembered rest", () => {
-  const state = run(start(history), { type: "add_exercise", exercise_id: "leg_press", previous: null, rest_sec: 75 });
+  const state = run(start(history), { type: "add_exercise", exercise: legPress, previous: null, rest_sec: 75 });
   assert.equal(state.draft.exercises.at(-1)?.rest_sec, 75);
 });

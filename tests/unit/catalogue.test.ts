@@ -34,7 +34,11 @@ test("each preset has 14 main working sets and the §5 rest times", () => {
 test("routines hold no loads", () => {
   for (const routine of Object.values(ROUTINES)) {
     for (const slot of routine.slots) {
-      assert.deepEqual(Object.keys(slot).sort(), ["exercise_ids", "kind", "rest_sec", "sets", "slot", "target"]);
+      const keys = ["exercise_ids", "kind", "rest_sec", "sets", "slot", "target"];
+      // A slot with variants names its choice, and only that.
+      if (slot.exercise_ids.length > 1) keys.unshift("choice");
+      assert.deepEqual(Object.keys(slot).sort(), keys);
+      if (slot.choice) assert.deepEqual(Object.keys(slot.choice).filter((key) => key !== "ask_first"), ["label"]);
       assert.deepEqual(Object.keys(slot.target).sort(), ["max", "min", "unit"]);
     }
   }

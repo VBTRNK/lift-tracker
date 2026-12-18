@@ -2,6 +2,8 @@
 // CHECKs cover the row; this covers the `exercises` jsonb, which Postgres
 // stores as given.
 
+import { catalogueExercise } from "./catalogue.ts";
+import { customIdFits } from "./exercises.ts";
 import type { Workout } from "./types.ts";
 
 /** Upper bounds for a set's values; the importer checks them per row. */
@@ -92,6 +94,17 @@ export function validateWorkout(workout: unknown): string[] {
       }
     } else if ("timing" in entry) {
       fail(`${at}.timing`, "only for a timed exercise");
+    }
+    // One ID, one metric (ADR-014): a catalogue ID keeps the catalogue's,
+    // and a custom ID names its own, so no two metrics share a history.
+    if (typeof entry.exercise_id === "string") {
+      const timing = metric === "duration" ? (entry.timing as "per_side" | "single") : undefined;
+      const known = catalogueExercise(entry.exercise_id);
+      if (known && (known.metric_type !== metric || (known.metric_type === "duration" && known.timing !== timing))) {
+        fail(`${at}.metric_type`, `the catalogue's for ${entry.exercise_id}`);
+      } else if (!customIdFits(entry.exercise_id, metric, timing)) {
+        fail(`${at}.exercise_id`, "a custom ID made for this metric");
+      }
     }
     if (!Array.isArray(entry.sets) || entry.sets.length === 0) {
       return fail(`${at}.sets`, "at least one set");

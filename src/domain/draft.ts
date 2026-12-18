@@ -4,15 +4,18 @@
 // Values are kept as typed text, so a half-typed "7," survives a refresh;
 // they become numbers only when compared or finished.
 
-import { catalogueExercise } from "./catalogue.ts";
 import { parseCount, parseDecimal } from "./decimal.ts";
+import { catalogueDefinition, unitLabelFor, type ExerciseDefinition } from "./exercises.ts";
 import { formatDecimal } from "./format.ts";
+import { compareByStart } from "./history.ts";
 import { previousFor, type PreviousPerformance } from "./previous.ts";
-import type { Routine, Target } from "./routines.ts";
+import { repeatCustom } from "./rotation.ts";
+import type { Routine, RoutineSlot, Target } from "./routines.ts";
 import type {
   DraftExercise,
   ExerciseEntry,
   LoggedSet,
+  RoutineKey,
   TimingConvention,
   Workout,
   WorkoutOrigin,
@@ -111,7 +114,8 @@ export type DraftAction =
   | { type: "toggle_warmup"; exercise: string; set: string }
   | { type: "add_set"; exercise: string }
   | { type: "remove_set"; exercise: string; set: string }
-  | { type: "add_exercise"; exercise_id: string; previous: PreviousPerformance | null; rest_sec?: number }
+  /** A catalogue or custom exercise (ADR-014), with one row. */
+  | { type: "add_exercise"; exercise: ExerciseDefinition; previous: PreviousPerformance | null; rest_sec?: number }
   /** The rest after this exercise's sets; the running countdown keeps its time. */
   | { type: "set_rest"; exercise: string; rest_sec: number }
   | { type: "remove_exercise"; exercise: string }
@@ -164,13 +168,11 @@ function prefilledSet(
 
 function exerciseFrom(
   key: string,
-  exerciseId: string,
+  entry: ExerciseDefinition,
   rows: number,
   previous: PreviousPerformance | null,
   plan: { target: Target | null; rest_sec: number },
 ): LocalExercise {
-  const entry = catalogueExercise(exerciseId);
-  if (!entry) throw new Error(`Not in the catalogue: ${exerciseId}`);
   const base = {
     key,
     exercise_id: entry.id,
@@ -187,16 +189,124 @@ function exerciseFrom(
     : { ...base, metric_type: entry.metric_type, sets };
 }
 
+function definition(id: string): ExerciseDefinition {
+  const entry = catalogueDefinition(id);
+  if (!entry) throw new Error(`Not in the catalogue: ${id}`);
+  return entry;
+}
+
+/** A slot with variants to choose from, as Home offers it. */
+export interface SlotChoice {
+  slot: string;
+  label: string;
+  options: { id: string; label: string }[];
+  /** The variant the latest finished session of this routine used, if any. */
+  remembered: string | null;
+  /** Nothing is preselected until the first choice. */
+  ask_first: boolean;
+}
+
 /**
- * Workout A or B as a new draft's content. The routine fixes the rows; the
- * first prescribed session (no earlier finished workout of this routine)
- * starts blank, and later ones prefill from each variant's last performance
- * of any source (B5). Variant choices are S4's: each slot takes its first.
+ * What Home needs to start Workout A or B without the history: whether it
+ * prefills, each variant's Previous, and the variant choices. Serializable.
  */
-export function presetTemplate(routine: Routine, history: readonly Workout[]): DraftTemplate {
+export interface PresetPlan {
+  routine_key: RoutineKey;
+  /**
+   * False on the first prescribed session of the routine (no earlier
+   * finished workout of it): loads start blank (D2).
+   */
+  prefill: boolean;
+  /** Each variant's last performance of any source; empty without prefill. */
+  previous: Record<string, PreviousPerformance | null>;
+  choices: SlotChoice[];
+}
+
+/** The variant the latest finished session of `routine` used in this slot. */
+function rememberedVariant(history: readonly Workout[], routine: Routine, slot: RoutineSlot): string | null {
+  let latest: Workout | null = null;
+  let chosen: string | null = null;
+  for (const workout of history) {
+    if (workout.source !== "preset" || workout.routine_key !== routine.key) continue;
+    const used = workout.exercises.find((entry) => slot.exercise_ids.includes(entry.exercise_id));
+    if (!used) continue;
+    if (latest === null || compareByStart(workout, latest) > 0) {
+      latest = workout;
+      chosen = used.exercise_id;
+    }
+  }
+  return chosen;
+}
+
+export function presetPlan(routine: Routine, history: readonly Workout[]): PresetPlan {
   const prefill = history.some(
     (workout) => workout.source === "preset" && workout.routine_key === routine.key,
   );
+  const previous: Record<string, PreviousPerformance | null> = {};
+  if (prefill) {
+    for (const slot of routine.slots) {
+      for (const id of slot.exercise_ids) previous[id] = previousFor(history, id);
+    }
+  }
+  const choices = routine.slots.flatMap((slot): SlotChoice[] =>
+    slot.exercise_ids.length > 1
+      ? [
+          {
+            slot: slot.slot,
+            label: slot.choice?.label ?? `Slot ${slot.slot}`,
+            options: slot.exercise_ids.map((id) => ({ id, label: definition(id).label })),
+            remembered: rememberedVariant(history, routine, slot),
+            ask_first: slot.choice?.ask_first === true,
+          },
+        ]
+      : [],
+  );
+  return { routine_key: routine.key, prefill, previous, choices };
+}
+
+/** The variant each slot starts with: the owner's pick, else the remembered one, else the first. */
+export function chosenVariants(plan: PresetPlan, picked: Readonly<Record<string, string>>): Record<string, string | null> {
+  const result: Record<string, string | null> = {};
+  for (const choice of plan.choices) {
+    const pick = picked[choice.slot];
+    const valid = (id: string | null | undefined): id is string =>
+      typeof id === "string" && choice.options.some((option) => option.id === id);
+    result[choice.slot] = valid(pick)
+      ? pick
+      : valid(choice.remembered)
+        ? choice.remembered
+        : choice.ask_first
+          ? null
+          : choice.options[0].id;
+  }
+  return result;
+}
+
+/** The choices that still need the owner: asked on the first session, and not picked. */
+export function missingChoices(plan: PresetPlan, picked: Readonly<Record<string, string>>): SlotChoice[] {
+  const chosen = chosenVariants(plan, picked);
+  return plan.choices.filter((choice) => chosen[choice.slot] === null);
+}
+
+/**
+ * Workout A or B as a new draft's content. The routine fixes the rows; the
+ * first prescribed session starts blank, and later ones prefill from each
+ * variant's last performance of any source (B5). Null while a choice the
+ * owner must make is missing.
+ */
+export function templateFromPlan(
+  routine: Routine,
+  plan: PresetPlan,
+  picked: Readonly<Record<string, string>> = {},
+): DraftTemplate | null {
+  if (plan.routine_key !== routine.key) throw new Error("The plan is for another routine");
+  const chosen = chosenVariants(plan, picked);
+  const ids: string[] = [];
+  for (const slot of routine.slots) {
+    const id = slot.exercise_ids.length > 1 ? chosen[slot.slot] : slot.exercise_ids[0];
+    if (!id) return null;
+    ids.push(id);
+  }
   return {
     version: DRAFT_VERSION,
     source: "preset",
@@ -204,16 +314,79 @@ export function presetTemplate(routine: Routine, history: readonly Workout[]): D
     import_key: null,
     title: routine.title,
     note: "",
-    prefill,
+    prefill: plan.prefill,
     timer: null,
     submission: null,
     exercises: routine.slots.map((slot, i) => {
-      const id = slot.exercise_ids[0];
-      const previous = prefill ? previousFor(history, id) : null;
-      return exerciseFrom(`e${i}`, id, slot.sets, previous, {
+      const previous = plan.prefill ? (plan.previous[ids[i]] ?? null) : null;
+      return exerciseFrom(`e${i}`, definition(ids[i]), slot.sets, previous, {
         target: slot.target,
         rest_sec: slot.rest_sec,
       });
+    }),
+  };
+}
+
+/** `templateFromPlan` from the history; throws while a required choice is missing. */
+export function presetTemplate(
+  routine: Routine,
+  history: readonly Workout[],
+  picked: Readonly<Record<string, string>> = {},
+): DraftTemplate {
+  const template = templateFromPlan(routine, presetPlan(routine, history), picked);
+  if (!template) throw new Error(`Choose the variants first: ${routine.key}`);
+  return template;
+}
+
+/** A custom workout: a title and no exercises yet (§4 "Custom"). */
+export function customTemplate(title: string): DraftTemplate {
+  return {
+    version: DRAFT_VERSION,
+    source: "custom",
+    routine_key: null,
+    import_key: null,
+    title: title.trim(),
+    note: "",
+    // Added exercises prefill from their last performance; D2 is about A and B.
+    prefill: true,
+    timer: null,
+    submission: null,
+    exercises: [],
+  };
+}
+
+/**
+ * A finished custom session again (§4 "Custom", S1's `repeatCustom`): its
+ * title, exercise order, set counts, warm-up flags and values, every row
+ * unchecked and editable. The note and exercises without sets are left out,
+ * and the original is not touched. The caller gives it a new ID and start.
+ */
+export function repeatTemplate(original: Workout): DraftTemplate {
+  const copy = repeatCustom(original, original.id, original.started_at);
+  return {
+    ...customTemplate(copy.title),
+    exercises: copy.exercises.map((entry, i): LocalExercise => {
+      const key = `e${i}`;
+      const timing = entry.metric_type === "duration" ? entry.timing : undefined;
+      const base = {
+        key,
+        exercise_id: entry.exercise_id,
+        label: entry.label,
+        unit_label: catalogueDefinition(entry.exercise_id)?.unit_label ?? unitLabelFor(entry.metric_type, timing),
+        target: null,
+        rest_sec: DEFAULT_REST_SEC,
+        sets: entry.sets.map((set, j) => ({
+          key: `${key}s${j}`,
+          is_warmup: set.is_warmup,
+          done: false,
+          weight: set.weight_kg === null ? "" : formatDecimal(set.weight_kg),
+          reps: set.reps === null ? "" : String(set.reps),
+          duration: set.duration_sec === null ? "" : String(set.duration_sec),
+        })),
+      };
+      return entry.metric_type === "duration"
+        ? { ...base, metric_type: "duration", timing: entry.timing }
+        : { ...base, metric_type: entry.metric_type };
     }),
   };
 }
@@ -526,7 +699,7 @@ export function applyDraftAction(
     }
     case "add_exercise": {
       const previous = draft.prefill ? action.previous : null;
-      const entry = exerciseFrom(ctx.newKey(), action.exercise_id, 1, previous, {
+      const entry = exerciseFrom(ctx.newKey(), action.exercise, 1, previous, {
         target: null,
         rest_sec: clampRest(action.rest_sec ?? DEFAULT_REST_SEC),
       });

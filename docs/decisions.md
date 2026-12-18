@@ -284,8 +284,7 @@ Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
 Date: 2026-12-18 (#7, S3). Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
-  with none, one tap starts Workout A. The preset choice and the rotation
-  arrive with Workout B (S4). Discarding a draft and deleting a workout
+  what it offers without one is ADR-014. Discarding a draft and deleting a workout
   warn inline, with Cancel beside the action; no modal opens between sets.
 - The draft is kept as typed text, so a half-typed `7,` survives a reload,
   in localStorage under `lift-tracker:draft:v1:<user id>`, the id coming
@@ -344,3 +343,46 @@ Date: 2026-12-18 (#7, S3). Applies ADR-007 and ADR-008.
   `style-src` doesn't govern; no CSP violation is reported.
 - The manifest is `src/app/manifest.ts`; `scripts/generate-icons.mjs`
   draws the icons inside the maskable safe zone.
+
+## ADR-014 — Presets, variant choices and custom workouts
+
+Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
+
+- Without a draft, Home suggests the opposite of the latest finished preset
+  (`nextPreset`) and offers the other one and a custom workout. Before any
+  preset is finished, the owner picks. Custom and imported sessions never
+  change the turn.
+- A routine slot with variants names its choice (B's dip and calf raise,
+  A's finisher). Home preselects the variant the latest finished session of
+  that routine logged, marked "last time", derived from history with
+  nothing stored; a B that skipped the dip leaves the dip before it in
+  effect. The dip has no default until the first B: Start asks for it. The
+  choice is made before the draft exists, so the draft and finish state
+  machines are unchanged. Swapping later is a manual edit: Remove exercise,
+  then Add, which gives one row, no target and the general rest.
+- The first B starts blank like the first A (D2). B's optional exercise is
+  a slot of B, skipped by leaving it unchecked.
+- One exercise ID has one metric. A catalogue ID is saved only with the
+  catalogue's metric and timing. A new custom exercise's ID holds its
+  metric and its name (`custom:reps:hipthrust`; kinds `reps`, `bw`,
+  `hold`, `hold_side`), so two devices that name one exercise with
+  different metrics before either saves keep two histories, and the same
+  name with the same metric always continues one. The server refuses a
+  custom ID whose kind isn't the exercise's metric (`validateWorkout`).
+- A custom workout starts with a title and no exercises. A new name is
+  reduced to its letters and digits, as its ID's name part is, and
+  compared, so case, spaces, hyphens and punctuation, present, swapped or
+  left out, never split a history. It is compared with every exercise the
+  owner can log, and with Strong's spellings of catalogue ones
+  (`src/domain/strong-labels.ts`). One match is offered instead, keeping
+  its own ID; several are listed with their units for the owner to pick;
+  a name that means only the import-only dip (D5) is refused.
+- There is no exercises table. The picker is the catalogue, the owner's
+  custom exercises and the imported ones the catalogue doesn't map, each
+  in its own group and as last logged (`customExercises`), so it is the
+  same on every device once a workout with it is finished. Entries that
+  share a name show their unit. Historical catalogue IDs are never offered.
+- Repeat (finished custom sessions only) makes a new unchecked draft with
+  the title, order, set counts, warm-up flags and values, under a new ID and
+  start; the note and empty exercises are left out, and the original is
+  untouched. Like Start, it never replaces a draft that exists.

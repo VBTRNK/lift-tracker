@@ -6,10 +6,12 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { checkFinish, finishWorkout } from "@/app/actions/workouts";
 import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
 import { BottomBar } from "@/components/logger/bottom-bar";
+import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { CATALOGUE } from "@/domain/catalogue";
 import { rowComparisons } from "@/domain/comparisons";
+import { catalogueDefinition, type ExerciseDefinition } from "@/domain/exercises";
 import {
   applyDraftAction,
   buildSubmission,
@@ -35,6 +37,8 @@ import {
 interface Props {
   userId: string;
   summaries: ExerciseSummaries;
+  /** Exercises outside the catalogue found in finished workouts (ADR-014). */
+  customs: ExerciseDefinition[];
 }
 
 /** The active workout (§4). Opens only this owner's draft on this device. */
@@ -54,7 +58,7 @@ function Frame({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-2 pt-2 pb-48">{children}</main>;
 }
 
-function LoggerLoaded({ userId, summaries }: Props) {
+function LoggerLoaded({ userId, summaries, customs }: Props) {
   const [read] = useState(() => readDraft(userId));
   if (read.status !== "draft") {
     return (
@@ -75,6 +79,7 @@ function LoggerLoaded({ userId, summaries }: Props) {
     <Session
       userId={userId}
       summaries={summaries}
+      customs={customs}
       initialDraft={read.draft}
       initiallyStored={read.stored}
       initialStoredRev={read.storedRev}
@@ -104,6 +109,7 @@ type Phase =
 function Session({
   userId,
   summaries,
+  customs,
   initialDraft,
   initiallyStored,
   initialStoredRev,
@@ -122,7 +128,6 @@ function Session({
   const [serverProblems, setServerProblems] = useState<string[]>([]);
   const [discarding, setDiscarding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [adding, setAdding] = useState("");
   const [openSet, setOpenSet] = useState<string | null>(null);
   /** The revision storage holds of this draft, as this tab last wrote or read it. */
   const storedRev = useRef(initialStoredRev);
@@ -328,7 +333,29 @@ function Session({
   const rowProblems = problems.filter((problem) => problem.set_key).length;
   const generalProblems = problems.filter((problem) => !problem.set_key).map((problem) => problem.message);
   const checkedText = `${summary.done_sets} checked ${summary.done_sets === 1 ? "set" : "sets"}`;
-  const addable = [...CATALOGUE.values()].filter((entry) => !entry.historical && summaries[entry.id]);
+  const catalogue = useMemo(
+    () =>
+      [...CATALOGUE.values()].flatMap((entry) => {
+        const definition = entry.historical ? undefined : catalogueDefinition(entry.id);
+        return definition ? [definition] : [];
+      }),
+    [],
+  );
+  // New custom exercises in this draft join the ones from finished workouts.
+  const pickable = useMemo(() => {
+    const byId = new Map(customs.map((entry) => [entry.id, entry]));
+    for (const entry of draft.exercises) {
+      if (CATALOGUE.has(entry.exercise_id) || byId.has(entry.exercise_id)) continue;
+      const base = { id: entry.exercise_id, label: entry.label, unit_label: entry.unit_label };
+      byId.set(
+        entry.exercise_id,
+        entry.metric_type === "duration"
+          ? { ...base, metric_type: "duration", timing: entry.timing }
+          : { ...base, metric_type: entry.metric_type },
+      );
+    }
+    return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, "en"));
+  }, [customs, draft.exercises]);
 
   return (
     <Frame>
@@ -390,39 +417,21 @@ function Session({
           <UndoRow text={`${undo.exercise.label} removed`} dispatch={dispatch} />
         ) : null}
 
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-0 grow flex-col gap-1">
-            <span className="font-medium">Add an exercise</span>
-            <select
-              className="min-h-[44px] rounded-md border border-neutral-400 bg-white px-2 dark:border-neutral-600 dark:bg-neutral-900"
-              value={adding}
-              onChange={(event) => setAdding(event.target.value)}
-            >
-              <option value="">Choose…</option>
-              {addable.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={buttonSecondary}
-            disabled={adding === ""}
-            onClick={() => {
-              dispatch({
-                type: "add_exercise",
-                exercise_id: adding,
-                previous: summaries[adding]?.previous ?? null,
-                rest_sec: readRestDefaults(userId)[adding],
-              });
-              setAdding("");
-            }}
-          >
-            Add
-          </button>
-        </div>
+        {draft.exercises.length === 0 ? (
+          <p className="text-neutral-700 dark:text-neutral-300">No exercises yet. Add the first one below.</p>
+        ) : null}
+        <ExercisePicker
+          catalogue={catalogue}
+          customs={pickable}
+          onAdd={(exercise) =>
+            dispatch({
+              type: "add_exercise",
+              exercise,
+              previous: summaries[exercise.id]?.previous ?? null,
+              rest_sec: readRestDefaults(userId)[exercise.id],
+            })
+          }
+        />
 
         <label className="flex flex-col gap-1">
           <span className="font-medium">Session note (optional)</span>
