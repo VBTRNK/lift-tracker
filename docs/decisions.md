@@ -278,3 +278,69 @@ Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
   `npm run verify` starts a lean local stack on ports 5452x and runs them.
 - Rejected: a privileged server client (it bypasses RLS, ADR-003), and
   column-level `UPDATE` grants (RLS `with check` already pins `owner_id`).
+
+## ADR-013 — Home, the logger and the draft on the device
+
+Date: 2026-12-18 (#7, S3). Applies ADR-007 and ADR-008.
+
+- Home resumes this device's draft first and never replaces it silently;
+  with none, one tap starts Workout A. The preset choice and the rotation
+  arrive with Workout B (S4). Discarding a draft and deleting a workout
+  warn inline, with Cancel beside the action; no modal opens between sets.
+- The draft is kept as typed text, so a half-typed `7,` survives a reload,
+  in localStorage under `lift-tracker:draft:v1:<user id>`, the id coming
+  from `getUser()` (`src/lib/draft-storage.ts`). It is versioned, and one
+  this version can't read is never restored. When storage refuses a write,
+  an in-memory copy keeps the session going and the screen warns.
+- Several tabs may hold the draft. Each stored write carries a revision
+  and lands only over the revision that tab last stored; a new draft never
+  replaces one that exists, and a clear (discard, or the end of a saved
+  finish) removes only the draft and revision the tab last saw. A discard
+  confirmation is bound to the draft and revision it opened on, and closes
+  when another tab changes either. A tab whose write is refused, or that
+  hears another tab write, stops editing and offers Reload: the newer copy
+  always wins.
+- Prefill (`presetTemplate`): the first prescribed session of a routine
+  starts blank (D2). Later ones take each variant's Previous position by
+  position; a row past it takes the last load and leaves reps blank. Added
+  exercises follow the same rule. Decimals are shown with a comma.
+- Each row keeps its number among the exercise's working rows, with
+  labelled columns (Set, Previous, kg, Reps, Done) that stack into two
+  lines in a narrow card. A row is compared with the previous set at the
+  place it takes in the working order, and says so when that differs from
+  its number. Before Done a row shows the exercise best at its exact load,
+  and its place's best when lower; after Done, the record it set. Every
+  set of last time stays on the card under the dated Previous: sets no row
+  shows are listed with their place. Warm-up, the assisted sign and Remove
+  sit behind the set number, away from Done.
+- Removing a set or an exercise needs no confirmation: Undo restores the
+  last removal (one level, in memory), shown where it was removed.
+- Every exercise shows its rest, 15 s to 10 min in 15 s steps, and its
+  −15 s / +15 s change the next countdown and are remembered on the device
+  per exercise (`lift-tracker:rest:v1:<user id>`) for later workouts. The
+  countdown's deadline lives in the draft. Checking a complete working set
+  starts or replaces it; the bar's ±15 s change only that rest, counting
+  from the time left. At zero it vibrates once if the page is visible;
+  nothing rings on a locked screen.
+- Finish follows ADR-008. The frozen finish is sent only once the device
+  has stored it; when storage refuses, nothing is sent and the owner
+  chooses Try again (store, then send) or Back to editing. There is no
+  send without a stored copy. A stored frozen finish found on load is
+  retried once by itself; one held only in memory waits for Try again.
+  After a send with an unknown result, Back to editing first asks the
+  server by ID (`checkFinish`), and no answer keeps the draft locked;
+  after a refused local write nothing was sent, so it unlocks at once.
+  The logger never submits `strong_import`.
+- History is read on the server (`src/lib/history.ts`) in pages of 1,000
+  rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
+  The first request counts the rows and the read continues until it has
+  them all, so a smaller `max_rows` can't cut it short. The logger gets
+  only each exercise's Previous and records; Home lists the newest 20.
+- The only device is the owner's Pixel 8: layouts are checked at 412 px
+  wide with default text on `next build && next start`. Touch targets
+  have px minimums and text is in rem.
+  The rendered HTML carries no `style` attribute (B8). Next's route
+  announcer sets its one inline style through the CSSOM, which
+  `style-src` doesn't govern; no CSP violation is reported.
+- The manifest is `src/app/manifest.ts`; `scripts/generate-icons.mjs`
+  draws the icons inside the maskable safe zone.
