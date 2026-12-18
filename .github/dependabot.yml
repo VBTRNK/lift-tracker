@@ -26,3 +26,15 @@ updates:
           - patch
     commit-message:
       prefix: chore
+    # Majors that don't fit the stack yet. Revisit each when its reason no
+    # longer holds; remove the entry in that PR.
+    ignore:
+      # Types follow the runtime: Vercel and CI run Node 24 (package.json engines).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # eslint-config-next 16.5 supports TypeScript below 6.1 only.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # eslint-config-next 16.5's import, jsx-a11y and react plugins support ESLint 9 at most.
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
