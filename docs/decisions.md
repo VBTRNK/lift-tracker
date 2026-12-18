@@ -23,7 +23,7 @@ Date: 2026-12-18
   ADR-002.
 - Backend: shared Supabase project, schema `lift_tracker`, RLS on every
   table, server-authoritative writes, no Realtime. Data model: ADR-003. The
-  hosted migration route is an open setup decision.
+  hosted migration route was left open; ADR-004 settles it.
 
 ## ADR-002 — Stack and where the CSP lives
 
@@ -61,6 +61,68 @@ Date: 2026-12-18 (scaffold; owner's Decision 1: A)
   ownership, and a key that bypasses RLS would only add risk.
 - Personal data never enters this public repo; real imports are handled
   outside it, later.
-- Consequence: `.env.example` lists only the URL and publishable key. The
-  sign-in design (who may have an account) is decided with the first
-  feature, before any table exists.
+- Consequence: `.env.example` lists only the URL and publishable key. Who
+  may use the app: ADR-005.
+
+## ADR-004 — Hosted migrations through the shared workflow
+
+Date: 2026-12-18 (#1, owner's Decision 2: A). Follows `VBTRNK/cnc` ADR-010
+and `VBTRNK/tfh-admin` ADR-004; settles ADR-001's open migration route.
+
+- Migrations live in `supabase/migrations/`, named
+  `<version>_lift_tracker_<slug>.sql`, and reach the shared project only
+  through `apply-migrations` in `VBTRNK/supabase`, with a `lift_tracker_ref`
+  input (this repo's PR head SHA before merge). A plan holds one tool's
+  migrations; another tool's older pending batch goes first.
+- The first migration creates the schema (`create schema lift_tracker`); none
+  is created by hand. The owner adds `lift_tracker` to the Data API's exposed
+  schemas after it is applied, keeping the existing entries.
+- Order: this repo's PR, checks green → catalogue PR in `VBTRNK/supabase`
+  (byte-identical copy, verifier entry) merged by the owner →
+  `catalogue-parity` re-run here → a fresh KUT backup → dispatch. The first
+  approval runs the plan; the owner checks its files and that every line's
+  tool is `lift-tracker`. The second approval applies exactly that list. Then
+  the owner merges this repo's PR.
+- Not built yet: the `lift_tracker_ref` input and this repo's
+  `catalogue-parity` check arrive with the first migration, copied from
+  `VBTRNK/supabase#109` and tfh-admin.
+- Agents dispatch and check; the owner merges both PRs and gives both
+  approvals. Agents never push from a terminal. If the workflow cannot run,
+  only the owner may push from `VBTRNK/supabase`.
+- Rejected: owner-run `supabase db push` as the normal route. It applies
+  whatever is pending in the catalogue, other tools' migrations included,
+  with no reviewed plan, against the project that holds their data.
+
+## ADR-005 — Only the owner uses the app
+
+Date: 2026-12-18 (#1, owner's decision 2b)
+
+- Lift Tracker has exactly one user: the owner. Nobody else can read or
+  write anything, even with a valid account.
+- The shared project's Auth serves every VibeTrunk tool, and others need open
+  sign-up, so this is enforced in the `lift_tracker` schema, not in Auth
+  settings: an allow-list that only `postgres` can change (as tfh-admin's
+  admin grants), and RLS on every table that requires both ownership of the
+  row (`auth.uid()`) and a row on the allow-list. Signing in with any other
+  account shows nothing and changes nothing.
+- Rows still carry their owner's id (ADR-003), so the rules stay correct if a
+  second user is ever allowed; that would be a new decision.
+- Consequence: the first migration creates the allow-list with the schema,
+  and its tests prove that a second, signed-in account sees and changes
+  nothing.
+
+## ADR-006 — CI checks: verify and audit
+
+Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
+
+- `.github/workflows/verify.yml` runs on every PR and on `main`: `verify`
+  runs `npm run verify` (lint, typecheck, hook tests, build), and `audit`
+  runs `npm audit --audit-level=high` over all dependencies, dev tools
+  included, because they run on agents' machines. Both are required checks
+  on `main` next to `scan`.
+- Why: Dependabot opens npm PRs weekly; without a required build check, a
+  breaking bump would surface only as a failed deploy after the merge.
+- A new upstream advisory fails `audit` on every PR until it is fixed; that
+  is intended.
+- With the first migration, `verify` gains a local Supabase stack and the
+  RLS tests ADR-005 requires.
