@@ -17,10 +17,13 @@ import {
   type DraftState,
   type LocalDraft,
 } from "../../src/domain/draft.ts";
+import { catalogueDefinition } from "../../src/domain/exercises.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { summarize } from "../../src/domain/summaries.ts";
 import type { Workout } from "../../src/domain/types.ts";
 import { hold, lift, sets, timed, workout } from "./helpers.ts";
+
+const legPress = catalogueDefinition("leg_press")!;
 
 const T0 = Date.parse("2026-03-02T17:00:00Z");
 let keys = 0;
@@ -196,10 +199,10 @@ test("Add set copies the last row unchecked; an added exercise prefills only aft
   assert.deepEqual([added.weight, added.reps, added.done, added.is_warmup], ["40", "11", false, false]);
 
   const previous = { workout_id: "x", started_at: "2025-01-01T00:00:00Z", sets: sets(60, 10) };
-  const blank = run(state, { type: "add_exercise", exercise_id: "leg_press", previous });
+  const blank = run(state, { type: "add_exercise", exercise: legPress, previous });
   assert.equal(entry(blank, "leg_press").sets[0].weight, "", "first A: nothing adopted");
   const later = start([workout("2026-01-07T18:00:00Z", [lift(legCurl, sets(40, 12))], "A")]);
-  const prefilled = run(later, { type: "add_exercise", exercise_id: "leg_press", previous });
+  const prefilled = run(later, { type: "add_exercise", exercise: legPress, previous });
   assert.deepEqual([entry(prefilled, "leg_press").sets[0].weight, entry(prefilled, "leg_press").target], ["60", null]);
 });
 

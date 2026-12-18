@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DeleteWorkout } from "@/components/delete-workout";
+import { RepeatWorkout } from "@/components/repeat-workout";
 import { formatDate, formatSet } from "@/domain/format";
 import type { Workout } from "@/domain/types";
 
@@ -11,7 +12,15 @@ function setCount(workout: Workout): number {
 }
 
 /** A basic dated history, newest first, each workout expandable (§4). */
-export function HistoryList({ workouts, showAll }: { workouts: readonly Workout[]; showAll: boolean }) {
+export function HistoryList({
+  userId,
+  workouts,
+  showAll,
+}: {
+  userId: string;
+  workouts: readonly Workout[];
+  showAll: boolean;
+}) {
   const newestFirst = [...workouts].reverse();
   const shown = showAll ? newestFirst : newestFirst.slice(0, HISTORY_PREVIEW);
   return (
@@ -55,6 +64,7 @@ export function HistoryList({ workouts, showAll }: { workouts: readonly Workout[
                       ))}
                     </ul>
                     {workout.note ? <p className="whitespace-pre-wrap">{workout.note}</p> : null}
+                    {workout.source === "custom" ? <RepeatWorkout userId={userId} workout={workout} /> : null}
                     <DeleteWorkout id={workout.id} title={workout.title} date={date} />
                   </div>
                 </details>

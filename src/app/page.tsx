@@ -2,8 +2,9 @@ import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { HistoryList } from "@/components/history-list";
 import { HomePrimary } from "@/components/home-primary";
 import { PageShell } from "@/components/page-shell";
-import { presetTemplate } from "@/domain/draft";
+import { presetPlan } from "@/domain/draft";
 import { ROUTINES } from "@/domain/routines";
+import { nextPreset } from "@/domain/rotation";
 import { getAccess } from "@/lib/access";
 import { loadHistory } from "@/lib/history";
 
@@ -22,10 +23,11 @@ export default async function Home({
     <PageShell signedIn>
       <HomePrimary
         userId={access.userId}
-        template={presetTemplate(ROUTINES.A, history.workouts)}
+        plans={{ A: presetPlan(ROUTINES.A, history.workouts), B: presetPlan(ROUTINES.B, history.workouts) }}
+        suggested={nextPreset(history.workouts)}
         saved={params.saved === "1"}
       />
-      <HistoryList workouts={history.workouts} showAll={params.history === "all"} />
+      <HistoryList userId={access.userId} workouts={history.workouts} showAll={params.history === "all"} />
     </PageShell>
   );
 }
