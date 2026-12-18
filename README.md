@@ -9,7 +9,8 @@ Not live yet.
 
 An empty Next.js app shell: one placeholder page behind a strict,
 per-request Content-Security-Policy, plus the agent-safety and
-secret-hygiene layer. No features, sign-in or database tables yet.
+secret-hygiene layer. No features, sign-in or database tables yet. When they
+come, the app has one user, its owner.
 
 ## Local development
 

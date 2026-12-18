@@ -34,9 +34,9 @@ convenience.
   in `vercel.json`.
 - Every table has row-level security. Only the publishable key reaches the
   browser; the app has no secret key.
-- App data is private to its owner: every row belongs to one signed-in user,
-  and RLS lets only that user read or change it. No public, shared or
-  anonymous reads.
+- Only the owner uses the app (ADR-005). Every row belongs to one signed-in
+  user, and RLS lets that user read or change it only while they are on the
+  schema's allow-list. No public, shared or anonymous reads.
 - Personal data (real workout logs, exports, imports) never enters this
   public repo: not in code, fixtures, docs, issues or PRs. Tests use made-up
   data.
@@ -53,7 +53,8 @@ Changing a rule, invariant or public contract means recording it in
 
 ## Workspace and branches
 
-- `main` is protected: squash merges only, `scan` (gitleaks) must pass.
+- `main` is protected: squash merges only; `scan` (gitleaks), `verify` and
+  `audit` must pass.
   Branch (`feat/`, `fix/`, `docs/`, ...) and open a PR; the owner reviews and
   merges. Branches auto-delete on merge. Use conventional commit prefixes.
 - Never commit, push, deploy or change hosted state without the owner's
@@ -67,10 +68,13 @@ Never run `vercel deploy` or `vercel --prod` by hand unless asked.
 
 ## Database
 
-- The route for hosted migrations is not decided yet (see the "Open setup
-  decisions" issue). Until it is, a migration reaches the shared project only
-  as a local `supabase db push` from `VBTRNK/supabase`, run with the
-  owner's explicit OK. Never push from this repo.
+- Migrations are `supabase/migrations/<version>_lift_tracker_<slug>.sql` and
+  reach the shared project only through the `apply-migrations` workflow in
+  `VBTRNK/supabase`, in the order ADR-004 gives. The owner merges both PRs
+  and gives both approvals. Never push from this repo or a terminal.
+- The first migration creates the `lift_tracker` schema and the owner
+  allow-list (ADR-005), and brings the workflow's `lift_tracker_ref` input,
+  the `catalogue-parity` check and the RLS tests.
 - New code degrades gracefully against the old schema until its migration is
   live.
 

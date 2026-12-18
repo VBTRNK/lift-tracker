@@ -1,0 +1,45 @@
+name: verify
+
+# Every local check, plus a dependency audit (docs/decisions.md, ADR-006).
+# `verify` and `audit` are required checks on main next to `scan`. With the
+# first migration, `verify` gains a local Supabase stack and the RLS tests.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Lint, typecheck, hook tests and build
+        run: npm run verify
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Reject high-severity dependency findings
+        run: npm audit --audit-level=high
