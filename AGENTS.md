@@ -47,9 +47,10 @@ Changing a rule, invariant or public contract means recording it in
 ## Commands
 
 - `npm install`, `npm run dev`, `npm run build`, `npm run lint`,
-  `npm run typecheck`, `npm run test:hooks`.
+  `npm run typecheck`, `npm run test:hooks`, `npm test` (unit tests,
+  ADR-011), `npm run import:strong -- <path>` (local dry run, ADR-010).
 - `npm run verify` runs every local check (lint, typecheck, hook tests,
-  build); run it once per round of changes.
+  unit tests, build); run it once per round of changes.
 
 ## Workspace and branches
 

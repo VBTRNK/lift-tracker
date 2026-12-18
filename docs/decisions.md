@@ -126,3 +126,118 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
   is intended.
 - With the first migration, `verify` gains a local Supabase stack and the
   RLS tests ADR-005 requires.
+
+## ADR-007 — Workout data and records
+
+Date: 2026-12-18 (#7, owner's D2, D4, D5, D6)
+
+- One `workouts` row per finished workout; `exercises` is jsonb, validated on
+  the server (`src/domain/validate.ts`): ordered exercises with
+  `exercise_id`, `label`, `metric_type` (`weight_reps`, `bw_plus`,
+  `duration`) and, for `duration`, a timing convention (`per_side`,
+  `single`); ordered sets with `weight_kg`, `reps`, `duration_sec` and
+  `is_warmup`, inapplicable values null. Only completed sets are stored.
+- `source` fixes the rest: `preset` has `routine_key` A or B and no
+  `import_key`; `custom` has neither; `strong_import` has an `import_key` and
+  no `routine_key`.
+- `bw_plus` covers BW (0), added load (positive) and assistance (negative),
+  so assisted dips are negative loads on the BW dip, not their own ID. A
+  missing load is allowed on imported rows only.
+- Exercise IDs are stable forever (`src/domain/catalogue.ts`). Variants that
+  might differ get separate IDs; Strong's unqualified `Chest Dip` keeps its
+  own historical ID until its equipment is confirmed (D5).
+- Records and Previous are derived from the full finished history on every
+  read, never stored. Loads compare at hundredths with -0 as 0; a missing
+  load, BW, added load and assistance are distinct. The timed treadmill
+  entry is cardio, outside records and volume. There is no "best three-set session" (D6).
+- Weight is nullable, waist too, but a `body_metrics` row needs one (D4).
+- Starting loads are typed once and never stored: the first A and first B
+  start blank (D2). Routines hold targets, sets and rest only.
+
+## ADR-008 — Finish, recovery and deleting finished data
+
+Date: 2026-12-18 (#7, owner's D3)
+
+- A draft lives in owner-scoped localStorage, keyed by the server-verified
+  user id, and is restored only after that check.
+- On Finish the client freezes the submission (`id`, `started_at`,
+  `ended_at`, payload) and stores it before sending. A retry, also after a
+  reload, sends exactly that submission; the draft is locked meanwhile.
+- The server inserts. On a primary-key conflict it reads the stored row and
+  compares it with `compareFinishPayloads` (`src/domain/finish-equality.ts`):
+  timestamps as UTC milliseconds, exercises and sets in order, numbers parsed
+  first, loads at hundredths. Equal is success; different is a conflict shown
+  to the owner, and nothing is overwritten. No hash column.
+- A confirmed row, or an explicit discard, clears the draft and the
+  submission. If the server confirms no row exists for the ID, the draft
+  returns to editing with its contents intact.
+- Finished workouts are never edited (no `UPDATE` policy). A wrong one is
+  deleted behind one confirmation that states the effect on Previous,
+  records and attendance, with Cancel beside Delete (D3). A weigh-in can be
+  deleted the same way.
+
+## ADR-009 — Sign-in and the no-inline-style rule
+
+Date: 2026-12-18 (#7)
+
+- Server code identifies the user with `getUser()` or `getClaims()`, never
+  `getSession()`, whose contents come from the cookie unverified.
+- Sign-out is `signOut({ scope: "local" })`. Auth is shared by every
+  VibeTrunk tool, and a global sign-out would end the owner's sessions in the
+  others.
+- The proxy refreshes claims and never redirects; pages and actions enforce
+  auth themselves.
+- Production `style-src` is nonce-only (ADR-002), which blocks `style`
+  attributes in server-rendered HTML, and `next dev` hides that. So no
+  `style` attributes anywhere, SVG included, and no styles set through the
+  CSSOM either, to keep the rule simple. Charts use SVG geometry,
+  presentation attributes and Tailwind classes; dynamic widths use SVG,
+  `<progress>` or `<meter>`. Components that emit inline styles (such as
+  `next/image`) need a check first.
+- Charts, the timer and the logger are checked on `next build && next start`.
+- The web manifest and its icons answer without credentials, because Chrome
+  fetches manifests without cookies.
+
+## ADR-010 — The Strong import
+
+Date: 2026-12-18 (#7, owner's D1)
+
+- A local script, `npm run import:strong -- <path>`, with no upload UI. The
+  path is an explicit argument with no default, and the export never enters
+  the repo (`*.csv` is ignored; the test fixture is invented and kept as a
+  string). It never runs in CI against real data.
+- The default is a dry run into an in-memory store, imported twice, printing
+  counts, problem line numbers and unmapped labels: never a row, date, load
+  or note. The write path (S6) needs an explicit flag.
+- Writing signs in as the owner with email and password and the publishable
+  key, so RLS, the allow-list and the constraints apply as in the app (D1).
+  Credentials come from a private env file outside the repo, never flags.
+- Parsing (`src/import/strong.ts`): columns by header name; `Date` read with
+  the numeric offset in `Timezone`; rows grouped by start instant; end time
+  from the workout duration; the workout note kept once; exercise order kept
+  and sets sorted by number; untagged sets are working sets. The import key
+  is `strong:` plus the UTC start, unique per owner.
+- Labels map to catalogue IDs by exact text. An unknown label is reported
+  and imported under a derived `strong:` ID, never guessed onto a catalogue
+  ID. Each problem is reported by line with its effect: most skip the row,
+  a bad duration skips the workout, and inconsistent workout fields keep the
+  first row's values.
+- A rerun inserts only new import keys and reports stored workouts whose
+  content differs; it never replaces a row.
+
+## ADR-011 — Unit tests on Node's own runner
+
+Date: 2026-12-18 (#7)
+
+- `npm test` runs `node --test` on `tests/unit/**/*.test.ts`. Node 24 strips
+  TypeScript types itself, so there is no test framework, transpiler or
+  loader to install or keep updated.
+- Node doesn't read `tsconfig.json` paths, so tested modules import each
+  other by relative path with the `.ts` extension, never through `@/`.
+  `allowImportingTsExtensions` lets the type checker accept that,
+  `erasableSyntaxOnly` rejects TypeScript that Node can't strip (enums,
+  namespaces), and `verbatimModuleSyntax` makes type-only imports explicit
+  so none survive to run time.
+- `package.json` declares `"type": "module"`, so Node reads these files as
+  ES modules without guessing.
+- `npm run verify` runs the unit tests between the hook tests and the build.

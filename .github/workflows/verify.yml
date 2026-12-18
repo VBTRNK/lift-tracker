@@ -30,7 +30,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Lint, typecheck, hook tests and build
+      - name: Lint, typecheck, hook and unit tests, build
         run: npm run verify
 
   audit:

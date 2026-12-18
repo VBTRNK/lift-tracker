@@ -1,0 +1,95 @@
+// Attendance by week and month (private plan §4 "Attendance").
+
+import type { Workout } from "./types.ts";
+
+export const TIME_ZONE = "Europe/Amsterdam";
+
+export type AttendanceUnit = "week" | "month";
+
+export interface AttendancePeriod {
+  /** First local date of the period, YYYY-MM-DD (a Monday, or the 1st). */
+  start: string;
+  /** Distinct finished workouts that started in the period. */
+  count: number;
+  /** The period that contains `now` and isn't over yet. */
+  partial: boolean;
+}
+
+const localDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** The local calendar date of an instant in Europe/Amsterdam, YYYY-MM-DD. */
+export function localDate(at: Date | string): string {
+  const date = typeof at === "string" ? new Date(at) : at;
+  if (Number.isNaN(date.getTime())) throw new Error(`Not a date: ${at}`);
+  const parts = localDateFormat.formatToParts(date);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+// Calendar arithmetic on YYYY-MM-DD strings, done in UTC so no clock or zone
+// can shift a day.
+function toUtc(date: string): Date {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+function fromUtc(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function addDays(date: string, days: number): string {
+  const next = toUtc(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return fromUtc(next);
+}
+
+function periodStart(date: string, unit: AttendanceUnit): string {
+  if (unit === "month") return `${date.slice(0, 7)}-01`;
+  const weekday = (toUtc(date).getUTCDay() + 6) % 7; // Monday is 0
+  return addDays(date, -weekday);
+}
+
+function nextPeriod(start: string, unit: AttendanceUnit): string {
+  if (unit === "week") return addDays(start, 7);
+  const next = toUtc(start);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return fromUtc(next);
+}
+
+/**
+ * Counts distinct finished workouts by their local start date, from the
+ * first workout's period to the period containing `now`, with zero for
+ * periods without any. Two workouts on one day count twice. The current
+ * period is marked partial. Every source counts. No workouts: no periods.
+ */
+export function attendance(
+  workouts: readonly Pick<Workout, "id" | "started_at">[],
+  unit: AttendanceUnit,
+  now: Date,
+): AttendancePeriod[] {
+  const seen = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const workout of workouts) {
+    if (seen.has(workout.id)) continue;
+    seen.add(workout.id);
+    const start = periodStart(localDate(workout.started_at), unit);
+    counts.set(start, (counts.get(start) ?? 0) + 1);
+  }
+  if (counts.size === 0) return [];
+  const starts = [...counts.keys()].sort();
+  const current = periodStart(localDate(now), unit);
+  const last = starts[starts.length - 1] > current ? starts[starts.length - 1] : current;
+  const periods: AttendancePeriod[] = [];
+  for (let start = starts[0]; start <= last; start = nextPeriod(start, unit)) {
+    periods.push({
+      start,
+      count: counts.get(start) ?? 0,
+      partial: start === current,
+    });
+  }
+  return periods;
+}

@@ -7,10 +7,13 @@ Not live yet.
 
 ## What it is now
 
-An empty Next.js app shell: one placeholder page behind a strict,
-per-request Content-Security-Policy, plus the agent-safety and
-secret-hygiene layer. No features, sign-in or database tables yet. When they
-come, the app has one user, its owner.
+An app shell behind a strict, per-request Content-Security-Policy, plus the
+agent-safety and secret-hygiene layer. No screens, sign-in or database
+tables yet. Under the hood, the workout model is in place, tested but not
+wired to any screen: the exercise catalogue and routines A and B
+(`src/domain/`), Previous, records, attendance, the weight trend and
+finish checks, and a dry run of the Strong import (`src/import/`). The app
+has one user, its owner.
 
 ## Local development
 
@@ -19,8 +22,13 @@ Requires Node 24.
 ```sh
 npm install
 npm run dev      # http://localhost:3000
-npm run verify   # lint, typecheck, hook tests, build
+npm test         # unit tests
+npm run verify   # lint, typecheck, hook tests, unit tests, build
 ```
+
+Dry run of a Strong export, local only, printing counts:
+`npm run import:strong -- <path to the export CSV>`. The export stays
+outside the repo.
 
 Supabase settings go in `.env.local` (ignored); `.env.example` shows the
 shape. The shell runs without them.
