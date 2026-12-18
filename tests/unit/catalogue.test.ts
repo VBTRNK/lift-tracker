@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CATALOGUE, countsTowardRecords } from "../../src/domain/catalogue.ts";
+import { ROUTINES } from "../../src/domain/routines.ts";
+import { STRONG_LABELS } from "../../src/import/strong.ts";
+
+test("every routine and import mapping names a catalogue exercise", () => {
+  for (const routine of Object.values(ROUTINES)) {
+    for (const slot of routine.slots) {
+      for (const id of slot.exercise_ids) {
+        const entry = CATALOGUE.get(id);
+        assert.ok(entry, `${routine.key} ${slot.slot}: ${id}`);
+        assert.ok(!entry.historical, `${id} is historical`);
+      }
+    }
+  }
+  for (const [label, mapping] of Object.entries(STRONG_LABELS)) {
+    assert.ok(CATALOGUE.get(mapping.exercise_id), label);
+  }
+});
+
+test("each preset has 14 main working sets and the §5 rest times", () => {
+  for (const routine of Object.values(ROUTINES)) {
+    const main = routine.slots.filter((slot) => slot.kind === "main");
+    assert.equal(main.length, 6);
+    assert.equal(main.reduce((sum, slot) => sum + slot.sets, 0), 14);
+    for (const slot of main) {
+      assert.equal(slot.rest_sec, Number(slot.slot) <= 2 ? 150 : 90, `${routine.key} ${slot.slot}`);
+    }
+    assert.equal(routine.slots.length, 7, "one supplemental movement");
+  }
+});
+
+test("routines hold no loads", () => {
+  for (const routine of Object.values(ROUTINES)) {
+    for (const slot of routine.slots) {
+      assert.deepEqual(Object.keys(slot).sort(), ["exercise_ids", "kind", "rest_sec", "sets", "slot", "target"]);
+      assert.deepEqual(Object.keys(slot.target).sort(), ["max", "min", "unit"]);
+    }
+  }
+});
+
+test("variants that might differ have their own IDs", () => {
+  const pairs = [
+    ["chest_dip_machine", "chest_dip_bw"],
+    ["chest_dip_bw", "chest_dip_unconfirmed"],
+    ["standing_calf_raise", "leg_press_calf_raise"],
+    ["seated_db_overhead_press", "db_overhead_press"],
+  ];
+  for (const [a, b] of pairs) {
+    assert.ok(CATALOGUE.get(a) && CATALOGUE.get(b) && a !== b);
+  }
+  assert.equal(CATALOGUE.get("chest_dip_machine")?.metric_type, "weight_reps");
+  assert.equal(CATALOGUE.get("chest_dip_bw")?.metric_type, "bw_plus");
+  assert.equal(CATALOGUE.get("chest_dip_unconfirmed")?.historical, true);
+});
+
+test("timed variants carry a timing convention and their own unit label", () => {
+  const timed = [...CATALOGUE.values()].filter((entry) => entry.metric_type === "duration");
+  assert.ok(timed.length >= 3);
+  for (const entry of timed) {
+    assert.ok(entry.metric_type === "duration" && (entry.timing === "per_side" || entry.timing === "single"));
+    assert.equal(entry.unit_label, entry.timing === "per_side" ? "s per side" : "s");
+  }
+});
+
+test("the timed treadmill entry stays out of records; unknown IDs count", () => {
+  assert.equal(countsTowardRecords("treadmill"), false);
+  assert.equal(countsTowardRecords("pull_up"), true);
+  assert.equal(countsTowardRecords("strong:mystery_move"), true);
+});
