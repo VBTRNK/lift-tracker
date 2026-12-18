@@ -1,8 +1,9 @@
 name: verify
 
 # Every local check, plus a dependency audit (docs/decisions.md, ADR-006).
-# `verify` and `audit` are required checks on main next to `scan`. With the
-# first migration, `verify` gains a local Supabase stack and the RLS tests.
+# `verify` and `audit` are required checks on main next to `scan`. `npm run
+# verify` starts a minimal local Supabase stack (the runner has Docker) and
+# runs the database tests against it, RLS included (ADR-012).
 
 on:
   push:
@@ -22,7 +23,7 @@ env:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -30,7 +31,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Lint, typecheck, hook and unit tests, build
+      - name: Lint, typecheck, migration names, hook, unit and database tests, build
         run: npm run verify
 
   audit:

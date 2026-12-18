@@ -230,3 +230,19 @@ test("S1-N3: an out-of-range value skips only its row", () => {
   assert.equal(workouts.length, 1);
   assert.deepEqual(workouts[0].exercises.map((e) => e.sets.length), [1]);
 });
+
+test("S2-N2: a workout the schema would refuse is skipped with the failing field named", () => {
+  const longTitle = "T".repeat(201);
+  const longNote = "N".repeat(5001);
+  const rows = [
+    `2025-05-03 08:00:00,+02:00,${longTitle},900,Leg Press,1,95,10,0,,,,`,
+    `2025-05-04 08:00:00,+02:00,Fine,900,Leg Press,1,95,10,0,,,${longNote},`,
+    "2025-05-05 08:00:00,+02:00,Fine,900,Leg Press,1,95,10,0,,,,",
+  ];
+  const { workouts, problems } = parseStrongCsv(syntheticCsv(rows), ids);
+  assert.deepEqual(problems, [
+    { category: "workout title too long", line: 2 },
+    { category: "workout note too long", line: 3 },
+  ]);
+  assert.equal(workouts.length, 1);
+});

@@ -1,9 +1,11 @@
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 import { buildContentSecurityPolicy, createNonce } from "@/lib/csp";
+import { updateSession } from "@/lib/supabase/proxy";
 
 // The only source of the Content-Security-Policy header (ADR-002): vercel.json
 // sets the other security headers but no CSP, so a response carries exactly one.
-export function proxy(request: NextRequest) {
+// It also refreshes the Supabase session, and never redirects (ADR-009).
+export async function proxy(request: NextRequest) {
   const nonce = createNonce();
   const contentSecurityPolicy = buildContentSecurityPolicy({
     nonce,
@@ -14,7 +16,7 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", contentSecurityPolicy);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = await updateSession(request, requestHeaders);
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
   // Personal data must never be cached by browsers or intermediaries (ADR-003).
   response.headers.set("Cache-Control", "private, no-store");

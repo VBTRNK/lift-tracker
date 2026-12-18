@@ -8,6 +8,10 @@ import type { Workout } from "./types.ts";
 export const MAX_LOAD_KG = 1000;
 export const MAX_REPS = 1000;
 export const MAX_DURATION_SEC = 24 * 60 * 60;
+/** Text limits, in characters, as the schema's CHECKs (ADR-012). */
+export const MAX_TITLE_LENGTH = 200;
+export const MAX_NOTE_LENGTH = 5000;
+export const MAX_IMPORT_KEY_LENGTH = 200;
 
 const EXERCISE_KEYS = new Set(["exercise_id", "label", "metric_type", "timing", "sets"]);
 const SET_KEYS = new Set(["weight_kg", "reps", "duration_sec", "is_warmup"]);
@@ -39,14 +43,22 @@ export function validateWorkout(workout: unknown): string[] {
     if (import_key !== null) fail("import_key", "null unless imported");
   } else if (source === "strong_import") {
     if (routine_key !== null) fail("routine_key", "null for an import");
-    if (typeof import_key !== "string" || import_key === "") fail("import_key", "required for an import");
+    if (typeof import_key !== "string" || import_key.trim() === "") fail("import_key", "required for an import");
+    else if ([...import_key].length > MAX_IMPORT_KEY_LENGTH) {
+      fail("import_key", `at most ${MAX_IMPORT_KEY_LENGTH} characters`);
+    }
   } else {
     fail("source", "preset, custom or strong_import");
   }
 
   if (typeof workout.id !== "string" || workout.id === "") fail("id", "required");
+  // Characters are counted as code points, as Postgres counts them.
   if (typeof workout.title !== "string" || workout.title.trim() === "") fail("title", "required");
+  else if ([...workout.title].length > MAX_TITLE_LENGTH) fail("title", `at most ${MAX_TITLE_LENGTH} characters`);
   if (workout.note !== null && typeof workout.note !== "string") fail("note", "text or null");
+  else if (typeof workout.note === "string" && [...workout.note].length > MAX_NOTE_LENGTH) {
+    fail("note", `at most ${MAX_NOTE_LENGTH} characters`);
+  }
   const started = typeof workout.started_at === "string" ? Date.parse(workout.started_at) : NaN;
   const ended = typeof workout.ended_at === "string" ? Date.parse(workout.ended_at) : NaN;
   if (Number.isNaN(started)) fail("started_at", "an ISO timestamp");
