@@ -1,0 +1,655 @@
+// The workout being logged (private plan §4 "Active workout", "Recovery",
+// "Finish"; ADR-008, ADR-013). Pure functions: the logger keeps this state in
+// owner-scoped localStorage and changes it only through `applyDraftAction`.
+// Values are kept as typed text, so a half-typed "7," survives a refresh;
+// they become numbers only when compared or finished.
+
+import { catalogueExercise } from "./catalogue.ts";
+import { parseCount, parseDecimal } from "./decimal.ts";
+import { formatDecimal } from "./format.ts";
+import { previousFor, type PreviousPerformance } from "./previous.ts";
+import type { Routine, Target } from "./routines.ts";
+import type {
+  DraftExercise,
+  ExerciseEntry,
+  LoggedSet,
+  TimingConvention,
+  Workout,
+  WorkoutOrigin,
+} from "./types.ts";
+import {
+  MAX_DURATION_SEC,
+  MAX_LOAD_KG,
+  MAX_NOTE_LENGTH,
+  MAX_REPS,
+  validateWorkout,
+} from "./validate.ts";
+
+export const DRAFT_VERSION = 1;
+/** Rest after an exercise that the routine doesn't list (§5's short rest). */
+export const DEFAULT_REST_SEC = 90;
+/** Bounds and step of an exercise's rest, in seconds (ADR-013). */
+export const MIN_REST_SEC = 15;
+export const MAX_REST_SEC = 600;
+export const REST_STEP_SEC = 15;
+/** What the timer's +15 s and −15 s buttons move it by. */
+export const TIMER_STEP_SEC = 15;
+
+export interface LocalSet {
+  /** Stable within the draft, for React keys and undo. */
+  key: string;
+  is_warmup: boolean;
+  done: boolean;
+  /** Typed text, "" when blank. Only the fields of the exercise's metric are used. */
+  weight: string;
+  reps: string;
+  duration: string;
+}
+
+interface LocalExerciseBase {
+  key: string;
+  exercise_id: string;
+  label: string;
+  unit_label: string;
+  /** The routine's target, or null for an added exercise. */
+  target: Target | null;
+  rest_sec: number;
+  sets: LocalSet[];
+}
+
+export type LocalExercise =
+  | (LocalExerciseBase & { metric_type: "weight_reps" | "bw_plus" })
+  | (LocalExerciseBase & { metric_type: "duration"; timing: TimingConvention });
+
+/** One countdown; the deadline is an instant, so a reload recomputes it. */
+export interface RestTimer {
+  /** UTC milliseconds. */
+  ends_at: number;
+  duration_sec: number;
+  /** The exercise whose set started it, for the pinned bar's label. */
+  exercise_label?: string;
+}
+
+export type LocalDraft = WorkoutOrigin & {
+  version: typeof DRAFT_VERSION;
+  id: string;
+  /**
+   * Counts the draft's stored writes. A tab writes only over the revision it
+   * last stored, so a stale tab can't replace a newer draft (ADR-013).
+   */
+  rev: number;
+  started_at: string;
+  title: string;
+  note: string;
+  exercises: LocalExercise[];
+  /**
+   * False on the first prescribed session of a routine: loads start blank and
+   * nothing is adopted from older or imported history (D2).
+   */
+  prefill: boolean;
+  timer: RestTimer | null;
+  /** The frozen finish (B9). While set, the draft can't be edited. */
+  submission: Workout | null;
+};
+
+/** A draft without its ID and start time, built on the server for Start. */
+export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev">;
+
+export type Removal =
+  | { kind: "set"; exercise_key: string; index: number; set: LocalSet }
+  | { kind: "exercise"; index: number; exercise: LocalExercise };
+
+/** The logger's state: the stored draft plus the one removal Undo can restore. */
+export interface DraftState {
+  draft: LocalDraft;
+  undo: Removal | null;
+}
+
+export type DraftAction =
+  | { type: "set_value"; exercise: string; set: string; field: "weight" | "reps" | "duration"; text: string }
+  | { type: "toggle_done"; exercise: string; set: string }
+  | { type: "toggle_warmup"; exercise: string; set: string }
+  | { type: "add_set"; exercise: string }
+  | { type: "remove_set"; exercise: string; set: string }
+  | { type: "add_exercise"; exercise_id: string; previous: PreviousPerformance | null; rest_sec?: number }
+  /** The rest after this exercise's sets; the running countdown keeps its time. */
+  | { type: "set_rest"; exercise: string; rest_sec: number }
+  | { type: "remove_exercise"; exercise: string }
+  | { type: "undo" }
+  | { type: "dismiss_undo" }
+  | { type: "set_note"; text: string }
+  | { type: "timer_adjust"; delta_sec: number }
+  | { type: "timer_skip" }
+  /** Freezes a finish built with `buildSubmission`. */
+  | { type: "submit"; workout: Workout }
+  /** The server confirmed no row has this ID: back to editing, unchanged. */
+  | { type: "unlock" };
+
+export interface ActionContext {
+  /** UTC milliseconds. */
+  now: number;
+  newKey: () => string;
+}
+
+// ---------------------------------------------------------------------------
+// Building a draft
+
+function blankSet(key: string): LocalSet {
+  return { key, is_warmup: false, done: false, weight: "", reps: "", duration: "" };
+}
+
+/**
+ * Prefill for one row from the last performance: position by position, so a
+ * session's own mix of loads carries over. A row beyond the last performance
+ * takes its last set's load and leaves reps blank (ADR-013).
+ */
+function prefilledSet(
+  key: string,
+  metric: LocalExercise["metric_type"],
+  previous: PreviousPerformance | null,
+  index: number,
+): LocalSet {
+  const set = blankSet(key);
+  if (!previous || previous.sets.length === 0) return set;
+  const same: LoggedSet | undefined = previous.sets[index];
+  if (metric === "duration") {
+    if (same?.duration_sec != null) set.duration = String(same.duration_sec);
+    return set;
+  }
+  const load = (same ?? previous.sets[previous.sets.length - 1]).weight_kg;
+  if (load !== null) set.weight = formatDecimal(load);
+  if (same?.reps != null) set.reps = String(same.reps);
+  return set;
+}
+
+function exerciseFrom(
+  key: string,
+  exerciseId: string,
+  rows: number,
+  previous: PreviousPerformance | null,
+  plan: { target: Target | null; rest_sec: number },
+): LocalExercise {
+  const entry = catalogueExercise(exerciseId);
+  if (!entry) throw new Error(`Not in the catalogue: ${exerciseId}`);
+  const base = {
+    key,
+    exercise_id: entry.id,
+    label: entry.label,
+    unit_label: entry.unit_label,
+    target: plan.target,
+    rest_sec: plan.rest_sec,
+  };
+  const sets = Array.from({ length: rows }, (_, i) =>
+    prefilledSet(`${key}s${i}`, entry.metric_type, previous, i),
+  );
+  return entry.metric_type === "duration"
+    ? { ...base, metric_type: "duration", timing: entry.timing, sets }
+    : { ...base, metric_type: entry.metric_type, sets };
+}
+
+/**
+ * Workout A or B as a new draft's content. The routine fixes the rows; the
+ * first prescribed session (no earlier finished workout of this routine)
+ * starts blank, and later ones prefill from each variant's last performance
+ * of any source (B5). Variant choices are S4's: each slot takes its first.
+ */
+export function presetTemplate(routine: Routine, history: readonly Workout[]): DraftTemplate {
+  const prefill = history.some(
+    (workout) => workout.source === "preset" && workout.routine_key === routine.key,
+  );
+  return {
+    version: DRAFT_VERSION,
+    source: "preset",
+    routine_key: routine.key,
+    import_key: null,
+    title: routine.title,
+    note: "",
+    prefill,
+    timer: null,
+    submission: null,
+    exercises: routine.slots.map((slot, i) => {
+      const id = slot.exercise_ids[0];
+      const previous = prefill ? previousFor(history, id) : null;
+      return exerciseFrom(`e${i}`, id, slot.sets, previous, {
+        target: slot.target,
+        rest_sec: slot.rest_sec,
+      });
+    }),
+  };
+}
+
+export function createDraft(template: DraftTemplate, id: string, startedAt: string): LocalDraft {
+  return { ...structuredClone(template), id, started_at: startedAt, rev: 0 } as LocalDraft;
+}
+
+/** A rest within bounds, on the 15 s grid. */
+export function clampRest(seconds: number): number {
+  if (!Number.isFinite(seconds)) return DEFAULT_REST_SEC;
+  const stepped = Math.round(seconds / REST_STEP_SEC) * REST_STEP_SEC;
+  return Math.min(MAX_REST_SEC, Math.max(MIN_REST_SEC, stepped));
+}
+
+/** The owner's remembered rest per exercise on this device, over the routine's. */
+export function applyRestDefaults(
+  template: DraftTemplate,
+  defaults: Readonly<Record<string, number>>,
+): DraftTemplate {
+  return {
+    ...template,
+    exercises: template.exercises.map((entry) => {
+      const rest = defaults[entry.exercise_id];
+      return rest === undefined ? entry : { ...entry, rest_sec: clampRest(rest) };
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reading a draft
+
+/** The draft's sets as numbers, for live feedback. Text that doesn't parse is blank. */
+export function toDraftExercises(draft: LocalDraft): DraftExercise[] {
+  return draft.exercises.map((entry) => {
+    const sets = entry.sets.map((set) => {
+      const timed = entry.metric_type === "duration";
+      return {
+        weight_kg: timed ? null : numberOrNull(parseDecimal(set.weight)),
+        reps: timed ? null : numberOrNull(parseCount(set.reps)),
+        duration_sec: timed ? numberOrNull(parseCount(set.duration)) : null,
+        is_warmup: set.is_warmup,
+        done: set.done,
+      };
+    });
+    return entry.metric_type === "duration"
+      ? { exercise_id: entry.exercise_id, label: entry.label, metric_type: "duration", timing: entry.timing, sets }
+      : { exercise_id: entry.exercise_id, label: entry.label, metric_type: entry.metric_type, sets };
+  });
+}
+
+function numberOrNull(parsed: ReturnType<typeof parseDecimal>): number | null {
+  return parsed.ok ? parsed.value : null;
+}
+
+/** A field whose text isn't a number, shown while typing. */
+export function fieldProblem(
+  metric: LocalExercise["metric_type"],
+  field: "weight" | "reps" | "duration",
+  text: string,
+): string | null {
+  if (field === "weight") {
+    const parsed = parseDecimal(text);
+    if (!parsed.ok) return "Use a number like 7,5";
+    if (parsed.value === null) return null;
+    if (metric === "weight_reps" && parsed.value < 0) return "Can't be negative";
+    if (Math.abs(parsed.value) > MAX_LOAD_KG) return `At most ${MAX_LOAD_KG} kg`;
+    return null;
+  }
+  const parsed = parseCount(text);
+  if (!parsed.ok) return "Whole number";
+  const max = field === "duration" ? MAX_DURATION_SEC : MAX_REPS;
+  if (parsed.value !== null && parsed.value > max) return `At most ${max}`;
+  return null;
+}
+
+/** Why a checked row can't be saved, or null when it can. */
+export function doneRowProblem(entry: LocalExercise, set: LocalSet): string | null {
+  if (entry.metric_type === "duration") {
+    const parsed = parseCount(set.duration);
+    if (!parsed.ok || parsed.value === null || parsed.value < 1) return "Enter the seconds";
+    return fieldProblem("duration", "duration", set.duration);
+  }
+  const load = parseDecimal(set.weight);
+  if (load.ok && load.value === null) {
+    return entry.metric_type === "bw_plus" ? "Enter the load, 0 for BW" : "Enter the load";
+  }
+  const loadProblem = fieldProblem(entry.metric_type, "weight", set.weight);
+  if (loadProblem) return loadProblem;
+  const reps = parseCount(set.reps);
+  if (!reps.ok || reps.value === null || reps.value < 1) return "Enter the reps";
+  return fieldProblem(entry.metric_type, "reps", set.reps);
+}
+
+/** A working set that counts as done: checked, with valid values. It starts the timer. */
+function isCompleteWorkingSet(entry: LocalExercise, set: LocalSet): boolean {
+  return set.done && !set.is_warmup && doneRowProblem(entry, set) === null;
+}
+
+export interface DraftSummary {
+  title: string;
+  started_at: string;
+  done_sets: number;
+  pending: boolean;
+}
+
+export function summarizeDraft(draft: LocalDraft): DraftSummary {
+  return {
+    title: draft.title,
+    started_at: draft.started_at,
+    done_sets: draft.exercises.reduce(
+      (sum, entry) => sum + entry.sets.filter((set) => set.done).length,
+      0,
+    ),
+    pending: draft.submission !== null,
+  };
+}
+
+/** Seconds left, clamped to zero. */
+export function restRemaining(timer: RestTimer, now: number): number {
+  return Math.max(0, (timer.ends_at - now) / 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Finishing
+
+export interface FinishProblem {
+  exercise_key: string | null;
+  set_key: string | null;
+  message: string;
+}
+
+export type BuiltSubmission =
+  | { ok: true; workout: Workout }
+  | { ok: false; problems: FinishProblem[] };
+
+/**
+ * The finished workout for this draft: checked sets only, in order, and only
+ * exercises with at least one. A checked row with a missing or invalid value
+ * blocks the finish, as does a workout with no checked set (§4 "Finish").
+ */
+export function buildSubmission(draft: LocalDraft, endedAtMs: number): BuiltSubmission {
+  const problems: FinishProblem[] = [];
+  const exercises: ExerciseEntry[] = [];
+  for (const entry of draft.exercises) {
+    const sets: LoggedSet[] = [];
+    for (const set of entry.sets) {
+      if (!set.done) continue;
+      const problem = doneRowProblem(entry, set);
+      if (problem) {
+        problems.push({ exercise_key: entry.key, set_key: set.key, message: problem });
+        continue;
+      }
+      const timed = entry.metric_type === "duration";
+      sets.push({
+        weight_kg: timed ? null : numberOrNull(parseDecimal(set.weight)),
+        reps: timed ? null : numberOrNull(parseCount(set.reps)),
+        duration_sec: timed ? numberOrNull(parseCount(set.duration)) : null,
+        is_warmup: set.is_warmup,
+      });
+    }
+    if (sets.length === 0) continue;
+    const base = { exercise_id: entry.exercise_id, label: entry.label, sets };
+    exercises.push(
+      entry.metric_type === "duration"
+        ? { ...base, metric_type: "duration", timing: entry.timing }
+        : { ...base, metric_type: entry.metric_type },
+    );
+  }
+  if (problems.length > 0) return { ok: false, problems };
+  if (exercises.length === 0) {
+    return {
+      ok: false,
+      problems: [{ exercise_key: null, set_key: null, message: "Check at least one set to finish." }],
+    };
+  }
+  const note = draft.note.trim();
+  if ([...note].length > MAX_NOTE_LENGTH) {
+    return {
+      ok: false,
+      problems: [{ exercise_key: null, set_key: null, message: `The note is longer than ${MAX_NOTE_LENGTH} characters.` }],
+    };
+  }
+  const started = Date.parse(draft.started_at);
+  const workout = {
+    id: draft.id,
+    started_at: new Date(started).toISOString(),
+    // A clock that moved back since the start still gives a valid row.
+    ended_at: new Date(Math.max(started, endedAtMs)).toISOString(),
+    title: draft.title,
+    note: note === "" ? null : note,
+    source: draft.source,
+    routine_key: draft.routine_key,
+    import_key: draft.import_key,
+    exercises,
+  } as Workout;
+  const invalid = validateWorkout(workout);
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      problems: invalid.map((message) => ({ exercise_key: null, set_key: null, message })),
+    };
+  }
+  return { ok: true, workout };
+}
+
+// ---------------------------------------------------------------------------
+// Changing a draft
+
+function mapExercise(
+  draft: LocalDraft,
+  key: string,
+  change: (entry: LocalExercise) => LocalExercise,
+): LocalDraft {
+  return {
+    ...draft,
+    exercises: draft.exercises.map((entry) => (entry.key === key ? change(entry) : entry)),
+  };
+}
+
+function mapSet(
+  draft: LocalDraft,
+  exerciseKey: string,
+  setKey: string,
+  change: (set: LocalSet) => LocalSet,
+): LocalDraft {
+  return mapExercise(draft, exerciseKey, (entry) => ({
+    ...entry,
+    sets: entry.sets.map((set) => (set.key === setKey ? change(set) : set)),
+  }));
+}
+
+function insertAt<T>(list: readonly T[], index: number, item: T): T[] {
+  const at = Math.min(Math.max(index, 0), list.length);
+  return [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+/**
+ * Applies one change. While a finish is frozen only `unlock` changes the
+ * draft (B9). Checking a complete working set starts or replaces the one
+ * countdown; warm-ups, unchecking, edits and undo never start one.
+ */
+export function applyDraftAction(
+  state: DraftState,
+  action: DraftAction,
+  ctx: ActionContext,
+): DraftState {
+  const { draft } = state;
+  if (draft.submission !== null) {
+    if (action.type === "unlock") return { ...state, draft: { ...draft, submission: null } };
+    return state;
+  }
+  switch (action.type) {
+    case "set_value":
+      return {
+        ...state,
+        draft: mapSet(draft, action.exercise, action.set, (set) => ({
+          ...set,
+          [action.field]: action.text,
+        })),
+      };
+    case "toggle_done": {
+      const entry = draft.exercises.find((e) => e.key === action.exercise);
+      const set = entry?.sets.find((s) => s.key === action.set);
+      if (!entry || !set) return state;
+      const checked = { ...set, done: !set.done };
+      let next = mapSet(draft, entry.key, set.key, () => checked);
+      if (checked.done && isCompleteWorkingSet(entry, checked)) {
+        next = {
+          ...next,
+          timer: {
+            ends_at: ctx.now + entry.rest_sec * 1000,
+            duration_sec: entry.rest_sec,
+            exercise_label: entry.label,
+          },
+        };
+      }
+      return { ...state, draft: next };
+    }
+    case "toggle_warmup":
+      return {
+        ...state,
+        draft: mapSet(draft, action.exercise, action.set, (set) => ({
+          ...set,
+          is_warmup: !set.is_warmup,
+        })),
+      };
+    case "add_set":
+      return {
+        ...state,
+        draft: mapExercise(draft, action.exercise, (entry) => {
+          const last = entry.sets[entry.sets.length - 1];
+          const set: LocalSet = last
+            ? { ...last, key: ctx.newKey(), done: false, is_warmup: false }
+            : blankSet(ctx.newKey());
+          return { ...entry, sets: [...entry.sets, set] };
+        }),
+      };
+    case "remove_set": {
+      const entry = draft.exercises.find((e) => e.key === action.exercise);
+      const index = entry?.sets.findIndex((s) => s.key === action.set) ?? -1;
+      if (!entry || index < 0) return state;
+      return {
+        draft: mapExercise(draft, entry.key, (e) => ({
+          ...e,
+          sets: e.sets.filter((s) => s.key !== action.set),
+        })),
+        undo: { kind: "set", exercise_key: entry.key, index, set: entry.sets[index] },
+      };
+    }
+    case "add_exercise": {
+      const previous = draft.prefill ? action.previous : null;
+      const entry = exerciseFrom(ctx.newKey(), action.exercise_id, 1, previous, {
+        target: null,
+        rest_sec: clampRest(action.rest_sec ?? DEFAULT_REST_SEC),
+      });
+      return { ...state, draft: { ...draft, exercises: [...draft.exercises, entry] } };
+    }
+    case "set_rest":
+      return {
+        ...state,
+        draft: mapExercise(draft, action.exercise, (entry) => ({ ...entry, rest_sec: clampRest(action.rest_sec) })),
+      };
+    case "remove_exercise": {
+      const index = draft.exercises.findIndex((e) => e.key === action.exercise);
+      if (index < 0) return state;
+      return {
+        draft: { ...draft, exercises: draft.exercises.filter((e) => e.key !== action.exercise) },
+        undo: { kind: "exercise", index, exercise: draft.exercises[index] },
+      };
+    }
+    case "undo": {
+      const removal = state.undo;
+      if (!removal) return state;
+      if (removal.kind === "exercise") {
+        return {
+          draft: { ...draft, exercises: insertAt(draft.exercises, removal.index, removal.exercise) },
+          undo: null,
+        };
+      }
+      if (!draft.exercises.some((e) => e.key === removal.exercise_key)) return { ...state, undo: null };
+      return {
+        draft: mapExercise(draft, removal.exercise_key, (entry) => ({
+          ...entry,
+          sets: insertAt(entry.sets, removal.index, removal.set),
+        })),
+        undo: null,
+      };
+    }
+    case "dismiss_undo":
+      return { ...state, undo: null };
+    case "set_note":
+      return { ...state, draft: { ...draft, note: action.text } };
+    case "timer_adjust": {
+      if (!draft.timer) return state;
+      // From the time left, never below zero: +15 after the end gives 15 s.
+      const left = Math.max(ctx.now, draft.timer.ends_at);
+      const ends_at = Math.max(ctx.now, left + action.delta_sec * 1000);
+      return { ...state, draft: { ...draft, timer: { ...draft.timer, ends_at } } };
+    }
+    case "timer_skip":
+      return { ...state, draft: { ...draft, timer: null } };
+    case "submit":
+      if (action.workout.id !== draft.id) return state;
+      return { undo: null, draft: { ...draft, timer: null, submission: action.workout } };
+    case "unlock":
+      return state;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Storage format
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLocalSet(value: unknown): value is LocalSet {
+  return (
+    isObject(value) &&
+    typeof value.key === "string" &&
+    typeof value.is_warmup === "boolean" &&
+    typeof value.done === "boolean" &&
+    typeof value.weight === "string" &&
+    typeof value.reps === "string" &&
+    typeof value.duration === "string"
+  );
+}
+
+function isLocalExercise(value: unknown): value is LocalExercise {
+  if (!isObject(value)) return false;
+  const metric = value.metric_type;
+  const metricOk =
+    metric === "weight_reps" ||
+    metric === "bw_plus" ||
+    (metric === "duration" && (value.timing === "per_side" || value.timing === "single"));
+  return (
+    metricOk &&
+    typeof value.key === "string" &&
+    typeof value.exercise_id === "string" &&
+    typeof value.label === "string" &&
+    typeof value.unit_label === "string" &&
+    typeof value.rest_sec === "number" &&
+    (value.target === null || isObject(value.target)) &&
+    Array.isArray(value.sets) &&
+    value.sets.every(isLocalSet)
+  );
+}
+
+/** Reads a stored draft; null when the text isn't one this version wrote. */
+export function parseStoredDraft(text: string): LocalDraft | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(value) || value.version !== DRAFT_VERSION) return null;
+  const timer = value.timer;
+  const ok =
+    typeof value.id === "string" &&
+    typeof value.started_at === "string" &&
+    !Number.isNaN(Date.parse(value.started_at)) &&
+    typeof value.title === "string" &&
+    typeof value.note === "string" &&
+    typeof value.prefill === "boolean" &&
+    (value.source === "preset" || value.source === "custom") &&
+    Array.isArray(value.exercises) &&
+    value.exercises.every(isLocalExercise) &&
+    (value.rev === undefined || typeof value.rev === "number") &&
+    (timer === null ||
+      (isObject(timer) &&
+        typeof timer.ends_at === "number" &&
+        typeof timer.duration_sec === "number" &&
+        (timer.exercise_label === undefined || typeof timer.exercise_label === "string"))) &&
+    (value.submission === null || isObject(value.submission));
+  if (!ok) return null;
+  return { ...(value as unknown as LocalDraft), rev: typeof value.rev === "number" ? value.rev : 0 };
+}

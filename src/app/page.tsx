@@ -1,37 +1,31 @@
-import { redirect } from "next/navigation";
-import { PageShell, SignInUnavailable } from "@/components/page-shell";
-import { SignOutButton } from "@/components/sign-out-button";
+import { DataUnavailable, NotOwner } from "@/components/access-gate";
+import { HistoryList } from "@/components/history-list";
+import { HomePrimary } from "@/components/home-primary";
+import { PageShell } from "@/components/page-shell";
+import { presetTemplate } from "@/domain/draft";
+import { ROUTINES } from "@/domain/routines";
 import { getAccess } from "@/lib/access";
+import { loadHistory } from "@/lib/history";
 
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const access = await getAccess();
+  if (access.state !== "owner") return <NotOwner access={access} />;
 
-  switch (access.state) {
-    case "unconfigured":
-      return <SignInUnavailable />;
-    case "signed_out":
-      redirect("/login");
-    case "no_access":
-      // ADR-005: an account that isn't the owner sees this and nothing else.
-      return (
-        <PageShell>
-          <p>No access. This account can&apos;t use Lift Tracker.</p>
-          <SignOutButton />
-        </PageShell>
-      );
-    case "unavailable":
-      return (
-        <PageShell>
-          <p>Lift Tracker can&apos;t reach its data right now. Try again later.</p>
-          <SignOutButton />
-        </PageShell>
-      );
-    case "owner":
-      return (
-        <PageShell>
-          <p>Nothing logged yet.</p>
-          <SignOutButton />
-        </PageShell>
-      );
-  }
+  const [history, params] = await Promise.all([loadHistory(access.supabase), searchParams]);
+  if (!history.ok) return <DataUnavailable />;
+
+  return (
+    <PageShell signedIn>
+      <HomePrimary
+        userId={access.userId}
+        template={presetTemplate(ROUTINES.A, history.workouts)}
+        saved={params.saved === "1"}
+      />
+      <HistoryList workouts={history.workouts} showAll={params.history === "all"} />
+    </PageShell>
+  );
 }

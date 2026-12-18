@@ -3,3 +3,8 @@
 :root {
   color-scheme: light dark;
 }
+
+/* Keeps a focused field clear of the logger's pinned timer and undo bar. */
+html {
+  scroll-padding-bottom: 12rem;
+}

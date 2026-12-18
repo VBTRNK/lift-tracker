@@ -3,19 +3,20 @@
 A personal workout log with repeatable routines, lift records and weight
 trends. A tool in the [VibeTrunk](https://vibetrunk.com) hub.
 
-Not live yet.
+In production for its owner.
 
 ## What it is now
 
-An app shell behind a strict, per-request Content-Security-Policy, plus the
-agent-safety and secret-hygiene layer. Email and password sign-in works; the
-owner sees an empty app, and any other account sees "No access". The
-database schema (`supabase/migrations/`) holds workouts and weigh-ins, but
-no screen writes them yet. Under the hood, the workout model is in place,
-tested but not wired to any screen: the exercise catalogue and routines A
-and B (`src/domain/`), Previous, records, attendance, the weight trend and
-finish checks, and a dry run of the Strong import (`src/import/`). The app
-has one user, its owner.
+A phone-first workout logger for one owner, installable as a web app. Home
+resumes a workout in progress on this device or starts Workout A, and lists
+the finished workouts, each of which can be deleted. The logger shows each
+exercise's Previous and records, prefills loads from the last time (the
+first Workout A starts blank), keeps every edit on the device through a
+reload, runs a rest timer and finishes idempotently, so a retried save is
+never stored twice. Workout B, custom workouts, attendance, graphs and
+weigh-ins come next, as does the Strong import's write path (a local dry
+run exists). Everything runs behind email and password sign-in and a strict
+Content-Security-Policy; any account but the owner's sees "No access".
 
 ## Local development
 
