@@ -48,9 +48,12 @@ Changing a rule, invariant or public contract means recording it in
 
 - `npm install`, `npm run dev`, `npm run build`, `npm run lint`,
   `npm run typecheck`, `npm run test:hooks`, `npm test` (unit tests,
-  ADR-011), `npm run import:strong -- <path>` (local dry run, ADR-010).
-- `npm run verify` runs every local check (lint, typecheck, hook tests,
-  unit tests, build); run it once per round of changes.
+  ADR-011), `npm run check:migrations`, `npm run db:start` / `db:stop`
+  (local Supabase stack, needs Docker), `npm run test:db` (pgTAP, ADR-012),
+  `npm run import:strong -- <path>` (local dry run, ADR-010).
+- `npm run verify` runs every local check (lint, typecheck, migration names,
+  hook and unit tests, the local stack with the database tests, build); run
+  it once per round of changes. Docker Desktop's engine must be running.
 
 ## Workspace and branches
 
@@ -73,9 +76,10 @@ Never run `vercel deploy` or `vercel --prod` by hand unless asked.
   reach the shared project only through the `apply-migrations` workflow in
   `VBTRNK/supabase`, in the order ADR-004 gives. The owner merges both PRs
   and gives both approvals. Never push from this repo or a terminal.
-- The first migration creates the `lift_tracker` schema and the owner
-  allow-list (ADR-005), and brings the workflow's `lift_tracker_ref` input,
-  the `catalogue-parity` check and the RLS tests.
+- Schema and access rules: ADR-012. A schema change ships with its pgTAP
+  tests, and the rights sweep's checked-in lists change with it.
+- `catalogue-parity` stays red on a migration PR until the catalogue PR
+  merges (ADR-004).
 - New code degrades gracefully against the old schema until its migration is
   live.
 

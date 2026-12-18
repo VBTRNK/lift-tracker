@@ -83,9 +83,10 @@ and `VBTRNK/tfh-admin` ADR-004; settles ADR-001's open migration route.
   approval runs the plan; the owner checks its files and that every line's
   tool is `lift-tracker`. The second approval applies exactly that list. Then
   the owner merges this repo's PR.
-- Not built yet: the `lift_tracker_ref` input and this repo's
-  `catalogue-parity` check arrive with the first migration, copied from
-  `VBTRNK/supabase#109` and tfh-admin.
+- `catalogue-parity` (`.github/workflows/catalogue-parity.yml`,
+  `scripts/catalogue-parity.mjs`, copied from tfh-admin) compares every
+  migration here with the catalogue's `main`, byte for byte. A migration PR
+  stays red on it until its catalogue PR merges; re-run it then.
 - Agents dispatch and check; the owner merges both PRs and gives both
   approvals. Agents never push from a terminal. If the workflow cannot run,
   only the owner may push from `VBTRNK/supabase`.
@@ -116,7 +117,8 @@ Date: 2026-12-18 (#1, owner's decision 2b)
 Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 
 - `.github/workflows/verify.yml` runs on every PR and on `main`: `verify`
-  runs `npm run verify` (lint, typecheck, hook tests, build), and `audit`
+  runs `npm run verify` (lint, typecheck, migration names, hook and unit
+  tests, a local Supabase stack with the database tests, build), and `audit`
   runs `npm audit --audit-level=high` over all dependencies, dev tools
   included, because they run on agents' machines. Both are required checks
   on `main` next to `scan`.
@@ -124,8 +126,8 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
   breaking bump would surface only as a failed deploy after the merge.
 - A new upstream advisory fails `audit` on every PR until it is fixed; that
   is intended.
-- With the first migration, `verify` gains a local Supabase stack and the
-  RLS tests ADR-005 requires.
+- The database tests (ADR-012) need Docker; GitHub's runner has it, and
+  locally Docker Desktop's engine must be running.
 
 ## ADR-007 — Workout data and records
 
@@ -241,3 +243,38 @@ Date: 2026-12-18 (#7)
 - `package.json` declares `"type": "module"`, so Node reads these files as
   ES modules without guessing.
 - `npm run verify` runs the unit tests between the hook tests and the build.
+
+## ADR-012 — The `lift_tracker` schema and its access rules
+
+Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
+
+- `supabase/migrations/20261218120000_lift_tracker_init.sql` creates the
+  schema, `allowed_users`, `workouts`, `body_metrics` and `is_allowed()`.
+  Every object is first revoked from `PUBLIC`, `anon`, `authenticated` and
+  `service_role`; shared default privileges stay untouched.
+- The allow-list is `allowed_users`, with no grants and no policies, so only
+  `postgres` reads or changes it. It ships empty; the owner adds their own
+  id in the SQL editor, and that statement is never tracked.
+  `is_allowed()` (security definer, empty `search_path`) tells the caller
+  whether they are on it, on every call.
+- `authenticated` gets schema usage, `SELECT`/`INSERT`/`DELETE` on
+  `workouts` (no `UPDATE`: finished workouts are immutable, ADR-008),
+  `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `body_metrics` (a same-day upsert
+  needs `UPDATE`) and `EXECUTE` on `is_allowed()`. `anon` and
+  `service_role` get nothing. Every policy requires
+  `owner_id = auth.uid()` and `is_allowed()`.
+- `owner_id` defaults to `auth.uid()` and references `auth.users` with
+  `on delete cascade`: deleting the account deletes its data. Titles hold at
+  most 200 characters and notes 5,000, checked in `src/domain/validate.ts`
+  too, so the server refuses first.
+- The app reads access with `getUser()` and `is_allowed()`
+  (`src/lib/access.ts`). An account off the list sees only "No access"; if
+  the check itself fails (the schema isn't live yet), the page says the
+  data can't be reached. Unconfigured deployments say sign-in isn't
+  available.
+- Tests (`supabase/tests/database/`, pgTAP): a rights sweep over the whole
+  schema, access by the owner, a second account and `anon` on both tables,
+  and every constraint, including the upsert that keeps unsubmitted fields.
+  `npm run verify` starts a lean local stack on ports 5452x and runs them.
+- Rejected: a privileged server client (it bypasses RLS, ADR-003), and
+  column-level `UPDATE` grants (RLS `with check` already pins `owner_id`).

@@ -112,6 +112,14 @@ test("validation enforces the source combinations and the time order", () => {
   assert.ok(wrong((w) => { w.source = "strong_import"; w.routine_key = null; }).some((p) => p.startsWith("import_key")));
   assert.ok(wrong((w) => { w.ended_at = "2025-06-02T15:59:59Z"; }).some((p) => p.startsWith("ended_at")));
   assert.ok(wrong((w) => { w.exercises = []; }).some((p) => p.startsWith("exercises")));
+  assert.ok(wrong((w) => { w.title = "t".repeat(201); }).some((p) => p.startsWith("title")));
+  assert.deepEqual(wrong((w) => { w.title = "\u{1F3CB}".repeat(200); }), [], "200 code points fit");
+  assert.ok(wrong((w) => { w.note = "n".repeat(5001); }).some((p) => p.startsWith("note")));
+  assert.deepEqual(wrong((w) => { w.note = "n".repeat(5000); }), []);
+  const asImport = (key: string) => wrong((w) => { w.source = "strong_import"; w.routine_key = null; w.import_key = key; });
+  assert.deepEqual(asImport("strong:2025-06-02T16:00:00.000Z"), []);
+  assert.ok(asImport("   ").some((p) => p.startsWith("import_key")), "blank import key");
+  assert.ok(asImport("k".repeat(201)).some((p) => p.startsWith("import_key")), "long import key");
 });
 
 test("validation rejects blank, impossible or misplaced set values", () => {

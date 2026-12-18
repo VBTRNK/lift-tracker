@@ -84,6 +84,8 @@ export type ProblemCategory =
   | "reps on a timed exercise"
   | "value out of range"
   | "inconsistent workout fields"
+  | "workout title too long"
+  | "workout note too long"
   | "invalid workout";
 
 /** What each problem does to the import. */
@@ -99,6 +101,8 @@ export const PROBLEM_EFFECT: Readonly<Record<ProblemCategory, string>> = {
   "reps on a timed exercise": "row skipped",
   "value out of range": "row skipped",
   "inconsistent workout fields": "imported with the first row's values",
+  "workout title too long": "workout skipped",
+  "workout note too long": "workout skipped",
   "invalid workout": "workout skipped",
 };
 
@@ -298,8 +302,14 @@ export function parseStrongCsv(
       import_key: importKey(start),
       exercises,
     };
-    if (validateWorkout(workout).length > 0) {
-      problem("invalid workout", first.line);
+    const invalid = validateWorkout(workout);
+    if (invalid.length > 0) {
+      // Name the field when it's one a real export can break; never its value.
+      const field = (name: string) => invalid.some((p) => p.startsWith(`${name}:`));
+      problem(
+        field("title") ? "workout title too long" : field("note") ? "workout note too long" : "invalid workout",
+        first.line,
+      );
       continue;
     }
     result.workouts.push(workout);

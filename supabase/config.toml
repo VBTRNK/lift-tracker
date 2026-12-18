@@ -1,0 +1,107 @@
+# Local Supabase stack for lift-tracker: the RLS tests in `npm run verify`
+# and local sign-in (ADR-006, ADR-012). Never linked to the hosted project.
+# Ports use 5452x so they don't clash with VBTRNK/kut (5432x) or
+# VBTRNK/tfh-admin (5442x). Only one local stack should run at a time.
+project_id = "lift-tracker"
+
+[api]
+enabled = true
+port = 54521
+schemas = ["public", "graphql_public", "lift_tracker"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[api.tls]
+enabled = false
+
+[db]
+port = 54522
+shadow_port = 54520
+health_timeout = "2m"
+major_version = 17
+
+[db.pooler]
+enabled = false
+port = 54529
+pool_mode = "transaction"
+default_pool_size = 20
+max_client_conn = 100
+
+[db.migrations]
+enabled = true
+schema_paths = []
+
+[db.seed]
+enabled = false
+sql_paths = []
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = true
+port = 54523
+api_url = "http://127.0.0.1"
+
+[local_smtp]
+enabled = false
+port = 54524
+
+[storage]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = ["https://127.0.0.1:3000"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# Local accounts are made in Studio (Authentication > Add user), not by sign-up.
+enable_signup = false
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+minimum_password_length = 8
+password_requirements = ""
+
+[auth.rate_limit]
+email_sent = 2
+sms_sent = 30
+anonymous_users = 30
+token_refresh = 150
+sign_in_sign_ups = 30
+token_verifications = 30
+web3 = 30
+
+[auth.email]
+# Keeps the email provider on while [auth].enable_signup = false blocks sign-ups.
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+secure_password_change = false
+max_frequency = "1s"
+otp_length = 6
+otp_expiry = 3600
+
+[auth.sms]
+enable_signup = false
+enable_confirmations = false
+
+[auth.mfa]
+max_enrolled_factors = 10
+
+[auth.mfa.totp]
+enroll_enabled = false
+verify_enabled = false
+
+[auth.mfa.phone]
+enroll_enabled = false
+verify_enabled = false
+
+[edge_runtime]
+enabled = false
+inspector_port = 8093
+
+[analytics]
+enabled = false
+port = 54527
