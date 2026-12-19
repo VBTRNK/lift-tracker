@@ -11,7 +11,7 @@ function setCount(workout: Workout): number {
   return workout.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
 }
 
-/** A basic dated history, newest first, each workout expandable (§4). */
+/** The dated history, newest first, each workout expandable (§4). */
 export function HistoryList({
   userId,
   workouts,
@@ -24,10 +24,7 @@ export function HistoryList({
   const newestFirst = [...workouts].reverse();
   const shown = showAll ? newestFirst : newestFirst.slice(0, HISTORY_PREVIEW);
   return (
-    <section aria-labelledby="history-heading" className="flex flex-col gap-3">
-      <h2 id="history-heading" className="text-lg font-semibold">
-        History
-      </h2>
+    <div className="flex flex-col gap-3">
       {shown.length === 0 ? (
         <p className="text-neutral-600 dark:text-neutral-400">
           No finished workouts yet. A workout appears here once you finish it.
@@ -74,10 +71,10 @@ export function HistoryList({
         </ul>
       )}
       {!showAll && newestFirst.length > HISTORY_PREVIEW ? (
-        <Link href="/?history=all" className="self-start underline underline-offset-4">
+        <Link href="/?history=all#history" className="self-start underline underline-offset-4">
           Show all {newestFirst.length} workouts
         </Link>
       ) : null}
-    </section>
+    </div>
   );
 }

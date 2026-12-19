@@ -1,13 +1,26 @@
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
-import { HistoryList } from "@/components/history-list";
+import { AttendanceCard } from "@/components/attendance-card";
+import { HistorySection } from "@/components/history-section";
 import { HomePrimary } from "@/components/home-primary";
 import { PageShell } from "@/components/page-shell";
+import { WeightSection } from "@/components/weight-section";
+import { attendance, localDate, summarizeAttendance } from "@/domain/attendance";
 import { presetPlan } from "@/domain/draft";
 import { ROUTINES } from "@/domain/routines";
 import { nextPreset } from "@/domain/rotation";
 import { getAccess } from "@/lib/access";
-import { loadHistory } from "@/lib/history";
+import { loadBodyMetrics, loadHistory } from "@/lib/history";
 
+function param(value: string | string[] | undefined): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * Home (§4 "Hierarchy", ADR-015): launch or resume first, then attendance
+ * and a quick weigh-in, then history, where choosing an exercise reveals its
+ * graph. The weight trend sits behind a disclosure, so only one chart shows
+ * at first.
+ */
 export default async function Home({
   searchParams,
 }: {
@@ -16,8 +29,18 @@ export default async function Home({
   const access = await getAccess();
   if (access.state !== "owner") return <NotOwner access={access} />;
 
-  const [history, params] = await Promise.all([loadHistory(access.supabase), searchParams]);
+  const [history, metrics, params] = await Promise.all([
+    loadHistory(access.supabase),
+    loadBodyMetrics(access.supabase),
+    searchParams,
+  ]);
   if (!history.ok) return <DataUnavailable />;
+
+  const now = new Date();
+  const series = (unit: "week" | "month") => {
+    const periods = attendance(history.workouts, unit, now);
+    return { periods, summary: summarizeAttendance(periods) };
+  };
 
   return (
     <PageShell signedIn>
@@ -27,7 +50,15 @@ export default async function Home({
         suggested={nextPreset(history.workouts)}
         saved={params.saved === "1"}
       />
-      <HistoryList userId={access.userId} workouts={history.workouts} showAll={params.history === "all"} />
+      <AttendanceCard week={series("week")} month={series("month")} />
+      <WeightSection today={localDate(now)} metrics={metrics.ok ? metrics.rows : null} />
+      <HistorySection
+        userId={access.userId}
+        workouts={history.workouts}
+        exercise={param(params.exercise)}
+        load={param(params.load)}
+        showAll={params.history === "all"}
+      />
     </PageShell>
   );
 }

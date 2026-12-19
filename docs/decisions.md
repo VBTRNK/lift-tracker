@@ -386,3 +386,41 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
   the title, order, set counts, warm-up flags and values, under a new ID and
   start; the note and empty exercises are left out, and the original is
   untouched. Like Start, it never replaces a draft that exists.
+
+## ADR-015 — Attendance, weigh-ins and the graphs
+
+Date: 2026-12-18 (#7, S5). Applies ADR-007, ADR-009 and ADR-013.
+
+- Home's order: launch or resume, attendance, the quick weigh-in, then
+  history. Only the attendance chart shows at first: the weight trend sits
+  behind a disclosure and the lift graph appears once an exercise is chosen.
+- Attendance counts every source (ADR-007's function) by Week or Month,
+  switched on the device. The chart shows the last 12 periods; empty ones
+  read 0, and the current one is a dashed bar marked "so far". The summary
+  counts complete periods only, and every period is listed behind a
+  disclosure.
+- A weigh-in names only the fields typed: the upsert on `(owner_id,
+  logged_date)` updates those columns, so a blank field keeps that day's
+  stored value and a date never gets a second row. Weight takes two
+  decimals and waist one, comma or point, and the server refuses rather
+  than rounds; a date after today in Europe/Amsterdam is refused. Edit
+  only picks the date and leaves both fields blank, with the stored values
+  as placeholders, so it never writes back a value another tab has changed
+  since. While a save is pending the fields and Edit are locked. To clear
+  one field, delete the day and enter it again. A weigh-in is deleted
+  behind one inline confirmation (D3).
+- The weight trend shows daily dots and the 7-calendar-day rolling average
+  over 30D, 90D, 6M or All, ending today. Readings before the range feed
+  its first days; a day without one in its window is a break in the line,
+  never zero. Waist is listed, not drawn.
+- The lift graph: one point per finished workout, its best working-set reps
+  (seconds for holds) at exactly one load, as `loadKey` compares loads. It
+  starts at the latest workout's most-used load (a tie goes to the load
+  used last); the other loads are links with their workout counts. The
+  choice lives in the URL (`?exercise=…&load=…`), so the server draws it,
+  and the log below bolds the sets at that load.
+- Charts are SVG built from geometry, presentation attributes and classes
+  (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
+  attribute (B8), each with a text label that states its range and values.
+- Weigh-ins are read in pages like workouts (`readAllPages`). If they can't
+  be read, the weight section says so and the rest of Home still works.

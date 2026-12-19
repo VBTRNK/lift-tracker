@@ -60,6 +60,29 @@ function nextPeriod(start: string, unit: AttendanceUnit): string {
   return fromUtc(next);
 }
 
+export interface AttendanceSummary {
+  /** Periods from the first workout's to the current one, the current included. */
+  periods: number;
+  /** Complete periods with at least one workout. */
+  active: number;
+  /** Complete periods with none. */
+  empty: number;
+  /** The current, unfinished period, if `attendance` returned one. */
+  current: AttendancePeriod | null;
+}
+
+/** Totals over `attendance`'s periods; the partial period counts as neither active nor empty. */
+export function summarizeAttendance(periods: readonly AttendancePeriod[]): AttendanceSummary {
+  const complete = periods.filter((period) => !period.partial);
+  const active = complete.filter((period) => period.count > 0).length;
+  return {
+    periods: periods.length,
+    active,
+    empty: complete.length - active,
+    current: periods.find((period) => period.partial) ?? null,
+  };
+}
+
 /**
  * Counts distinct finished workouts by their local start date, from the
  * first workout's period to the period containing `now`, with zero for

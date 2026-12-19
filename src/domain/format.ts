@@ -77,3 +77,42 @@ export function formatLoadWithUnit(metric: MetricType, weightKg: number): string
   if (kg === 0) return "BW";
   return kg > 0 ? `BW +${formatDecimal(kg)} kg` : `BW −${formatDecimal(-kg)} kg`;
 }
+
+// Calendar dates (YYYY-MM-DD) are already local: format them in UTC so no
+// zone shifts the day.
+const CALENDAR = {
+  day: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" }),
+  long: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }),
+  dayYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }),
+  month: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }),
+  monthYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }),
+};
+
+function calendar(date: string): Date {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+/** "2026-11-23" → "23 Nov". */
+export function formatDay(date: string): string {
+  return CALENDAR.day.format(calendar(date));
+}
+
+/** "2026-11-23" → "23 Nov 2026". */
+export function formatDayYear(date: string): string {
+  return CALENDAR.dayYear.format(calendar(date));
+}
+
+/** "2026-11-23" → "Mon 23 Nov 2026". */
+export function formatCalendarDate(date: string): string {
+  return CALENDAR.long.format(calendar(date));
+}
+
+/** "2026-11-01" → "Nov". */
+export function formatMonthShort(date: string): string {
+  return CALENDAR.month.format(calendar(date));
+}
+
+/** "2026-11-01" → "November 2026". */
+export function formatMonth(date: string): string {
+  return CALENDAR.monthYear.format(calendar(date));
+}
