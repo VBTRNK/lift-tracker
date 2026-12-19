@@ -1,6 +1,12 @@
 // A small RFC 4180 reader: comma-separated, double-quoted fields with ""
 // escapes and line breaks inside quotes, CRLF or LF, an optional BOM.
 
+/**
+ * An error about the input whose message is fixed text and line numbers, so
+ * the script may print it. Any other error is reported without its message.
+ */
+export class ImportInputError extends Error {}
+
 export interface CsvRow {
   /** 1-based line number where the record starts, for problem reports. */
   line: number;
@@ -53,7 +59,7 @@ export function parseCsv(text: string): CsvRow[] {
       field += char;
     }
   }
-  if (quoted) throw new Error(`Unclosed quote in the record starting on line ${rowLine}`);
+  if (quoted) throw new ImportInputError(`Unclosed quote in the record starting on line ${rowLine}`);
   if (field !== "" || fields.length > 0) endRow();
   return rows;
 }

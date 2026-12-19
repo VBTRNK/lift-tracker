@@ -18,7 +18,7 @@ import {
   MAX_REPS,
   validateWorkout,
 } from "../domain/validate.ts";
-import { parseCsv, type CsvRow } from "./csv.ts";
+import { ImportInputError, parseCsv, type CsvRow } from "./csv.ts";
 
 /** Header names the export must have. */
 export const HEADERS = {
@@ -84,10 +84,17 @@ export interface Problem {
 
 export interface StrongParseResult {
   workouts: Workout[];
+  /** Each workout's first CSV line, so a report can point at it without its date. */
+  firstLines: number[];
   problems: Problem[];
   rows: number;
   /** Labels without a mapping, with their set rows. */
   unmapped: Map<string, number>;
+  /**
+   * Each unmapped label's first CSV line. Labels are free text, so a report
+   * points at them by line instead of printing them.
+   */
+  unmappedLines: Map<string, number>;
   /** Set notes are not stored; counted so nothing is dropped silently. */
   setNotesDropped: number;
   /** Loads with more than two decimals, rounded to hundredths. */
@@ -160,11 +167,11 @@ export function parseStrongCsv(
   newId: () => string = () => crypto.randomUUID(),
 ): StrongParseResult {
   const [header, ...records] = parseCsv(text);
-  if (!header) throw new Error("The file is empty");
+  if (!header) throw new ImportInputError("The file is empty");
   const column = new Map(header.fields.map((name, index) => [name.trim(), index]));
   const missing = Object.values(HEADERS).filter((name) => !column.has(name));
   if (missing.length > 0) {
-    throw new Error(`Missing columns: ${missing.join(", ")}`);
+    throw new ImportInputError(`Missing columns: ${missing.join(", ")}`);
   }
   const read = (row: CsvRow, name: string) => {
     const index = column.get(name);
@@ -175,9 +182,11 @@ export function parseStrongCsv(
   const problem = (category: ProblemCategory, line: number) => problems.push({ category, line });
   const result: StrongParseResult = {
     workouts: [],
+    firstLines: [],
     problems,
     rows: records.length,
     unmapped: new Map(),
+    unmappedLines: new Map(),
     setNotesDropped: 0,
     loadsRounded: 0,
   };
@@ -209,7 +218,7 @@ export function parseStrongCsv(
     else groups.set(start, [source]);
   }
 
-  const variants = inferVariants([...groups.values()].flat(), result.unmapped);
+  const variants = inferVariants([...groups.values()].flat(), result);
 
   for (const [start, rows] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
     const first = rows[0];
@@ -284,12 +293,16 @@ export function parseStrongCsv(
       continue;
     }
     result.workouts.push(workout);
+    result.firstLines.push(first.line);
   }
   return result;
 }
 
 /** Each label's variant: mapped to the catalogue, or derived from its rows. */
-function inferVariants(rows: SourceRow[], unmapped: Map<string, number>): Map<string, Variant> {
+function inferVariants(
+  rows: SourceRow[],
+  { unmapped, unmappedLines }: Pick<StrongParseResult, "unmapped" | "unmappedLines">,
+): Map<string, Variant> {
   const byLabel = new Map<string, SourceRow[]>();
   for (const row of rows) {
     const list = byLabel.get(row.label);
@@ -311,6 +324,7 @@ function inferVariants(rows: SourceRow[], unmapped: Map<string, number>): Map<st
       continue;
     }
     unmapped.set(label, labelRows.length);
+    unmappedLines.set(label, Math.min(...labelRows.map((row) => row.line)));
     const base = `strong:${slug(label) || "unnamed"}`;
     let exerciseId = base;
     const used = new Set([...variants.values()].map((variant) => variant.exercise_id));
