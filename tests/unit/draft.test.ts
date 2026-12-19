@@ -8,6 +8,8 @@ import {
   applyDraftAction,
   buildSubmission,
   createDraft,
+  discardedText,
+  finishHint,
   parseStoredDraft,
   presetTemplate,
   restRemaining,
@@ -289,4 +291,13 @@ test("stored text that isn't a draft of this version is not restored", () => {
   assert.equal(parseStoredDraft(JSON.stringify({ ...draft, version: 2 })), null);
   assert.equal(parseStoredDraft(JSON.stringify({ ...draft, exercises: [{ key: "x" }] })), null);
   assert.equal(parseStoredDraft(JSON.stringify({ ...draft, source: "strong_import" })), null);
+});
+
+test("discard and finish copy agree with the count", () => {
+  assert.equal(discardedText(0), "The workout, with no checked sets, is deleted from this device.");
+  assert.equal(discardedText(1), "The workout and its 1 checked set are deleted from this device.");
+  assert.equal(discardedText(4), "The workout and its 4 checked sets are deleted from this device.");
+  assert.equal(finishHint(0), "Check the sets you did to save them.");
+  assert.equal(finishHint(1), "Saves 1 checked set.");
+  assert.equal(finishHint(3), "Saves 3 checked sets.");
 });

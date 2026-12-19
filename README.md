@@ -11,19 +11,19 @@ A phone-first workout logger for one owner, installable as a web app. Home
 resumes a workout in progress on this device first. Otherwise it suggests
 Workout A or B, whichever didn't come last, offers the other one and a
 custom workout, and remembers each preset's variant choices (such as the
-dip) from history. Below that, Home counts attendance by week or month,
-takes a quick weigh-in (weight, waist or both, one per day, with a 7-day
-rolling trend over 30 days, 90 days, 6 months or everything), and lists the
-finished workouts: each can be deleted, and a custom one repeated. Choosing
-an exercise shows its best set per workout at one load as a graph above
-that exercise's dated log. The logger shows each exercise's Previous and
-records, prefills loads from the last time (the first A and the first B
-start blank), adds catalogue or custom exercises, keeps every edit on the
-device through a reload, runs a rest timer and finishes idempotently, so a
-retried save is never stored twice. A local script imports a Strong export
-(dry run by default). Everything runs behind email and password
-sign-in and a strict Content-Security-Policy; any account but the owner's
-sees "No access".
+dip) from history. Below that, Home counts attendance by week, month or
+year, takes a quick weigh-in (weight, waist or both, one per day, swiped
+away to delete, with a 7-day rolling trend over 30 days, 90 days, 6 months
+or everything), and lists the finished workouts: each can be deleted, and a
+custom one repeated. Choosing an exercise charts its estimated one-rep max
+per workout (best seconds for holds) above that exercise's dated log. The
+logger shows each exercise's PR and Previous, prefills loads from the last
+time (the first A and the first B start blank), adds catalogue or custom
+exercises, keeps every edit on the device through a reload, runs a rest
+timer and finishes idempotently, so a retried save is never stored twice.
+A local script imports a Strong export (dry run by default). Everything
+runs behind email and password sign-in and a strict
+Content-Security-Policy; any account but the owner's sees "No access".
 
 ## Local development
 

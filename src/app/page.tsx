@@ -4,7 +4,7 @@ import { HistorySection } from "@/components/history-section";
 import { HomePrimary } from "@/components/home-primary";
 import { PageShell } from "@/components/page-shell";
 import { WeightSection } from "@/components/weight-section";
-import { attendance, localDate, summarizeAttendance } from "@/domain/attendance";
+import { attendance, localDate } from "@/domain/attendance";
 import { presetPlan } from "@/domain/draft";
 import { ROUTINES } from "@/domain/routines";
 import { nextPreset } from "@/domain/rotation";
@@ -37,10 +37,6 @@ export default async function Home({
   if (!history.ok) return <DataUnavailable />;
 
   const now = new Date();
-  const series = (unit: "week" | "month") => {
-    const periods = attendance(history.workouts, unit, now);
-    return { periods, summary: summarizeAttendance(periods) };
-  };
 
   return (
     <PageShell signedIn>
@@ -50,13 +46,19 @@ export default async function Home({
         suggested={nextPreset(history.workouts)}
         saved={params.saved === "1"}
       />
-      <AttendanceCard week={series("week")} month={series("month")} />
+      <AttendanceCard
+        periods={{
+          week: attendance(history.workouts, "week", now),
+          month: attendance(history.workouts, "month", now),
+          year: attendance(history.workouts, "year", now),
+        }}
+      />
       <WeightSection today={localDate(now)} metrics={metrics.ok ? metrics.rows : null} />
       <HistorySection
         userId={access.userId}
         workouts={history.workouts}
         exercise={param(params.exercise)}
-        load={param(params.load)}
+        metrics={metrics.ok ? metrics.rows : []}
         showAll={params.history === "all"}
       />
     </PageShell>

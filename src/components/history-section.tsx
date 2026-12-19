@@ -1,28 +1,19 @@
 import Link from "next/link";
 import { LineChart } from "@/components/charts";
 import { HISTORY_PREVIEW, HistoryList } from "@/components/history-list";
-import { buttonSecondary } from "@/components/styles";
+import { buttonQuiet, buttonSecondary } from "@/components/styles";
 import { niceTicks } from "@/domain/chart";
-import { loadKey } from "@/domain/decimal";
-import { formatDate, formatLoadWithUnit, formatSet, formatShortDate } from "@/domain/format";
+import { formatDate, formatDecimal, formatLoadWithUnit, formatSet, formatShortDate } from "@/domain/format";
 import { instant } from "@/domain/history";
-import {
-  defaultLoadKey,
-  liftLoads,
-  liftPoints,
-  loggedExercises,
-  workoutsWith,
-  type LoadOption,
-  type LoggedExercise,
-} from "@/domain/lift-graph";
-import type { Workout } from "@/domain/types";
+import { e1rmPoints, liftPoints, loggedExercises, workoutsWith, type E1rmPoint, type LoggedExercise } from "@/domain/lift-graph";
+import type { BodyMetric, LoggedSet, Workout } from "@/domain/types";
+import { bodyWeightOn } from "@/domain/weight";
 
 const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 
-function historyHref(params: { exercise?: string; load?: string; all?: boolean }): string {
+function historyHref(params: { exercise?: string; all?: boolean }): string {
   const query = new URLSearchParams();
   if (params.exercise) query.set("exercise", params.exercise);
-  if (params.load) query.set("load", params.load);
   if (params.all) query.set("history", "all");
   const text = query.toString();
   return `/${text ? `?${text}` : ""}#history`;
@@ -37,13 +28,14 @@ export function HistorySection({
   userId,
   workouts,
   exercise,
-  load,
+  metrics,
   showAll,
 }: {
   userId: string;
   workouts: readonly Workout[];
   exercise: string | null;
-  load: string | null;
+  /** Weigh-ins, for the body weight in a bodyweight lift's estimate. */
+  metrics: readonly BodyMetric[];
   showAll: boolean;
 }) {
   const exercises = loggedExercises(workouts);
@@ -85,7 +77,7 @@ export function HistorySection({
         </p>
       ) : null}
       {selected ? (
-        <ExerciseHistory exercise={selected} workouts={workouts} loadParam={load} showAll={showAll} />
+        <ExerciseHistory exercise={selected} workouts={workouts} metrics={metrics} showAll={showAll} />
       ) : (
         <HistoryList userId={userId} workouts={workouts} showAll={showAll} />
       )}
@@ -93,78 +85,104 @@ export function HistorySection({
   );
 }
 
-function loadLabel(exercise: LoggedExercise, option: Pick<LoadOption, "weight_kg">): string {
-  if (option.weight_kg === null) return exercise.metric_type === "bw_plus" ? "BW, load not recorded" : "load not recorded";
-  return formatLoadWithUnit(exercise.metric_type, option.weight_kg);
+/** "28,1 kg": an estimate to one decimal. */
+function kg(value: number): string {
+  return `${formatDecimal(Math.round(value * 10) / 10)} kg`;
+}
+
+/** "28,1 kg (22,5 kg × 7)": an estimate and the set behind it. */
+function pointText(exercise: LoggedExercise, point: E1rmPoint): string {
+  return `${kg(point.e1rm)} (${formatLoadWithUnit(exercise.metric_type, point.weight_kg)} × ${point.reps})`;
+}
+
+interface Plot {
+  title: string;
+  summary: string | null;
+  empty: string;
+  unit: string;
+  step: number;
+  format: (value: number) => string;
+  points: { workout_id: string; started_at: string; y: number }[];
+}
+
+/**
+ * The lift graph (ADR-015, #15): estimated 1RM per workout for loaded lifts,
+ * best seconds per workout for holds.
+ */
+function plotFor(exercise: LoggedExercise, workouts: readonly Workout[], metrics: readonly BodyMetric[], e1rm: E1rmPoint[]): Plot {
+  if (exercise.metric_type === "duration") {
+    const points = liftPoints(workouts, exercise.id, "none");
+    return {
+      title: `Best hold per workout, ${exercise.unit_label}`,
+      summary: null,
+      empty: `No hold of ${exercise.label} has seconds logged yet.`,
+      unit: exercise.unit_label,
+      step: 1,
+      format: String,
+      points: points.map((point) => ({ workout_id: point.workout_id, started_at: point.started_at, y: point.best })),
+    };
+  }
+  const perHand = exercise.unit_label.includes("per hand") ? ", per hand" : "";
+  const bodyweight = exercise.metric_type === "bw_plus";
+  const best = e1rm.reduce<E1rmPoint | null>((top, point) => (top === null || point.e1rm > top.e1rm ? point : top), null);
+  const latest = e1rm[e1rm.length - 1];
+  return {
+    title: `Estimated 1RM${perHand}`,
+    summary: best
+      ? `Latest ${pointText(exercise, latest)} · Best ${pointText(exercise, best)}${bodyweight ? " · body weight included" : ""}`
+      : null,
+    empty:
+      bodyweight && metrics.every((metric) => metric.weight_kg === null)
+        ? "Save a weigh-in to estimate this lift: its 1RM counts body weight."
+        : `No set of ${exercise.label} has both a load and reps yet.`,
+    unit: "kg",
+    step: 0.5,
+    format: formatDecimal,
+    points: e1rm.map((point) => ({ workout_id: point.workout_id, started_at: point.started_at, y: point.e1rm })),
+  };
+}
+
+/** The set behind a workout's point: the first working set with its load and reps. */
+function behind(point: E1rmPoint | undefined, set: LoggedSet): boolean {
+  return point !== undefined && !set.is_warmup && set.weight_kg === point.weight_kg && set.reps === point.reps;
 }
 
 function ExerciseHistory({
   exercise,
   workouts,
-  loadParam,
+  metrics,
   showAll,
 }: {
   exercise: LoggedExercise;
   workouts: readonly Workout[];
-  loadParam: string | null;
+  metrics: readonly BodyMetric[];
   showAll: boolean;
 }) {
-  const timed = exercise.metric_type === "duration";
-  const loads = liftLoads(workouts, exercise.id);
-  const key = loads.some((option) => option.key === loadParam) ? loadParam : defaultLoadKey(workouts, exercise.id);
-  const current = loads.find((option) => option.key === key);
-  const points = key === null ? [] : liftPoints(workouts, exercise.id, key);
+  const e1rm = e1rmPoints(workouts, exercise.id, exercise.metric_type, bodyWeightOn(metrics));
+  const byWorkout = new Map(e1rm.map((point) => [point.workout_id, point]));
+  const plot = plotFor(exercise, workouts, metrics, e1rm);
+  const { points } = plot;
   const log = workoutsWith(workouts, exercise.id);
   const shown = showAll ? log : log.slice(0, HISTORY_PREVIEW);
-  const perHand = exercise.unit_label.includes("per hand") && current?.weight_kg != null ? " per hand" : "";
-  const title = timed
-    ? `Best hold per workout, ${exercise.unit_label}`
-    : current
-      ? `Best reps per workout at ${loadLabel(exercise, current)}${perHand}`
-      : "Best reps per workout";
-  const values = points.map((point) => point.best);
+  const values = points.map((point) => point.y);
   const first = points[0];
   const last = points[points.length - 1];
 
   return (
     <div className="flex flex-col gap-3">
-      {loads.length > 1 && !timed ? (
-        <nav aria-label="Load" className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Load</p>
-          <ul className="flex flex-wrap gap-2">
-            {loads.map((option) => (
-              <li key={option.key}>
-                <Link
-                  href={historyHref({ exercise: exercise.id, load: option.key, all: showAll })}
-                  scroll={false}
-                  aria-current={option.key === key ? "true" : undefined}
-                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-neutral-400 px-3 tabular-nums aria-[current=true]:border-2 aria-[current=true]:border-emerald-700 aria-[current=true]:bg-emerald-50 aria-[current=true]:font-semibold focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:aria-[current=true]:border-emerald-400 dark:aria-[current=true]:bg-emerald-950"
-                >
-                  {loadLabel(exercise, option)}
-                  <span aria-hidden="true" className="font-normal text-neutral-600 dark:text-neutral-400">
-                    · {option.sessions}
-                  </span>
-                  <span className="sr-only">, {option.sessions === 1 ? "1 workout" : `${option.sessions} workouts`}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className={muted}>The number after a load is how many workouts used it.</p>
-        </nav>
-      ) : null}
-      <h3 className="font-semibold">{title}</h3>
+      <div className="flex flex-col gap-1">
+        <h3 className="font-semibold">{plot.title}</h3>
+        {plot.summary ? <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{plot.summary}</p> : null}
+      </div>
       {points.length === 0 ? (
-        <p className={muted}>
-          No working set of {exercise.label} has {timed ? "seconds" : "reps"} logged yet, so there is nothing to plot. Its
-          workouts are listed below.
-        </p>
+        <p className={muted}>{plot.empty}</p>
       ) : (
         <LineChart
-          label={`${title}: ${points.length} ${points.length === 1 ? "workout" : "workouts"} from ${formatShortDate(first.started_at)} to ${formatShortDate(last.started_at)}, best ${Math.max(...values)}, latest ${last.best}.`}
+          label={`${plot.title}: ${points.length} ${points.length === 1 ? "workout" : "workouts"} from ${formatShortDate(first.started_at)} to ${formatShortDate(last.started_at)}, best ${plot.format(Math.max(...values))}, latest ${plot.format(last.y)} ${plot.unit}.${plot.summary ? ` ${plot.summary}.` : ""}`}
           xDomain={[instant(first.started_at), instant(last.started_at)]}
-          yTicks={niceTicks(Math.min(...values), Math.max(...values), 4, 1)}
-          formatY={String}
-          yUnit={timed ? exercise.unit_label : "reps"}
+          yTicks={niceTicks(Math.min(...values), Math.max(...values), 4, plot.step)}
+          formatY={plot.format}
+          yUnit={plot.unit}
           xLabels={
             points.length === 1
               ? [{ x: instant(first.started_at), text: formatShortDate(first.started_at) }]
@@ -173,46 +191,49 @@ function ExerciseHistory({
                   { x: instant(last.started_at), text: formatShortDate(last.started_at) },
                 ]
           }
-          dots={points.map((point) => ({ x: instant(point.started_at), y: point.best }))}
-          line={points.map((point) => ({ x: instant(point.started_at), y: point.best }))}
+          dots={points.map((point) => ({ x: instant(point.started_at), y: point.y }))}
+          line={points.map((point) => ({ x: instant(point.started_at), y: point.y }))}
           dotRadius={points.length > 60 ? 2 : 3.5}
         />
       )}
-      {points.length > 0 && !timed ? (
-        <p className={muted}>One dot per workout: its best working set at this load. Sets at this load are bold below.</p>
-      ) : null}
       <h3 className="font-semibold">
         {exercise.label} · {log.length} {log.length === 1 ? "workout" : "workouts"}
       </h3>
       <ul className="flex flex-col divide-y divide-neutral-300 dark:divide-neutral-700">
-        {shown.map((workout) => (
-          <li key={workout.id} className="flex flex-col gap-1 py-2">
-            <p className="flex flex-wrap gap-x-3">
-              <span className="font-medium tabular-nums">{formatDate(workout.started_at)}</span>
-              <span className="text-neutral-600 dark:text-neutral-400">{workout.title}</span>
-            </p>
-            <p className="tabular-nums">
-              {workout.exercises
-                .filter((entry) => entry.exercise_id === exercise.id)
-                .flatMap((entry) => entry.sets.map((set) => ({ metric: entry.metric_type, set })))
-                .map(({ metric, set }, i) => {
-                  const atLoad = !timed && !set.is_warmup && loadKey(set.weight_kg) === key;
-                  return (
-                    <span key={i}>
-                      {i > 0 ? ", " : ""}
-                      <span className={atLoad ? "font-semibold" : undefined}>
-                        {set.is_warmup ? "W " : ""}
-                        {formatSet(metric, set)}
+        {shown.map((workout) => {
+          const point = byWorkout.get(workout.id);
+          let marked = false;
+          return (
+            <li key={workout.id} className="flex flex-col gap-1 py-2">
+              <p className="flex flex-wrap gap-x-3">
+                <span className="font-medium tabular-nums">{formatDate(workout.started_at)}</span>
+                <span className="text-neutral-600 dark:text-neutral-400">{workout.title}</span>
+              </p>
+              <p className="tabular-nums">
+                {workout.exercises
+                  .filter((entry) => entry.exercise_id === exercise.id)
+                  .flatMap((entry) => entry.sets.map((set) => ({ metric: entry.metric_type, set })))
+                  .map(({ metric, set }, i) => {
+                    const bold = !marked && behind(point, set);
+                    if (bold) marked = true;
+                    return (
+                      <span key={i}>
+                        {i > 0 ? ", " : ""}
+                        <span className={bold ? "font-semibold" : undefined}>
+                          {set.is_warmup ? "W " : ""}
+                          {formatSet(metric, set)}
+                        </span>
                       </span>
-                    </span>
-                  );
-                })}
-            </p>
-          </li>
-        ))}
+                    );
+                  })}
+                {point ? <span className="text-neutral-600 dark:text-neutral-400"> · e1RM {kg(point.e1rm)}</span> : null}
+              </p>
+            </li>
+          );
+        })}
       </ul>
       {!showAll && log.length > HISTORY_PREVIEW ? (
-        <Link href={historyHref({ exercise: exercise.id, load: key ?? undefined, all: true })} className="self-start underline underline-offset-4">
+        <Link href={historyHref({ exercise: exercise.id, all: true })} className={`${buttonQuiet} self-start`}>
           Show all {log.length} workouts with {exercise.label}
         </Link>
       ) : null}

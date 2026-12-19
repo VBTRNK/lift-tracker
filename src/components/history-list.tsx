@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DeleteWorkout } from "@/components/delete-workout";
 import { RepeatWorkout } from "@/components/repeat-workout";
+import { buttonQuiet } from "@/components/styles";
 import { formatDate, formatSet } from "@/domain/format";
 import type { Workout } from "@/domain/types";
 
@@ -71,7 +72,7 @@ export function HistoryList({
         </ul>
       )}
       {!showAll && newestFirst.length > HISTORY_PREVIEW ? (
-        <Link href="/?history=all#history" className="self-start underline underline-offset-4">
+        <Link href="/?history=all#history" className={`${buttonQuiet} self-start`}>
           Show all {newestFirst.length} workouts
         </Link>
       ) : null}

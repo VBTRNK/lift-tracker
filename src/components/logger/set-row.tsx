@@ -20,38 +20,26 @@ const input =
 const smallButton =
   "inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-400 px-3 text-sm font-medium focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 dark:border-neutral-600";
 
-/** The line under a row: what it is compared with, and the result once done. */
+/** The line under a row once it is done: a record, or a first at this load. The PR to beat sits in the card header. */
 export function comparisonText(entry: LocalExercise, row: RowComparison | null): string | null {
   if (!row) return null;
   const parts: string[] = [];
-  if (row.position !== row.row_number) parts.push(`Compares with previous set ${row.position}`);
+  if (row.position !== row.row_number) parts.push(`Compared with set ${row.position}`);
   const timed = entry.metric_type === "duration";
-  const at = timed || row.load_kg === null ? "" : ` at ${formatLoadWithUnit(entry.metric_type, row.load_kg)}`;
-  const unit = timed ? " s" : "";
   switch (row.status) {
     case "exercise_record":
-      parts.push(`★ New exercise record${at}`);
+      parts.push("★ New PR");
       break;
     case "position_record":
-      parts.push(`★ New set ${row.position} record${at}`);
+      parts.push(`★ Best set ${row.position} yet`);
       break;
     case "first_at_load":
-      parts.push(`First set${at}`);
+      if (!timed && row.load_kg !== null) parts.push(`First time at ${formatLoadWithUnit(entry.metric_type, row.load_kg)}`);
       break;
     case "first_at_position":
-      parts.push(`First set ${row.position}${at}`);
-      break;
     case "none":
-      break;
     case null:
-      // Before Done: what beats the exercise at this exact load, and this
-      // set's place when its best there is lower.
-      if (row.exercise_best !== null && (timed || row.load_kg !== null)) {
-        parts.push(`Exercise best${at}: ${row.exercise_best}${unit}`);
-        if (row.position_best !== null && row.position_best !== row.exercise_best) {
-          parts.push(`set ${row.position} best: ${row.position_best}${unit}`);
-        }
-      }
+      break;
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -96,7 +84,7 @@ export function SetRow({
       <div role="group" aria-label={name} className={rowGrid}>
         <button
           type="button"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md border border-neutral-300 px-2 font-semibold tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 dark:border-neutral-700"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-neutral-200 px-2 font-semibold text-neutral-800 tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 dark:bg-neutral-800 dark:text-neutral-100"
           aria-label={`${name}: more actions`}
           aria-expanded={open}
           onClick={onToggleActions}
@@ -144,7 +132,7 @@ export function SetRow({
             className={`inline-flex min-h-[44px] items-center justify-center rounded-md border-2 text-xl font-bold focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 ${doneWidth} ${
               set.done
                 ? "border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-600"
-                : "border-neutral-400 text-neutral-400 dark:border-neutral-500"
+                : "border-neutral-500 text-neutral-500 dark:border-neutral-500 dark:text-neutral-400"
             }`}
             onClick={() => dispatch({ type: "toggle_done", exercise: entry.key, set: set.key })}
             disabled={locked}

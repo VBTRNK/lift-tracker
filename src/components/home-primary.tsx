@@ -8,6 +8,7 @@ import {
   chosenVariants,
   createDraft,
   customTemplate,
+  discardedText,
   missingChoices,
   summarizeDraft,
   templateFromPlan,
@@ -123,6 +124,7 @@ function Primary({ userId, plans, suggested, saved }: Props) {
   if (read.status === "draft") {
     const summary = summarizeDraft(read.draft);
     const checked = `${summary.done_sets} ${summary.done_sets === 1 ? "set" : "sets"} checked`;
+    const discarded = discardedText(summary.done_sets);
     return (
       <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
         <h2 id="primary-heading" className="text-lg font-semibold">
@@ -142,8 +144,8 @@ function Primary({ userId, plans, suggested, saved }: Props) {
             <p className="font-semibold">Discard this workout?</p>
             <p>
               {summary.pending
-                ? `Its save wasn't confirmed, so it may not be in your history. The ${checked} are deleted from this device.`
-                : `The ${checked} are deleted from this device. Nothing was saved to your history.`}
+                ? `Its save wasn't confirmed, so it may not be in your history. ${discarded}`
+                : `${discarded} Nothing was saved to your history.`}
             </p>
           </ConfirmPanel>
         ) : (

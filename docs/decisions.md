@@ -425,36 +425,47 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
 
 ## ADR-015 — Attendance, weigh-ins and the graphs
 
-Date: 2026-12-18 (#7, S5). Applies ADR-007, ADR-009 and ADR-013.
+Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
+revised 2026-12-19 by the owner (#7, S7; the graph per #15). Applies
+ADR-007, ADR-009 and ADR-013.
 
 - Home's order: launch or resume, attendance, the quick weigh-in, then
   history. Only the attendance chart shows at first: the weight trend sits
   behind a disclosure and the lift graph appears once an exercise is chosen.
-- Attendance counts every source (ADR-007's function) by Week or Month,
-  switched on the device. The chart shows the last 12 periods; empty ones
-  read 0, and the current one is a dashed bar marked "so far". The summary
-  counts complete periods only, and every period is listed behind a
-  disclosure.
+- Attendance counts every source (ADR-007's function) by Week, Month or
+  Year, switched on the device. Only the chart shows: the last 12 periods,
+  empty ones read 0, and the current one is a dashed bar (its text label
+  says "so far"). The domain still totals complete periods
+  (`summarizeAttendance`), for T2, but the screen shows no summary or list.
 - A weigh-in names only the fields typed: the upsert on `(owner_id,
   logged_date)` updates those columns, so a blank field keeps that day's
-  stored value and a date never gets a second row. Weight takes two
-  decimals and waist one, comma or point, and the server refuses rather
-  than rounds; a date after today in Europe/Amsterdam is refused. Edit
-  only picks the date and leaves both fields blank, with the stored values
-  as placeholders, so it never writes back a value another tab has changed
-  since. While a save is pending the fields and Edit are locked. To clear
-  one field, delete the day and enter it again. A weigh-in is deleted
-  behind one inline confirmation (D3).
+  stored value and a date never gets a second row. Weight and waist take
+  one decimal, comma or point, and the server refuses rather than rounds
+  (older two-decimal weights show rounded to one); a date after today in
+  Europe/Amsterdam is refused. There is no Edit: picking a date that has a
+  reading shows it as placeholders, and a save names only what is typed,
+  so it never writes back a value another tab has changed since. While a
+  save is pending the fields are locked. To clear one field, delete the
+  day and enter it again. A weigh-in row swipes left to show Delete, and
+  tapping it deletes (the swipe is the confirmation, D3 as revised): the
+  row is a horizontal scroll-snap strip, so the gesture needs no script or
+  inline style, and Tab reaches Delete and scrolls it into view.
 - The weight trend shows daily dots and the 7-calendar-day rolling average
   over 30D, 90D, 6M or All, ending today. Readings before the range feed
   its first days; a day without one in its window is a break in the line,
   never zero. Waist is listed, not drawn.
-- The lift graph: one point per finished workout, its best working-set reps
-  (seconds for holds) at exactly one load, as `loadKey` compares loads. It
-  starts at the latest workout's most-used load (a tie goes to the load
-  used last); the other loads are links with their workout counts. The
-  choice lives in the URL (`?exercise=…&load=…`), so the server draws it,
-  and the log below bolds the sets at that load.
+- The lift graph (#15): one point per finished workout, the highest
+  estimated one-rep max among its working sets, by Epley (load × (1 + reps
+  / 30); one rep is the load) for every set alike, so load and rep changes
+  stay on one trend. A set needs reps and a load above zero. A bodyweight
+  lift counts the body weight on the workout's local date (the latest
+  weigh-in on or before it, else the first after) plus the load added,
+  and has no points without a weigh-in. Holds plot best seconds. It is
+  computed from history on the server, with no stored column. The header
+  names the latest and best estimates with their sets, and the log below
+  bolds each workout's set behind its point and states its estimate. The
+  exercise lives in the URL (`?exercise=…`). The logger's PR and records
+  stay per load (ADR-013).
 - Charts are SVG built from geometry, presentation attributes and classes
   (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
   attribute (B8), each with a text label that states its range and values.
