@@ -50,10 +50,13 @@ Changing a rule, invariant or public contract means recording it in
   `npm run typecheck`, `npm run test:hooks`, `npm test` (unit tests,
   ADR-011), `npm run check:migrations`, `npm run db:start` / `db:stop`
   (local Supabase stack, needs Docker), `npm run test:db` (pgTAP, ADR-012),
-  `npm run import:strong -- <path>` (local dry run, ADR-010).
+  `npm run test:import` (the import's write path on the local stack),
+  `node scripts/strong-import.ts <path>` (local dry run; `--env <file>
+  [--write]` targets a database; never through npm, ADR-010).
 - `npm run verify` runs every local check (lint, typecheck, migration names,
-  hook and unit tests, the local stack with the database tests, build); run
-  it once per round of changes. Docker Desktop's engine must be running.
+  hook and unit tests, the local stack with the database and import tests,
+  build); run it once per round of changes. Docker Desktop's engine must be
+  running.
 
 ## Workspace and branches
 

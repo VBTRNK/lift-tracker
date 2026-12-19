@@ -204,28 +204,55 @@ Date: 2026-12-18 (#7)
 
 Date: 2026-12-18 (#7, owner's D1)
 
-- A local script, `npm run import:strong -- <path>`, with no upload UI. The
+- A local script, `node scripts/strong-import.ts <path>`, with no upload UI.
+  It has no npm script on purpose: npm echoes the command line and keeps it
+  in its debug log, so the private paths would land on disk. The owner's
+  shell history is the owner's own, like the export itself. The
   path is an explicit argument with no default, and the export never enters
   the repo (`*.csv` is ignored; the test fixture is invented and kept as a
   string). It never runs in CI against real data.
-- The default is a dry run into an in-memory store, imported twice, printing
-  counts, problem line numbers and unmapped labels: never a row, date, load
-  or note. The write path (S6) needs an explicit flag.
+- Three modes. The default is a dry run into an in-memory store, imported
+  twice. `--env <file>` runs the pre-flight against that database and writes
+  nothing. Only `--env <file> --write` writes. Every mode prints counts, CSV
+  line numbers, JSON paths and fixed text: never an argument, a row, date,
+  load, note, title, email, URL or the file's free text. Unmapped labels are
+  counted and pointed at by their first CSV line, and only input errors
+  with fixed messages print their message.
 - Writing signs in as the owner with email and password and the publishable
   key, so RLS, the allow-list and the constraints apply as in the app (D1).
-  Credentials come from a private env file outside the repo, never flags.
+  Credentials come from a private env file outside the repo, never flags:
+  `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `IMPORT_EMAIL` and
+  `IMPORT_PASSWORD` (quote a value containing `#`). The script refuses an env
+  file inside the checkout, a secret key and plain http to a remote host. The
+  session stays in memory (`persistSession: false`) and ends with a local
+  sign-out (B1). An account off the allow-list stops before anything is read.
 - Parsing (`src/import/strong.ts`): columns by header name; `Date` read with
   the numeric offset in `Timezone`; rows grouped by start instant; end time
   from the workout duration; the workout note kept once; exercise order kept
   and sets sorted by number; untagged sets are working sets. The import key
   is `strong:` plus the UTC start, unique per owner.
 - Labels map to catalogue IDs by exact text. An unknown label is reported
-  and imported under a derived `strong:` ID, never guessed onto a catalogue
+  by line and imported under a derived `strong:` ID, never guessed onto a catalogue
   ID. Each problem is reported by line with its effect: most skip the row,
   a bad duration skips the workout, and inconsistent workout fields keep the
   first row's values.
-- A rerun inserts only new import keys and reports stored workouts whose
-  content differs; it never replaces a row.
+- The pre-flight (`src/import/store.ts`) reads the owner's stored workouts
+  and sorts each import: new, unchanged (same content under its import key)
+  or mismatched (other content: skipped and reported by path, never
+  replaced). A new import whose time overlaps a stored workout, touching
+  included, is a possible double log. A stored import the file repeats with
+  the same interval doesn't count, so an interrupted write of an export with
+  its own overlaps can finish; one whose interval the file changed does,
+  because the stored row stays.
+- A write goes ahead only when the file has no problems and nothing
+  overlaps; otherwise nothing is written and the owner decides. New workouts
+  go in chunks of 50, one statement each, so a chunk lands whole or not at
+  all. A chunk that hits a key stored meanwhile is retried row by row, and
+  those rows are reported as conflicts. A rerun skips what is stored, so an
+  interrupted write is finished by running it again.
+- `npm run test:import` (in `verify`) runs the write path against the local
+  stack with the invented CSV and two made-up accounts, created with SQL in
+  the database container and deleted afterwards.
 
 ## ADR-011 — Unit tests on Node's own runner
 

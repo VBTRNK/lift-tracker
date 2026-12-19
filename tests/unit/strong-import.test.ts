@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseCsv } from "../../src/import/csv.ts";
 import { dryRun, formatReport, isClean } from "../../src/import/dry-run.ts";
-import { importWorkouts, MemoryWorkoutStore } from "../../src/import/store.ts";
+import { importWorkouts, MemoryWorkoutStore, type ImportOutcome } from "../../src/import/store.ts";
 import { parseStart, parseStrongCsv } from "../../src/import/strong.ts";
 import { countsTowardRecords } from "../../src/domain/catalogue.ts";
 import { previousFor } from "../../src/domain/previous.ts";
@@ -17,6 +17,13 @@ import { SYNTHETIC_ROWS, syntheticCsv } from "./fixtures/strong-synthetic.ts";
 
 let n = 0;
 const ids = () => `id-${++n}`;
+
+const counts = (outcome: ImportOutcome) => ({
+  fresh: outcome.fresh,
+  inserted: outcome.inserted,
+  unchanged: outcome.unchanged,
+  mismatched: outcome.mismatched,
+});
 
 test("CSV reader: quotes, escaped quotes, line breaks in quotes, CRLF, BOM", () => {
   const rows = parseCsv('﻿a,b\r\n"x, ""y""","line\nbreak"\r\n\r\nlast,\n');
@@ -100,8 +107,9 @@ test("§7: the timed treadmill entry keeps its seconds, with no load or reps", (
 test("T1: two dry-run imports leave the same store, and the retry changes nothing", async () => {
   const report = await dryRun(syntheticCsv(), ids);
   assert.equal(report.rows, 20);
-  assert.deepEqual(report.first, { inserted: 3, unchanged: 0, mismatched: 0 });
-  assert.deepEqual(report.retry, { inserted: 0, unchanged: 3, mismatched: 0 });
+  assert.deepEqual(counts(report.first), { fresh: 3, inserted: 3, unchanged: 0, mismatched: 0 });
+  assert.deepEqual(counts(report.retry), { fresh: 0, inserted: 0, unchanged: 3, mismatched: 0 });
+  assert.equal(report.retry.stopped, null);
   assert.deepEqual(report.store, {
     workouts: 3,
     setRows: 20,
@@ -120,7 +128,8 @@ test("T1: a rerun reports a changed workout as a mismatch and never replaces it"
   await importWorkouts(store, parseStrongCsv(syntheticCsv(), ids).workouts);
   const edited = SYNTHETIC_ROWS.map((row) => row.replace("Chest Dip,2,75,11", "Chest Dip,2,75,12"));
   const outcome = await importWorkouts(store, parseStrongCsv(syntheticCsv(edited), ids).workouts);
-  assert.deepEqual(outcome, { inserted: 0, unchanged: 2, mismatched: 1 });
+  assert.deepEqual(counts(outcome), { fresh: 0, inserted: 0, unchanged: 2, mismatched: 1 });
+  assert.deepEqual(outcome.findings, [{ index: 1, kind: "mismatch", path: "exercises[1].sets[1].reps" }]);
   assert.equal(store.rows.length, 3);
   assert.equal(store.rows[1].exercises[1].sets[1].reps, 11);
 });

@@ -20,8 +20,8 @@ that exercise's dated log. The logger shows each exercise's Previous and
 records, prefills loads from the last time (the first A and the first B
 start blank), adds catalogue or custom exercises, keeps every edit on the
 device through a reload, runs a rest timer and finishes idempotently, so a
-retried save is never stored twice. The Strong import's write path comes
-next (a local dry run exists). Everything runs behind email and password
+retried save is never stored twice. A local script imports a Strong export
+(dry run by default). Everything runs behind email and password
 sign-in and a strict Content-Security-Policy; any account but the owner's
 sees "No access".
 
@@ -35,13 +35,23 @@ npm run dev       # http://localhost:3000
 npm test          # unit tests
 npm run db:start  # local Supabase stack (ports 5452x), migrations applied
 npm run test:db   # database tests against it
+npm run test:import  # the Strong import's write path against it
 npm run verify    # every check, the database tests included
 npm run db:stop
 ```
 
-Dry run of a Strong export, local only, printing counts:
-`npm run import:strong -- <path to the export CSV>`. The export stays
-outside the repo.
+Import a Strong export, local only, printing counts (ADR-010). The export
+and the env file stay outside the repo. Run it with `node`, not through
+npm, which would echo and log the paths:
+
+```sh
+node scripts/strong-import.ts <export.csv>                       # dry run in memory
+node scripts/strong-import.ts <export.csv> --env <file>          # pre-flight against a database
+node scripts/strong-import.ts <export.csv> --env <file> --write  # then insert the new workouts
+```
+
+The env file sets `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `IMPORT_EMAIL`
+and `IMPORT_PASSWORD` for the owner's account. A rerun skips what is stored.
 
 Supabase settings go in `.env.local` (ignored); `.env.example` shows the
 shape. Without them the app renders and says sign-in isn't available. To

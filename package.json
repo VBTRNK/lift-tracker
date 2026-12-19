@@ -18,8 +18,8 @@
     "db:start": "supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,storage",
     "db:stop": "supabase stop",
     "test:db": "supabase test db",
-    "verify": "npm run lint && npm run typecheck && npm run check:migrations && npm run test:hooks && npm test && npm run db:start && npm run test:db && npm run build",
-    "import:strong": "node scripts/strong-import.ts"
+    "test:import": "node --test \"tests/db/**/*.test.ts\"",
+    "verify": "npm run lint && npm run typecheck && npm run check:migrations && npm run test:hooks && npm test && npm run db:start && npm run test:db && npm run test:import && npm run build"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
