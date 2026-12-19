@@ -136,10 +136,10 @@ test("T1 (local stack): a changed workout is reported by path and never replaced
 
 test("S6-R1 (local stack): a shortened stored workout keeps its interval for overlaps", async () => {
   const shortened = SYNTHETIC_ROWS.map((row) =>
-    row.replace("2025-03-03 18:00:00,+01:00,Workout A,3600", "2025-03-03 18:00:00,+01:00,Workout A,1800"),
+    row.replace("(+01:00) [CET],Workout A,3600", "(+01:00) [CET],Workout A,1800"),
   );
   // Starts after the file's new end, inside the stored hour.
-  const rows = [...shortened, "2025-03-03 18:40:00,+01:00,Extra,600,Leg Press,1,100,10,0,,,,"];
+  const rows = [...shortened, "2025-03-03 18:40:00,+01:00,Extra,600,,Leg Press,1,100,10,,,,,,"];
   const report = await databaseRun(syntheticCsv(rows), envFor(owner), { write: true });
   assert.deepEqual(report.outcome?.findings.map((f) => f.kind), ["mismatch", "overlap"]);
   assert.equal(report.outcome?.stopped, "overlap");
@@ -184,7 +184,7 @@ test("a new import overlapping a logged workout stops the write", async () => {
   assert.equal(logged.error, null);
   await session.client.auth.signOut({ scope: "local" });
 
-  const rows = [...SYNTHETIC_ROWS, "2025-06-01 10:00:00,+02:00,Extra,1800,Leg Press,1,100,10,0,,,,"];
+  const rows = [...SYNTHETIC_ROWS, "2025-06-01 10:00:00,+02:00,Extra,1800,,Leg Press,1,100,10,,,,,,"];
   const report = await databaseRun(syntheticCsv(rows), envFor(owner), { write: true });
   assert.equal(report.outcome?.stopped, "overlap");
   assert.equal(report.outcome?.fresh, 1);

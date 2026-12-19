@@ -226,11 +226,20 @@ Date: 2026-12-18 (#7, owner's D1)
   file inside the checkout, a secret key and plain http to a remote host. The
   session stays in memory (`persistSession: false`) and ends with a local
   sign-out (B1). An account off the allow-list stops before anything is read.
-- Parsing (`src/import/strong.ts`): columns by header name; `Date` read with
-  the numeric offset in `Timezone`; rows grouped by start instant; end time
-  from the workout duration; the workout note kept once; exercise order kept
-  and sets sorted by number; untagged sets are working sets. The import key
-  is `strong:` plus the UTC start, unique per owner.
+- Parsing (`src/import/strong.ts`): columns by the header names a real
+  export uses (`Workout`, `Exercise`, `Set`, `Weight (kg)`, `Reps`,
+  `Duration (s)`, `Workout Duration (s)`, `Workout Notes`); `Date` read with
+  the numeric offset in `Timezone`, which Strong writes as
+  `Area/City (+hh:mm) [abbr]`, the abbreviation optional; a bare `+hh:mm`
+  reads the same. The zone name is never resolved, so the rows of one
+  workout agree when their offsets in minutes do, whatever the spelling.
+  Rows are grouped by start instant; end time from the workout duration;
+  the workout note kept once; exercise order kept and sets sorted by
+  number; untagged sets are working sets. Exercise notes and distances
+  other than zero aren't stored: every source row with one is counted, an
+  unparsable distance included, and neither ever rejects a row. `Group`,
+  `RPE` and `Rest Timer (s)` are ignored. The import key is `strong:` plus
+  the UTC start, unique per owner.
 - Labels map to catalogue IDs by exact text. An unknown label is reported
   by line and imported under a derived `strong:` ID, never guessed onto a catalogue
   ID. Each problem is reported by line with its effect: most skip the row,
