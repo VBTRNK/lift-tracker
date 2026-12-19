@@ -1,13 +1,13 @@
-// Attendance by week and month (private plan §4 "Attendance").
+// Attendance by week, month and year (private plan §4 "Attendance", ADR-015).
 
 import type { Workout } from "./types.ts";
 
 export const TIME_ZONE = "Europe/Amsterdam";
 
-export type AttendanceUnit = "week" | "month";
+export type AttendanceUnit = "week" | "month" | "year";
 
 export interface AttendancePeriod {
-  /** First local date of the period, YYYY-MM-DD (a Monday, or the 1st). */
+  /** First local date of the period, YYYY-MM-DD (a Monday, the 1st, or 1 January). */
   start: string;
   /** Distinct finished workouts that started in the period. */
   count: number;
@@ -48,6 +48,7 @@ export function addDays(date: string, days: number): string {
 }
 
 function periodStart(date: string, unit: AttendanceUnit): string {
+  if (unit === "year") return `${date.slice(0, 4)}-01-01`;
   if (unit === "month") return `${date.slice(0, 7)}-01`;
   const weekday = (toUtc(date).getUTCDay() + 6) % 7; // Monday is 0
   return addDays(date, -weekday);
@@ -56,7 +57,8 @@ function periodStart(date: string, unit: AttendanceUnit): string {
 function nextPeriod(start: string, unit: AttendanceUnit): string {
   if (unit === "week") return addDays(start, 7);
   const next = toUtc(start);
-  next.setUTCMonth(next.getUTCMonth() + 1);
+  if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + 1);
+  else next.setUTCMonth(next.getUTCMonth() + 1);
   return fromUtc(next);
 }
 

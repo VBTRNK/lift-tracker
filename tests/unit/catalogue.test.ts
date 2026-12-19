@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATALOGUE, countsTowardRecords } from "../../src/domain/catalogue.ts";
+import { exerciseIcon, ICONS } from "../../src/domain/exercise-icons.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { STRONG_LABELS } from "../../src/import/strong.ts";
 
@@ -72,4 +73,16 @@ test("the timed treadmill entry stays out of records; unknown IDs count", () => 
   assert.equal(countsTowardRecords("treadmill"), false);
   assert.equal(countsTowardRecords("pull_up"), true);
   assert.equal(countsTowardRecords("strong:mystery_move"), true);
+});
+
+test("every catalogue exercise has its own icon; others fall back by metric", () => {
+  for (const entry of CATALOGUE.values()) {
+    const icon = exerciseIcon(entry.id, entry.metric_type);
+    assert.ok(icon !== "dumbbell" && icon !== "stopwatch", `${entry.id} has no icon of its own`);
+    assert.ok(ICONS[icon], entry.id);
+  }
+  assert.equal(exerciseIcon("custom:reps:hipthrust", "weight_reps"), "dumbbell");
+  assert.equal(exerciseIcon("custom:bw:muscleup", "bw_plus"), "dumbbell");
+  assert.equal(exerciseIcon("custom:hold:deadhang", "duration"), "stopwatch");
+  assert.equal(exerciseIcon("constructor", "weight_reps"), "dumbbell");
 });

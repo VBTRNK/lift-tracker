@@ -2,6 +2,10 @@
 
 import { useActionState } from "react";
 import { signInAction, type SignInState } from "@/app/actions/auth";
+import { buttonPrimary } from "@/components/styles";
+
+const field =
+  "min-h-[44px] rounded-md border border-neutral-400 bg-white px-3 focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-900";
 
 const INITIAL: SignInState = {};
 
@@ -18,7 +22,7 @@ export function SignInForm() {
           autoComplete="username"
           required
           disabled={pending}
-          className="rounded-md border border-neutral-400 bg-transparent px-3 py-2"
+          className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
@@ -29,7 +33,7 @@ export function SignInForm() {
           autoComplete="current-password"
           required
           disabled={pending}
-          className="rounded-md border border-neutral-400 bg-transparent px-3 py-2"
+          className={field}
         />
       </label>
       {state.error ? (
@@ -40,7 +44,7 @@ export function SignInForm() {
       <button
         type="submit"
         disabled={pending}
-        className="rounded-md bg-neutral-900 px-4 py-2 font-medium text-white disabled:opacity-60 dark:bg-neutral-100 dark:text-neutral-900"
+        className={buttonPrimary}
       >
         {pending ? "Signing in…" : "Sign in"}
       </button>

@@ -16,6 +16,8 @@ import {
   applyDraftAction,
   buildSubmission,
   clampRest,
+  discardedText,
+  finishHint,
   summarizeDraft,
   type DraftAction,
   type DraftState,
@@ -332,7 +334,7 @@ function Session({
 
   const rowProblems = problems.filter((problem) => problem.set_key).length;
   const generalProblems = problems.filter((problem) => !problem.set_key).map((problem) => problem.message);
-  const checkedText = `${summary.done_sets} checked ${summary.done_sets === 1 ? "set" : "sets"}`;
+  const discarded = discardedText(summary.done_sets);
   const catalogue = useMemo(
     () =>
       [...CATALOGUE.values()].flatMap((entry) => {
@@ -434,7 +436,7 @@ function Session({
         />
 
         <label className="flex flex-col gap-1">
-          <span className="font-medium">Session note (optional)</span>
+          <span className="font-medium">Note</span>
           <textarea
             className="min-h-20 rounded-md border border-neutral-400 bg-white p-2 dark:border-neutral-600 dark:bg-neutral-900"
             value={draft.note}
@@ -475,7 +477,7 @@ function Session({
               Finish workout
             </button>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Saves the {checkedText}. Unchecked sets are skipped.
+              {finishHint(summary.done_sets)}
             </p>
           </>
         )}
@@ -484,8 +486,8 @@ function Session({
             <p className="font-semibold">Discard this workout?</p>
             <p>
               {locked
-                ? `Its save isn't confirmed, so it may not be in your history. The ${checkedText} are deleted from this device.`
-                : `The ${checkedText} are deleted from this device. Nothing is saved to your history.`}
+                ? `Its save isn't confirmed, so it may not be in your history. ${discarded}`
+                : `${discarded} Nothing is saved to your history.`}
             </p>
           </ConfirmPanel>
         ) : phase === "sending" || phase === "checking" || phase === "saved" ? null : (

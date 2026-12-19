@@ -1,12 +1,13 @@
 // Exercise history and the lift graph (private plan §4 "Lift graph",
-// ADR-015). Like every function in this folder, these take the whole
+// ADR-015, #15). Like every function in this folder, these take the whole
 // finished history (ADR-007).
 
+import { localDate } from "./attendance.ts";
 import { CATALOGUE } from "./catalogue.ts";
-import { loadKey, toHundredths } from "./decimal.ts";
+import { loadKey } from "./decimal.ts";
 import { catalogueDefinition, customExercises, type ExerciseDefinition } from "./exercises.ts";
 import { compareByStart, setValue, workingSets } from "./history.ts";
-import type { Workout } from "./types.ts";
+import type { MetricType, Workout } from "./types.ts";
 
 export type LoggedExercise = ExerciseDefinition & {
   /** Finished workouts that log this exercise. */
@@ -33,68 +34,58 @@ export function loggedExercises(history: readonly Workout[]): LoggedExercise[] {
     .sort((a, b) => a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : 1));
 }
 
-export interface LoadOption {
-  /** `loadKey` of the load: hundredths of a kg, or "none" for a missing load. */
-  key: string;
-  weight_kg: number | null;
-  /** Finished workouts with at least one valued working set at this load. */
-  sessions: number;
-}
-
 function valuedWorkingSets(workout: Workout, exerciseId: string) {
   return workingSets(workout, exerciseId).filter((set) => setValue(set) !== null);
 }
 
-/** The loads an exercise was worked at, lightest first, a missing load first of all. */
-export function liftLoads(history: readonly Workout[], exerciseId: string): LoadOption[] {
-  const loads = new Map<string, LoadOption>();
-  for (const workout of history) {
-    const keys = new Set<string>();
-    for (const set of valuedWorkingSets(workout, exerciseId)) {
-      const key = loadKey(set.weight_kg);
-      keys.add(key);
-      if (!loads.has(key)) {
-        loads.set(key, { key, weight_kg: set.weight_kg === null ? null : toHundredths(set.weight_kg), sessions: 0 });
-      }
-    }
-    for (const key of keys) loads.get(key)!.sessions++;
-  }
-  return [...loads.values()].sort((a, b) => {
-    if (a.weight_kg === null) return b.weight_kg === null ? 0 : -1;
-    if (b.weight_kg === null) return 1;
-    return a.weight_kg - b.weight_kg;
-  });
+/** Epley's estimate of a one-rep max, the same for every set; one rep is the load itself. */
+export function estimatedOneRepMax(loadKg: number, reps: number): number {
+  return reps === 1 ? loadKg : loadKg * (1 + reps / 30);
+}
+
+export interface E1rmPoint {
+  workout_id: string;
+  started_at: string;
+  /** The highest estimate among the workout's working sets, in kg. */
+  e1rm: number;
+  /** The set behind it, as logged: for a bodyweight lift, the load added. */
+  weight_kg: number;
+  reps: number;
+  /** Body weight counted in for a bodyweight lift; null otherwise. */
+  body_kg: number | null;
 }
 
 /**
- * The most recent comparable load: in the latest workout with a valued
- * working set of this exercise, the load with the most such sets, a tie going
- * to the load used last. Null when the exercise has none.
+ * One point per finished workout, oldest first: its working set with the
+ * highest estimated one-rep max (#15). A set needs reps and a load above
+ * zero; a bodyweight lift counts the body weight on the workout's local date
+ * plus the load added, and has no points without a weigh-in. A workout
+ * without such a set gives no point. Holds have no estimate: see `liftPoints`.
  */
-export function defaultLoadKey(history: readonly Workout[], exerciseId: string): string | null {
-  const newestFirst = [...history].sort(compareByStart).reverse();
-  for (const workout of newestFirst) {
-    const sets = valuedWorkingSets(workout, exerciseId);
-    if (sets.length === 0) continue;
-    const counts = new Map<string, number>();
-    for (const set of sets) {
-      const key = loadKey(set.weight_kg);
-      // Re-inserting moves the key to the end, so the last one used wins a tie.
-      const count = (counts.get(key) ?? 0) + 1;
-      counts.delete(key);
-      counts.set(key, count);
-    }
-    let best: string | null = null;
-    let bestCount = 0;
-    for (const [key, count] of counts) {
-      if (count >= bestCount) {
-        best = key;
-        bestCount = count;
+export function e1rmPoints(
+  history: readonly Workout[],
+  exerciseId: string,
+  metric: MetricType,
+  bodyWeight: (date: string) => number | null,
+): E1rmPoint[] {
+  if (metric === "duration") return [];
+  const points: E1rmPoint[] = [];
+  for (const workout of [...history].sort(compareByStart)) {
+    const body = metric === "bw_plus" ? bodyWeight(localDate(workout.started_at)) : null;
+    if (metric === "bw_plus" && body === null) continue;
+    let best: E1rmPoint | null = null;
+    for (const set of workingSets(workout, exerciseId)) {
+      if (set.weight_kg === null || set.reps === null || set.reps < 1) continue;
+      const load = metric === "bw_plus" ? body! + set.weight_kg : set.weight_kg;
+      if (load <= 0) continue;
+      const e1rm = estimatedOneRepMax(load, set.reps);
+      if (best === null || e1rm > best.e1rm) {
+        best = { workout_id: workout.id, started_at: workout.started_at, e1rm, weight_kg: set.weight_kg, reps: set.reps, body_kg: body };
       }
     }
-    return best;
+    if (best !== null) points.push(best);
   }
-  return null;
+  return points;
 }
 
 export interface LiftPoint {
@@ -106,8 +97,8 @@ export interface LiftPoint {
 
 /**
  * One point per finished workout, oldest first: the best working-set value at
- * exactly this load. A workout without a valued working set at the load gives
- * no point.
+ * exactly this load (`loadKey`; "none" for holds). A workout without a valued
+ * working set at the load gives no point.
  */
 export function liftPoints(history: readonly Workout[], exerciseId: string, key: string): LiftPoint[] {
   const points: LiftPoint[] = [];

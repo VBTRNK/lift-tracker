@@ -1,5 +1,5 @@
-// S5 analytics with invented data: the lift graph (T9 "matching load points
-// agree with history"), chart geometry (gaps, never zero), the weigh-in form
+// S5 analytics with invented data: the lift graph (T9 "every point agrees
+// with history"; estimated 1RM since #15), chart geometry (gaps, never zero), the weigh-in form
 // (B7, D4; T9 "editing waist preserves weight"), the graph's ranges, the
 // attendance summary (T2) and paged reads (N3).
 
@@ -8,8 +8,8 @@ import { test } from "node:test";
 import { attendance, summarizeAttendance } from "../../src/domain/attendance.ts";
 import { parseWeighIn, rangeStart } from "../../src/domain/body-metrics.ts";
 import { linearScale, niceTicks, pathWithGaps } from "../../src/domain/chart.ts";
-import { loadKey } from "../../src/domain/decimal.ts";
-import { defaultLoadKey, liftLoads, liftPoints, loggedExercises, workoutsWith } from "../../src/domain/lift-graph.ts";
+import { e1rmPoints, estimatedOneRepMax, liftPoints, loggedExercises, workoutsWith } from "../../src/domain/lift-graph.ts";
+import { bodyWeightOn, roundWeight } from "../../src/domain/weight.ts";
 import type { BodyMetric, LoggedSet } from "../../src/domain/types.ts";
 import { readAllPages } from "../../src/lib/history.ts";
 import { hold, lift, sets, timed, warmup, workout } from "./helpers.ts";
@@ -24,69 +24,87 @@ const history = [
   workout("2025-03-17T17:00:00Z", [press([...sets(22.5, 8, 8), ...sets(20, 12)])], "A"),
 ];
 
-test("T9: one point per workout, the best working set at exactly that load", () => {
-  const points = liftPoints(history, "incline_db_press", loadKey(20));
-  assert.deepEqual(
-    points.map((point) => [point.started_at.slice(0, 10), point.best]),
-    [
-      ["2025-03-03", 10],
-      ["2025-03-10", 11],
-      ["2025-03-17", 12],
-    ],
-  );
-  const heavier = liftPoints(history, "incline_db_press", loadKey(22.5));
-  assert.deepEqual(heavier.map((point) => point.best), [7, 8], "a workout without a set at the load gives no point");
-  assert.deepEqual(liftPoints(history, "incline_db_press", loadKey(10)), [], "warm-ups never plot");
+const none = () => null;
+
+test("#15: Epley, the same for every set; one rep is the load itself", () => {
+  assert.equal(estimatedOneRepMax(100, 1), 100);
+  assert.ok(Math.abs(estimatedOneRepMax(90, 3) - 99) < 1e-9, "load × (1 + reps / 30)");
+  assert.ok(Math.abs(estimatedOneRepMax(22.5, 9) - 29.25) < 1e-9);
 });
 
-test("T9: every point is a set the dated log shows", () => {
-  for (const option of liftLoads(history, "incline_db_press")) {
-    for (const point of liftPoints(history, "incline_db_press", option.key)) {
-      const logged = history.find((w) => w.id === point.workout_id)!;
-      const values = logged.exercises
-        .flatMap((entry) => entry.sets)
-        .filter((set) => !set.is_warmup && loadKey(set.weight_kg) === option.key)
-        .map((set) => set.reps);
-      assert.equal(point.best, Math.max(...(values as number[])));
-    }
+test("T9 (#15): one point per workout, its working set with the highest estimate", () => {
+  const points = e1rmPoints(history, "incline_db_press", "weight_reps", none);
+  assert.deepEqual(
+    points.map((point) => [point.started_at.slice(0, 10), point.weight_kg, point.reps]),
+    [
+      ["2025-03-03", 20, 10],
+      ["2025-03-10", 22.5, 7],
+      ["2025-03-17", 22.5, 8],
+    ],
+    "22,5 × 7 (27,75) beats 20 × 11 (27,33); 22,5 × 8 (28,5) beats 20 × 12 (28)",
+  );
+});
+
+test("T9 (#15): every point is the best estimate among the sets the dated log shows", () => {
+  for (const point of e1rmPoints(history, "incline_db_press", "weight_reps", none)) {
+    const logged = history.find((w) => w.id === point.workout_id)!;
+    const estimates = logged.exercises
+      .filter((entry) => entry.exercise_id === "incline_db_press")
+      .flatMap((entry) => entry.sets)
+      .filter((set) => !set.is_warmup)
+      .map((set) => estimatedOneRepMax(set.weight_kg!, set.reps!));
+    assert.equal(point.e1rm, Math.max(...estimates));
+    assert.equal(point.e1rm, estimatedOneRepMax(point.weight_kg, point.reps));
   }
+  assert.ok(
+    e1rmPoints(history, "incline_db_press", "weight_reps", none).every((point) => point.weight_kg !== 10),
+    "warm-ups never plot",
+  );
 });
 
-test("loads: lightest first, a missing load first of all and apart from BW", () => {
-  assert.deepEqual(
-    liftLoads(history, "incline_db_press").map((option) => [option.weight_kg, option.sessions]),
-    [
-      [20, 3],
-      [22.5, 2],
-    ],
-  );
+test("#15: a bodyweight lift counts the body weight of that day, and has no points without one", () => {
   const dips = [
     workout("2025-01-01T10:00:00Z", [lift("chest_dip_bw", sets(null, 9), "bw_plus")], "import"),
     workout("2025-01-02T10:00:00Z", [lift("chest_dip_bw", [...sets(0, 10), ...sets(-10, 12)], "bw_plus")]),
+    workout("2025-01-09T10:00:00Z", [lift("chest_dip_bw", sets(5, 8), "bw_plus")]),
   ];
-  assert.deepEqual(liftLoads(dips, "chest_dip_bw").map((option) => option.key), ["none", "-1000", "0"]);
+  const metrics: BodyMetric[] = [
+    { logged_date: "2025-01-05", weight_kg: 80, waist_cm: null },
+    { logged_date: "2025-01-08", weight_kg: null, waist_cm: 85 },
+  ];
+  const points = e1rmPoints(dips, "chest_dip_bw", "bw_plus", bodyWeightOn(metrics));
+  assert.deepEqual(
+    points.map((point) => [point.started_at.slice(0, 10), point.body_kg, point.weight_kg, point.reps, point.e1rm]),
+    [
+      ["2025-01-02", 80, 0, 10, estimatedOneRepMax(80, 10)],
+      ["2025-01-09", 80, 5, 8, estimatedOneRepMax(85, 8)],
+    ],
+    "a set without a recorded load gives no point; assisted 80 − 10 × 12 loses to 80 × 10",
+  );
+  assert.deepEqual(e1rmPoints(dips, "chest_dip_bw", "bw_plus", none), []);
 });
 
-test("the graph starts at the most recent comparable load", () => {
-  assert.equal(defaultLoadKey(history, "incline_db_press"), loadKey(22.5), "the latest workout's most-used load");
-  const tie = [workout("2025-04-01T10:00:00Z", [press([...sets(20, 10), ...sets(22.5, 8)])])];
-  assert.equal(defaultLoadKey(tie, "incline_db_press"), loadKey(22.5), "a tie goes to the load used last");
-  const blankLatest = [
-    ...history,
-    workout("2025-03-24T17:00:00Z", [press([{ weight_kg: 25, reps: null, duration_sec: null, is_warmup: false }])]),
-  ];
-  assert.equal(defaultLoadKey(blankLatest, "incline_db_press"), loadKey(22.5), "a set without reps isn't comparable");
-  assert.equal(defaultLoadKey(history, "pull_up"), null);
+test("body weight on a date: the latest reading on or before it, else the first after", () => {
+  const on = bodyWeightOn([
+    { logged_date: "2025-01-10", weight_kg: 81, waist_cm: null },
+    { logged_date: "2025-01-03", weight_kg: 80, waist_cm: null },
+    { logged_date: "2025-01-06", weight_kg: null, waist_cm: 84 },
+  ]);
+  assert.equal(on("2025-01-01"), 80);
+  assert.equal(on("2025-01-03"), 80);
+  assert.equal(on("2025-01-09"), 80);
+  assert.equal(on("2025-01-10"), 81);
+  assert.equal(on("2025-02-01"), 81);
+  assert.equal(bodyWeightOn([])("2025-01-01"), null);
 });
 
-test("holds plot best seconds with no load", () => {
+test("holds plot best seconds and have no estimate", () => {
   const holds = [
     workout("2025-02-01T10:00:00Z", [timed("copenhagen_plank", [hold(20), hold(25)])]),
     workout("2025-02-08T10:00:00Z", [timed("copenhagen_plank", [hold(30)])]),
   ];
-  const key = defaultLoadKey(holds, "copenhagen_plank")!;
-  assert.equal(key, "none");
-  assert.deepEqual(liftPoints(holds, "copenhagen_plank", key).map((point) => point.best), [25, 30]);
+  assert.deepEqual(liftPoints(holds, "copenhagen_plank", "none").map((point) => point.best), [25, 30]);
+  assert.deepEqual(e1rmPoints(holds, "copenhagen_plank", "duration", none), []);
 });
 
 test("the exercise list covers catalogue and custom exercises found in history", () => {
@@ -131,9 +149,9 @@ test("T9: a missing average breaks the line instead of dropping to zero", () => 
 const TODAY = "2026-03-31";
 
 test("weigh-in: comma or point, only the submitted fields (B7, D4)", () => {
-  assert.deepEqual(parseWeighIn({ date: "2026-03-30", weight: "80,25", waist: "" }, TODAY), {
+  assert.deepEqual(parseWeighIn({ date: "2026-03-30", weight: "80,2", waist: "" }, TODAY), {
     ok: true,
-    value: { logged_date: "2026-03-30", weight_kg: 80.25 },
+    value: { logged_date: "2026-03-30", weight_kg: 80.2 },
   });
   const waistOnly = parseWeighIn({ date: "2026-03-30", weight: " ", waist: "85.5" }, TODAY);
   assert.deepEqual(waistOnly, { ok: true, value: { logged_date: "2026-03-30", waist_cm: 85.5 } });
@@ -156,7 +174,8 @@ test("weigh-in: refuses what the table would refuse or round", () => {
   assert.deepEqual(errors("2026-03-30", "0", ""), ["weight"], "above zero");
   assert.deepEqual(errors("2026-03-30", "-80", ""), ["weight"]);
   assert.deepEqual(errors("2026-03-30", "500,01", ""), ["weight"]);
-  assert.deepEqual(errors("2026-03-30", "80,255", ""), ["weight"], "two decimals for weight");
+  assert.deepEqual(errors("2026-03-30", "80,25", ""), ["weight"], "one decimal for weight, never rounded");
+  assert.equal(roundWeight(80.25), 80.3, "older two-decimal readings show one");
   assert.deepEqual(errors("2026-03-30", "", "85,25"), ["waist"], "one decimal for waist, never rounded");
   assert.deepEqual(errors("2026-03-30", "abc", "x"), ["waist", "weight"]);
   assert.equal(errors("2026-03-30", "500", "300"), null);

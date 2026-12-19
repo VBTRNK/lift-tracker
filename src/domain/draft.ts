@@ -505,6 +505,18 @@ export function summarizeDraft(draft: LocalDraft): DraftSummary {
   };
 }
 
+/** What a discard removes from the device, in words for any count. */
+export function discardedText(doneSets: number): string {
+  if (doneSets === 0) return "The workout, with no checked sets, is deleted from this device.";
+  return `The workout and its ${doneSets} checked ${doneSets === 1 ? "set" : "sets"} are deleted from this device.`;
+}
+
+/** The line under Finish: what it saves. */
+export function finishHint(doneSets: number): string {
+  if (doneSets === 0) return "Check the sets you did to save them.";
+  return `Saves ${doneSets} checked ${doneSets === 1 ? "set" : "sets"}.`;
+}
+
 /** Seconds left, clamped to zero. */
 export function restRemaining(timer: RestTimer, now: number): number {
   return Math.max(0, (timer.ends_at - now) / 1000);

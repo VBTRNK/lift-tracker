@@ -1,19 +1,20 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useState, useTransition, type FormEvent } from "react";
 import { deleteWeighIn, saveWeighIn } from "@/app/actions/body-metrics";
 import { LineChart } from "@/components/charts";
 import { buttonPrimary, buttonQuiet } from "@/components/styles";
-import { ConfirmPanel } from "@/components/ui";
 import { addDays } from "@/domain/attendance";
 import { rangeStart, WEIGHT_RANGES, type WeighInErrors, type WeightRange } from "@/domain/body-metrics";
 import { niceTicks } from "@/domain/chart";
 import { formatCalendarDate, formatDay, formatDayYear, formatDecimal } from "@/domain/format";
 import type { BodyMetric } from "@/domain/types";
-import { rollingAverage } from "@/domain/weight";
+import { rollingAverage, roundWeight } from "@/domain/weight";
 
+// focus-within: a date input passes focus to an inner field, so neither
+// :focus nor :focus-visible matches it in Chromium.
 const field =
-  "min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 tabular-nums disabled:opacity-60 placeholder:text-neutral-500 focus-visible:outline-3 focus-visible:outline-emerald-500 aria-invalid:border-2 aria-invalid:border-red-700 dark:border-neutral-600 dark:bg-neutral-900 dark:aria-invalid:border-red-400";
+  "min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 tabular-nums disabled:opacity-60 placeholder:text-neutral-500 focus-within:outline-3 focus-within:outline-emerald-500 aria-invalid:border-2 aria-invalid:border-red-700 dark:border-neutral-600 dark:bg-neutral-900 dark:aria-invalid:border-red-400";
 const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 const errorText = "text-sm font-medium text-red-700 dark:text-red-400";
 
@@ -22,7 +23,7 @@ const READINGS_PREVIEW = 10;
 
 function describe(metric: BodyMetric): string {
   const parts: string[] = [];
-  if (metric.weight_kg !== null) parts.push(`${formatDecimal(metric.weight_kg)} kg`);
+  if (metric.weight_kg !== null) parts.push(`${formatDecimal(roundWeight(metric.weight_kg))} kg`);
   if (metric.waist_cm !== null) parts.push(`waist ${formatDecimal(metric.waist_cm)} cm`);
   return parts.join(" · ");
 }
@@ -43,7 +44,6 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
   const [errors, setErrors] = useState<WeighInErrors>({});
   const [message, setMessage] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const weightInput = useRef<HTMLInputElement>(null);
   const ids = useId();
 
   if (metrics === null) {
@@ -61,7 +61,7 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
   const latest = [...metrics].reverse().find((metric) => metric.weight_kg !== null);
   const [todayTrend] = rollingAverage(metrics, today, today);
 
-  // The form and Edit are locked while a save is pending (S5-R2). Clearing
+  // The form is locked while a save is pending (S5-R2). Clearing
   // after success still only empties a field that holds what was sent.
   function save(event: FormEvent) {
     event.preventDefault();
@@ -90,20 +90,6 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
     });
   }
 
-  // Edit picks the date and leaves both fields blank, so a save names only
-  // what the owner types and never writes back a stored value another tab
-  // may have changed since (B7, S5-R1). The stored values show as
-  // placeholders and in the hint.
-  function edit(metric: BodyMetric) {
-    if (saving) return;
-    setDate(metric.logged_date);
-    setWeight("");
-    setWaist("");
-    setErrors({});
-    setMessage(null);
-    weightInput.current?.focus();
-  }
-
   return (
     <section aria-labelledby="weight-heading" className="flex flex-col gap-3">
       <h2 id="weight-heading" className="text-lg font-semibold">
@@ -111,8 +97,8 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
       </h2>
       {latest ? (
         <p>
-          Latest {formatDecimal(latest.weight_kg!)} kg on {formatDay(latest.logged_date)}
-          {todayTrend.average !== null ? ` · 7-day average ${formatDecimal(todayTrend.average)} kg` : ""}
+          Latest {formatDecimal(roundWeight(latest.weight_kg!))} kg on {formatDay(latest.logged_date)}
+          {todayTrend.average !== null ? ` · 7-day average ${formatDecimal(roundWeight(todayTrend.average))} kg` : ""}
         </p>
       ) : null}
       <form onSubmit={save} noValidate className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700">
@@ -126,7 +112,7 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
               max={today}
               required
               aria-invalid={errors.date ? true : undefined}
-              aria-describedby={`${ids}-date-error ${ids}-stored`}
+              aria-describedby={`${ids}-date-error${stored ? ` ${ids}-stored` : ""}`}
               onChange={(event) => {
                 setDate(event.target.value);
                 setMessage(null);
@@ -136,13 +122,12 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Weight kg</span>
             <input
-              ref={weightInput}
               className={field}
               inputMode="decimal"
               autoComplete="off"
               enterKeyHint="next"
               value={weight}
-              placeholder={stored?.weight_kg != null ? formatDecimal(stored.weight_kg) : undefined}
+              placeholder={stored?.weight_kg != null ? formatDecimal(roundWeight(stored.weight_kg)) : undefined}
               aria-invalid={errors.weight ? true : undefined}
               aria-describedby={`${ids}-weight-error`}
               onChange={(event) => setWeight(event.target.value)}
@@ -170,11 +155,12 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
             </p>
           ) : null,
         )}
-        <p id={`${ids}-stored`} className={muted}>
-          {stored
-            ? `${formatCalendarDate(date)} already has ${describe(stored)}. Type only what changes: a value you type replaces that one, and a blank field keeps it.`
-            : "Fill in weight, waist or both. Waist is optional."}
-        </p>
+        {/* A save names only the fields typed, so a blank one keeps that day's value (B7). */}
+        {stored ? (
+          <p id={`${ids}-stored`} className={muted}>
+            {formatCalendarDate(date)} has {describe(stored)}. A blank field keeps it.
+          </p>
+        ) : null}
         {errors.form ? (
           <p role="alert" className={errorText}>
             {errors.form}
@@ -202,7 +188,7 @@ export function WeightSection({ today, metrics }: { today: string; metrics: Body
           ) : (
             <>
               <WeightTrend today={today} metrics={metrics} />
-              <Readings metrics={metrics} onEdit={edit} locked={saving} />
+              <Readings metrics={metrics} />
             </>
           )}
         </div>
@@ -251,12 +237,11 @@ function WeightTrend({ today, metrics }: { today: string; metrics: BodyMetric[] 
         ))}
       </div>
       {values.length === 0 ? (
-        <p className={muted}>No weigh-ins in this range yet. Save one above and it shows here.</p>
+        <p className={muted}>No weigh-ins in this range.</p>
       ) : (
-        <>
-          <LineChart
+        <LineChart
             label={`Weight over ${label}: ${dots.length} ${dots.length === 1 ? "weigh-in" : "weigh-ins"} from ${formatDayYear(from)} to ${formatDayYear(today)}${
-              trend[trend.length - 1].average !== null ? `, 7-day average today ${formatDecimal(trend[trend.length - 1].average!)} kg` : ""
+              trend[trend.length - 1].average !== null ? `, 7-day average today ${formatDecimal(roundWeight(trend[trend.length - 1].average!))} kg` : ""
             }.`}
             xDomain={[dayNumber(from), dayNumber(today)]}
             yTicks={niceTicks(Math.min(...values), Math.max(...values), 4, 0.5)}
@@ -267,26 +252,12 @@ function WeightTrend({ today, metrics }: { today: string; metrics: BodyMetric[] 
             line={line}
             dotRadius={days > 120 ? 2 : 3}
           />
-          <p className={muted}>
-            Dots are weigh-ins; the line is the average of each day and the six before it. The line breaks where a
-            week has no weigh-in.
-          </p>
-        </>
       )}
     </div>
   );
 }
 
-function Readings({
-  metrics,
-  onEdit,
-  locked,
-}: {
-  metrics: BodyMetric[];
-  onEdit: (metric: BodyMetric) => void;
-  /** A save is pending: Edit waits (S5-R2). */
-  locked: boolean;
-}) {
+function Readings({ metrics }: { metrics: BodyMetric[] }) {
   const [showAll, setShowAll] = useState(false);
   const newestFirst = [...metrics].reverse();
   const shown = showAll ? newestFirst : newestFirst.slice(0, READINGS_PREVIEW);
@@ -295,7 +266,7 @@ function Readings({
       <h3 className="font-semibold">Weigh-ins</h3>
       <ul className="flex flex-col divide-y divide-neutral-300 dark:divide-neutral-700">
         {shown.map((metric) => (
-          <Reading key={metric.logged_date} metric={metric} onEdit={onEdit} locked={locked} />
+          <Reading key={metric.logged_date} metric={metric} />
         ))}
       </ul>
       {!showAll && newestFirst.length > READINGS_PREVIEW ? (
@@ -307,21 +278,18 @@ function Readings({
   );
 }
 
-function Reading({
-  metric,
-  onEdit,
-  locked,
-}: {
-  metric: BodyMetric;
-  onEdit: (metric: BodyMetric) => void;
-  locked: boolean;
-}) {
-  const [confirming, setConfirming] = useState(false);
+/**
+ * A reading that swipes left to show Delete (ADR-015): the row scrolls
+ * sideways and snaps, so the gesture needs no script or inline style, and
+ * Tab reaches Delete and scrolls it into view.
+ */
+function Reading({ metric }: { metric: BodyMetric }) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   const date = formatCalendarDate(metric.logged_date);
 
   function remove() {
+    setMessage(null);
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof deleteWeighIn>>;
       try {
@@ -331,7 +299,6 @@ function Reading({
       }
       // On success the refreshed list no longer has this reading.
       if (result.status === "deleted") return;
-      setConfirming(false);
       if (result.status === "missing") setMessage("This weigh-in was already deleted. Reload to update the list.");
       else if (result.status === "denied") setMessage("Sign in again to delete this weigh-in.");
       else setMessage("Couldn't delete it. Check the connection and try again.");
@@ -339,42 +306,26 @@ function Reading({
   }
 
   return (
-    <li className="flex flex-col gap-2 py-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium tabular-nums">{date}</span>
-        <span className="tabular-nums">{describe(metric)}</span>
-        <span className="ml-auto flex gap-1">
-          <button type="button" className={buttonQuiet} onClick={() => onEdit(metric)} disabled={locked} aria-label={`Edit the weigh-in of ${date}`}>
-            Edit
-          </button>
-          <button
-            type="button"
-            className={`${buttonQuiet} text-red-700 dark:text-red-400`}
-            aria-label={`Delete the weigh-in of ${date}`}
-            onClick={() => {
-              setMessage(null);
-              setConfirming(true);
-            }}
-          >
-            Delete…
-          </button>
-        </span>
+    <li className="flex flex-col gap-1">
+      <div className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <p className="flex min-h-[48px] w-full shrink-0 snap-start items-center gap-3 py-2 tabular-nums">
+          <span className="font-medium">{date}</span>
+          <span>{describe(metric)}</span>
+        </p>
+        <button
+          type="button"
+          className="w-24 shrink-0 snap-end bg-red-700 font-semibold text-white focus-visible:outline-3 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:opacity-70"
+          aria-label={`Delete the weigh-in of ${date}`}
+          onClick={remove}
+          disabled={busy}
+        >
+          {busy ? "Deleting…" : "Delete"}
+        </button>
       </div>
       {message ? (
-        <p role="alert" className={errorText}>
+        <p role="alert" className={`${errorText} pb-2`}>
           {message}
         </p>
-      ) : null}
-      {confirming ? (
-        <ConfirmPanel
-          confirmLabel={busy ? "Deleting…" : "Delete weigh-in"}
-          onConfirm={remove}
-          onCancel={() => setConfirming(false)}
-          busy={busy}
-        >
-          <p className="font-semibold">Delete the weigh-in of {date}?</p>
-          <p>Its weight and waist are removed, and the 7-day average is worked out again without them. This can&apos;t be undone.</p>
-        </ConfirmPanel>
       ) : null}
     </li>
   );

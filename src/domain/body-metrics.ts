@@ -48,7 +48,7 @@ function parseAmount(text: string, max: number, decimals: 1 | 2, unit: string): 
 
 /**
  * Checks the quick form. The date is a real date no later than `today`
- * (Europe/Amsterdam); weight takes up to two decimals and waist one, comma
+ * (Europe/Amsterdam); weight and waist take up to one decimal, comma
  * or point; at least one of them is filled in (D4).
  */
 export function parseWeighIn(input: WeighInInput, today: string): WeighInParse {
@@ -56,7 +56,7 @@ export function parseWeighIn(input: WeighInInput, today: string): WeighInParse {
   const date = input.date.trim();
   if (!isCalendarDate(date)) errors.date = "Pick a date.";
   else if (date > today) errors.date = "Pick today or an earlier date.";
-  const weight = parseAmount(input.weight, MAX_WEIGHT_KG, 2, "kg");
+  const weight = parseAmount(input.weight, MAX_WEIGHT_KG, 1, "kg");
   if ("error" in weight) errors.weight = weight.error;
   const waist = parseAmount(input.waist, MAX_WAIST_CM, 1, "cm");
   if ("error" in waist) errors.waist = waist.error;
