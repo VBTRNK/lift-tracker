@@ -12,7 +12,8 @@ export interface ParseSummary {
   problems: Map<ProblemCategory, number[]>;
   unmapped: Map<string, number>;
   unmappedLines: Map<string, number>;
-  setNotesDropped: number;
+  exerciseNotesDropped: number;
+  distancesDropped: number;
   loadsRounded: number;
 }
 
@@ -27,7 +28,8 @@ export function summarizeParse(parsed: StrongParseResult): ParseSummary {
     problems,
     unmapped: parsed.unmapped,
     unmappedLines: parsed.unmappedLines,
-    setNotesDropped: parsed.setNotesDropped,
+    exerciseNotesDropped: parsed.exerciseNotesDropped,
+    distancesDropped: parsed.distancesDropped,
     loadsRounded: parsed.loadsRounded,
   };
 }
@@ -42,7 +44,8 @@ export function parseLines(summary: ParseSummary): string[] {
   const lines = [
     `Source rows: ${summary.rows}`,
     `Workouts parsed: ${summary.parsedWorkouts}`,
-    `Set notes not imported: ${summary.setNotesDropped}`,
+    `Rows with exercise notes not imported: ${summary.exerciseNotesDropped}`,
+    `Rows with distances not imported: ${summary.distancesDropped}`,
     `Loads rounded to hundredths: ${summary.loadsRounded}`,
   ];
   if (summary.problems.size === 0) {

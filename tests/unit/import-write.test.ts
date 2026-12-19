@@ -276,7 +276,7 @@ test("S6-R3: no argument, path or free text from the file reaches stdout, stderr
   try {
     const csv = join(dir, `strong_${MARK}_20250101.csv`);
     const label = `${MARK} owner@example.test`;
-    writeFileSync(csv, syntheticCsv([...SYNTHETIC_ROWS, `2025-05-02 08:00:00,+02:00,Extra,900,${label},1,95,10,0,,,,`]));
+    writeFileSync(csv, syntheticCsv([...SYNTHETIC_ROWS, `2025-05-02 08:00:00,+02:00,Extra,900,,${label},1,95,10,,,,,,`]));
     // The documented call is node itself. If anything routed it through npm,
     // npm's debug log would land in `logs`.
     const env = { ...process.env, npm_config_logs_dir: logs };

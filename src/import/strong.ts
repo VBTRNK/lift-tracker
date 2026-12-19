@@ -20,23 +20,27 @@ import {
 } from "../domain/validate.ts";
 import { ImportInputError, parseCsv, type CsvRow } from "./csv.ts";
 
-/** Header names the export must have. */
+/** Header names the export must have: Strong's own, matched by name. */
 export const HEADERS = {
   date: "Date",
   timezone: "Timezone",
-  workoutName: "Workout Name",
+  workoutName: "Workout",
   duration: "Workout Duration (s)",
-  exerciseName: "Exercise Name",
-  setOrder: "Set Order",
+  exerciseName: "Exercise",
+  setOrder: "Set",
   weight: "Weight (kg)",
   reps: "Reps",
-  seconds: "Seconds",
+  seconds: "Duration (s)",
 } as const;
 
-/** Read when present. */
+/**
+ * Read when present. The export's other columns (`Group`, `RPE`,
+ * `Rest Timer (s)`) have no place in the schema and are ignored.
+ */
 export const OPTIONAL_HEADERS = {
-  setNotes: "Notes",
+  exerciseNotes: "Exercise Notes",
   workoutNotes: "Workout Notes",
+  distance: "Distance (m)",
 } as const;
 
 // The label map lives in the domain, so the logger can match Strong's
@@ -95,8 +99,10 @@ export interface StrongParseResult {
    * points at them by line instead of printing them.
    */
   unmappedLines: Map<string, number>;
-  /** Set notes are not stored; counted so nothing is dropped silently. */
-  setNotesDropped: number;
+  /** Exercise notes are not stored; every source row with one is counted, so nothing is dropped silently. */
+  exerciseNotesDropped: number;
+  /** Distances are not stored; every source row with one other than zero is counted, unparsable ones included. */
+  distancesDropped: number;
   /** Loads with more than two decimals, rounded to hundredths. */
   loadsRounded: number;
 }
@@ -112,7 +118,8 @@ interface Variant {
 interface SourceRow {
   line: number;
   start: number;
-  offset: string;
+  /** The numeric offset in minutes, so equal offsets match whatever their spelling. */
+  offsetMinutes: number;
   workoutName: string;
   duration: string;
   workoutNotes: string;
@@ -121,20 +128,33 @@ interface SourceRow {
   weight: string;
   reps: string;
   seconds: string;
-  setNotes: string;
 }
 
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
 const OFFSET = /^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$/;
+// Strong writes `Area/City (+hh:mm) [abbr]`, the abbreviation sometimes left out.
+const ZONE = /^[^()[\]]+\(([^()]+)\)(?:\s*\[[^\]]*\])?$/;
 
-/** A local `Date` plus a numeric UTC offset, as UTC milliseconds. */
-export function parseStart(date: string, timezone: string): number | null {
-  const local = LOCAL.exec(date.trim());
-  const offset = OFFSET.exec(timezone.trim());
-  if (!local || !offset) return null;
-  const [y, mo, d, h, mi, s] = local.slice(1).map((part) => Number(part ?? 0));
+/**
+ * The numeric UTC offset in `Timezone`, in minutes: from `Area/City (+hh:mm)`
+ * with or without `[abbr]`, or a bare `+hh:mm`. The zone name is never
+ * resolved, so every spelling of one offset reads the same.
+ */
+export function parseOffset(timezone: string): number | null {
+  const zone = ZONE.exec(timezone.trim());
+  const offset = OFFSET.exec((zone ? zone[1] : timezone).trim());
+  if (!offset) return null;
   const minutes = (offset[1] === "-" ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3] ?? 0));
   if (Number(offset[3] ?? 0) > 59 || minutes < -14 * 60 || minutes > 14 * 60) return null;
+  return minutes;
+}
+
+/** A local `Date` plus the numeric UTC offset in `Timezone`, as UTC milliseconds. */
+export function parseStart(date: string, timezone: string): number | null {
+  const local = LOCAL.exec(date.trim());
+  const minutes = parseOffset(timezone);
+  if (!local || minutes === null) return null;
+  const [y, mo, d, h, mi, s] = local.slice(1).map((part) => Number(part ?? 0));
   const utc = Date.UTC(y, mo - 1, d, h, mi, s);
   const check = new Date(utc);
   if (check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59 || s > 59) {
@@ -187,22 +207,30 @@ export function parseStrongCsv(
     rows: records.length,
     unmapped: new Map(),
     unmappedLines: new Map(),
-    setNotesDropped: 0,
+    exerciseNotesDropped: 0,
+    distancesDropped: 0,
     loadsRounded: 0,
   };
 
   // Group rows by start instant, in file order.
   const groups = new Map<number, SourceRow[]>();
   for (const row of records) {
+    // Counted on every source row, whatever else is wrong with it: neither
+    // column is stored, and neither can block the import.
+    if (read(row, OPTIONAL_HEADERS.exerciseNotes).trim() !== "") result.exerciseNotesDropped++;
+    const distance = read(row, OPTIONAL_HEADERS.distance).trim();
+    if (distance !== "" && Number(distance) !== 0) result.distancesDropped++;
+
     const start = parseStart(read(row, HEADERS.date), read(row, HEADERS.timezone));
-    if (start === null) {
+    const offsetMinutes = parseOffset(read(row, HEADERS.timezone));
+    if (start === null || offsetMinutes === null) {
       problem("bad date or timezone", row.line);
       continue;
     }
     const source: SourceRow = {
       line: row.line,
       start,
-      offset: read(row, HEADERS.timezone).trim(),
+      offsetMinutes,
       workoutName: read(row, HEADERS.workoutName).trim(),
       duration: read(row, HEADERS.duration).trim(),
       workoutNotes: read(row, OPTIONAL_HEADERS.workoutNotes).trim(),
@@ -211,7 +239,6 @@ export function parseStrongCsv(
       weight: read(row, HEADERS.weight),
       reps: read(row, HEADERS.reps),
       seconds: read(row, HEADERS.seconds),
-      setNotes: read(row, OPTIONAL_HEADERS.setNotes).trim(),
     };
     const group = groups.get(start);
     if (group) group.push(source);
@@ -227,7 +254,7 @@ export function parseStrongCsv(
       (row) =>
         row.workoutName !== first.workoutName ||
         row.duration !== first.duration ||
-        row.offset !== first.offset ||
+        row.offsetMinutes !== first.offsetMinutes ||
         (row.workoutNotes !== "" && row.workoutNotes !== note),
     );
     if (inconsistent) problem("inconsistent workout fields", inconsistent.line);
@@ -385,7 +412,6 @@ function toSet(
     problem("bad number", row.line);
     return null;
   }
-  if (row.setNotes !== "") result.setNotesDropped++;
 
   if (variant.metric_type === "duration") {
     if (seconds === null || seconds <= 0) {

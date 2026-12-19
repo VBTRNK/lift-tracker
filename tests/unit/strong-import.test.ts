@@ -45,6 +45,73 @@ test("start instants come from the local date and the numeric UTC offset", () =>
   assert.equal(parseStart("2025-04-07 07:15:00", "+01:59"), Date.parse("2025-04-07T05:16:00Z"));
 });
 
+test("S6: Strong's Timezone gives the offset after the zone name; the name is never resolved", () => {
+  const at = (timezone: string) => parseStart("2025-04-07 07:15:00", timezone);
+  assert.equal(at("Europe/Amsterdam (+02:00) [CEST]"), Date.parse("2025-04-07T05:15:00Z"));
+  assert.equal(at("Europe/Amsterdam (+01:00)"), Date.parse("2025-04-07T06:15:00Z"), "the offset wins over the zone");
+  assert.equal(at("America/St_Johns (-02:30) [NDT]"), Date.parse("2025-04-07T09:45:00Z"));
+  assert.equal(at("Europe/Amsterdam (+01:99) [CET]"), null);
+  assert.equal(at("Europe/Amsterdam [CET]"), null);
+  assert.equal(at("Europe/Amsterdam (CET)"), null);
+  assert.equal(at("(+01:00) [CET]"), null, "a zone name is required before the offset");
+});
+
+test("S6-fix-R1: one workout may mix spellings of one offset; it imports clean and retries unchanged", async () => {
+  const rows = [
+    "2024-06-02 07:12:34,Asia/Kolkata (+05:30) [IST],Example,600,,Pull Up,1,0,9,,,,,,",
+    "2024-06-02 07:12:34,Asia/Kolkata (+05:30),Example,600,,Pull Up,2,0,9,,,,,,",
+    "2024-06-02 07:12:34,+05:30,Example,600,,Pull Up,3,0,8,,,,,,",
+  ];
+  const parsed = parseStrongCsv(syntheticCsv(rows), ids);
+  assert.deepEqual(parsed.problems, []);
+  assert.equal(parsed.workouts.length, 1);
+  assert.equal(parsed.workouts[0].import_key, "strong:2024-06-02T01:42:34.000Z");
+  assert.equal(parsed.workouts[0].exercises[0].sets.length, 3);
+
+  const report = await dryRun(syntheticCsv(rows), ids);
+  assert.deepEqual(counts(report.first), { fresh: 1, inserted: 1, unchanged: 0, mismatched: 0 });
+  assert.deepEqual(counts(report.retry), { fresh: 0, inserted: 0, unchanged: 1, mismatched: 0 });
+  assert.ok(isClean(report));
+});
+
+test("S6-fix-R1: rows of one start instant with different offsets are still inconsistent", () => {
+  // 18:00 at +01:00 and 19:00 at +02:00 are the same instant.
+  const rows = [
+    "2025-03-03 18:00:00,Europe/Amsterdam (+01:00) [CET],Clash,600,,Pull Up,1,0,9,,,,,,",
+    "2025-03-03 19:00:00,Europe/Amsterdam (+02:00) [CEST],Clash,600,,Pull Up,2,0,9,,,,,,",
+  ];
+  const { problems, workouts } = parseStrongCsv(syntheticCsv(rows), ids);
+  assert.deepEqual(problems, [{ category: "inconsistent workout fields", line: 3 }]);
+  assert.equal(workouts.length, 1);
+});
+
+test("S6-fix-N1/N3: notes and distances are counted on every source row and never block it", async () => {
+  const rows = [
+    // An unparsable distance: counted, and the timed set still imports.
+    "2025-05-02 08:00:00,+02:00,Cardio,900,,Running (Treadmill),1,,,,n/a,600,,,",
+    // Zero in any spelling is no distance.
+    "2025-05-03 08:00:00,+02:00,Cardio,900,,Running (Treadmill),1,,,,0.0,600,,,",
+    // A row skipped for its date still has its note counted.
+    "2025-13-01 08:00:00,+02:00,Bad,900,,Leg Press,1,95,10,,,,,,a note",
+    // So does a row skipped for a bad number.
+    "2025-05-04 08:00:00,+02:00,Odd,900,,Leg Press,1,abc,10,,,,,,a note",
+  ];
+  const parsed = parseStrongCsv(syntheticCsv(rows), ids);
+  assert.equal(parsed.distancesDropped, 1);
+  assert.equal(parsed.exerciseNotesDropped, 2);
+  assert.deepEqual(parsed.problems, [
+    { category: "bad date or timezone", line: 4 },
+    { category: "bad number", line: 5 },
+  ]);
+  assert.deepEqual(
+    parsed.workouts.map((w) => w.exercises[0].sets),
+    [
+      [{ weight_kg: null, reps: null, duration_sec: 600, is_warmup: false }],
+      [{ weight_kg: null, reps: null, duration_sec: 600, is_warmup: false }],
+    ],
+  );
+});
+
 test("§7: workouts group by start instant, with end time, title, note and import key", () => {
   const { workouts, problems } = parseStrongCsv(syntheticCsv(), ids);
   assert.deepEqual(problems, []);
@@ -119,7 +186,8 @@ test("T1: two dry-run imports leave the same store, and the retry changes nothin
     mixedLoadSessions: 3,
   });
   assert.deepEqual([...report.unmapped], [["Mystery Move", 1]]);
-  assert.equal(report.setNotesDropped, 1);
+  assert.equal(report.exerciseNotesDropped, 1);
+  assert.equal(report.distancesDropped, 1);
   assert.ok(isClean(report));
 });
 
@@ -137,10 +205,10 @@ test("T1: a rerun reports a changed workout as a mismatch and never replaces it"
 test("problems are reported by category and line, and those rows are skipped", async () => {
   const rows = [
     ...SYNTHETIC_ROWS,
-    "2025-13-01 10:00:00,+01:00,Bad,60,Leg Press,1,100,10,0,,,,",
-    "2025-05-01 10:00:00,+01:00,Odd,600,Leg Press,1,,10,0,,,,",
-    "2025-05-01 10:00:00,+01:00,Odd,600,Leg Press,X,100,10,0,,,,",
-    "2025-05-01 10:00:00,+01:00,Odd,600,Leg Press,2,100,10,0,,,,",
+    "2025-13-01 10:00:00,+01:00,Bad,60,,Leg Press,1,100,10,,,,,,",
+    "2025-05-01 10:00:00,+01:00,Odd,600,,Leg Press,1,,10,,,,,,",
+    "2025-05-01 10:00:00,+01:00,Odd,600,,Leg Press,X,100,10,,,,,,",
+    "2025-05-01 10:00:00,+01:00,Odd,600,,Leg Press,2,100,10,,,,,,",
   ];
   const report = await dryRun(syntheticCsv(rows), ids);
   assert.deepEqual([...report.problems], [
@@ -153,12 +221,16 @@ test("problems are reported by category and line, and those rows are skipped", a
 });
 
 test("a missing column stops the run before anything is read", () => {
-  assert.throws(() => parseStrongCsv("Date,Timezone\r\n"), /Missing columns: Workout Name/);
+  assert.throws(
+    () => parseStrongCsv("Date,Timezone\r\n"),
+    /^Error: Missing columns: Workout, Workout Duration \(s\), Exercise, Set, Weight \(kg\), Reps, Duration \(s\)$/,
+  );
 });
 
 test("the report prints counts and labels, never dates, loads, notes or titles", async () => {
   const text = formatReport(await dryRun(syntheticCsv(), ids)).join("\n");
   assert.match(text, /Store: 3 workouts, 20 set rows/);
+  assert.match(text, /Rows with exercise notes not imported: 1\nRows with distances not imported: 1\n/);
   assert.doesNotMatch(text, /2025|17\.5|22\.5|Felt fine|easy|Workout A|Morning/);
 });
 
@@ -186,8 +258,8 @@ test("the script needs an explicit path and prints the report", () => {
 
 test("S1-R1: Strong's treadmill labels map to the treadmill entry, outside records", () => {
   const rows = [
-    "2025-05-02 08:00:00,+02:00,Cardio,900,Walking (Treadmill),1,0,0,900,2000,,,",
-    "2025-05-03 08:00:00,+02:00,Cardio,900,Running (Treadmill),1,,,450,1500,,,",
+    "2025-05-02 08:00:00,+02:00,Cardio,900,,Walking (Treadmill),1,0,0,,2000,900,,,",
+    "2025-05-03 08:00:00,+02:00,Cardio,900,,Running (Treadmill),1,,,,1500,450,,,",
   ];
   const { workouts, unmapped, problems } = parseStrongCsv(syntheticCsv(rows), ids);
   assert.deepEqual(problems, []);
@@ -201,9 +273,9 @@ test("S1-R1: Strong's treadmill labels map to the treadmill entry, outside recor
 
 test("S1-N2: differing workout notes are reported even when the first row has none", () => {
   const rows = [
-    "2025-05-02 08:00:00,+02:00,Notes,900,Leg Press,1,95,10,0,,,,",
-    "2025-05-02 08:00:00,+02:00,Notes,900,Leg Press,2,95,10,0,,,First,",
-    "2025-05-02 08:00:00,+02:00,Notes,900,Leg Press,3,95,10,0,,,Second,",
+    "2025-05-02 08:00:00,+02:00,Notes,900,,Leg Press,1,95,10,,,,,,",
+    "2025-05-02 08:00:00,+02:00,Notes,900,,Leg Press,2,95,10,,,,,First,",
+    "2025-05-02 08:00:00,+02:00,Notes,900,,Leg Press,3,95,10,,,,,Second,",
   ];
   const result = parseStrongCsv(syntheticCsv(rows), ids);
   assert.deepEqual(result.problems, [{ category: "inconsistent workout fields", line: 4 }]);
@@ -212,10 +284,10 @@ test("S1-N2: differing workout notes are reported even when the first row has no
 
 test("S1-N2: the report states each problem's effect", async () => {
   const rows = [
-    "2025-05-02 08:00:00,+02:00,Odd,abc,Leg Press,1,95,10,0,,,,",
-    "2025-05-03 08:00:00,+02:00,Odd,900,Leg Press,1,,10,0,,,,",
-    "2025-05-03 08:00:00,+02:00,Odd,900,Leg Press,2,95,10,0,,,A,",
-    "2025-05-03 08:00:00,+02:00,Odd,900,Leg Press,3,95,10,0,,,B,",
+    "2025-05-02 08:00:00,+02:00,Odd,abc,,Leg Press,1,95,10,,,,,,",
+    "2025-05-03 08:00:00,+02:00,Odd,900,,Leg Press,1,,10,,,,,,",
+    "2025-05-03 08:00:00,+02:00,Odd,900,,Leg Press,2,95,10,,,,,A,",
+    "2025-05-03 08:00:00,+02:00,Odd,900,,Leg Press,3,95,10,,,,,B,",
   ];
   const text = formatReport(await dryRun(syntheticCsv(rows), ids)).join("\n");
   assert.match(text, /bad workout duration \(workout skipped\): 1 \(lines 2\)/);
@@ -225,10 +297,10 @@ test("S1-N2: the report states each problem's effect", async () => {
 
 test("S1-N3: an out-of-range value skips only its row", () => {
   const rows = [
-    "2025-05-02 08:00:00,+02:00,Big,900,Leg Press,1,95,10,0,,,,",
-    "2025-05-02 08:00:00,+02:00,Big,900,Leg Press,2,95,5000,0,,,,",
-    "2025-05-02 08:00:00,+02:00,Big,900,Leg Press,3,1500,10,0,,,,",
-    "2025-05-02 08:00:00,+02:00,Big,900,Copenhagen Plank,1,,,90000,,,,",
+    "2025-05-02 08:00:00,+02:00,Big,900,,Leg Press,1,95,10,,,,,,",
+    "2025-05-02 08:00:00,+02:00,Big,900,,Leg Press,2,95,5000,,,,,,",
+    "2025-05-02 08:00:00,+02:00,Big,900,,Leg Press,3,1500,10,,,,,,",
+    "2025-05-02 08:00:00,+02:00,Big,900,,Copenhagen Plank,1,,,,,90000,,,",
   ];
   const { workouts, problems } = parseStrongCsv(syntheticCsv(rows), ids);
   assert.deepEqual(problems, [
@@ -244,9 +316,9 @@ test("S2-N2: a workout the schema would refuse is skipped with the failing field
   const longTitle = "T".repeat(201);
   const longNote = "N".repeat(5001);
   const rows = [
-    `2025-05-03 08:00:00,+02:00,${longTitle},900,Leg Press,1,95,10,0,,,,`,
-    `2025-05-04 08:00:00,+02:00,Fine,900,Leg Press,1,95,10,0,,,${longNote},`,
-    "2025-05-05 08:00:00,+02:00,Fine,900,Leg Press,1,95,10,0,,,,",
+    `2025-05-03 08:00:00,+02:00,${longTitle},900,,Leg Press,1,95,10,,,,,,`,
+    `2025-05-04 08:00:00,+02:00,Fine,900,,Leg Press,1,95,10,,,,,${longNote},`,
+    "2025-05-05 08:00:00,+02:00,Fine,900,,Leg Press,1,95,10,,,,,,",
   ];
   const { workouts, problems } = parseStrongCsv(syntheticCsv(rows), ids);
   assert.deepEqual(problems, [
