@@ -230,11 +230,6 @@ function StartOptions({
   const keys = suggested ? [suggested, ...ORDER.filter((key) => key !== suggested)] : ORDER;
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-neutral-700 dark:text-neutral-300">
-        {suggested
-          ? `Your last preset was ${ROUTINES[suggested === "A" ? "B" : "A"].title}. Custom and imported sessions don't change the turn.`
-          : "No Workout A or B finished yet: pick the one to start with."}
-      </p>
       {keys.map((key) => (
         <PresetStart
           key={key}
@@ -273,7 +268,6 @@ function PresetStart({
   const group = useId();
   const chosen = chosenVariants(plan, picked);
   const missing = missingChoices(plan, picked);
-  const setCount = routine.slots.reduce((sum, slot) => sum + slot.sets, 0);
 
   function start() {
     const template = templateFromPlan(routine, plan, picked);
@@ -335,10 +329,6 @@ function PresetStart({
       >
         {active ? "Opening workout…" : `Start ${routine.title}`}
       </button>
-      <p className="text-sm text-neutral-600 dark:text-neutral-400">
-        {routine.slots.length} exercises, {setCount} sets.
-        {plan.prefill ? " Loads and reps start from your last time." : " Loads start blank: enter them once."}
-      </p>
     </section>
   );
 }
@@ -372,10 +362,6 @@ function CustomStart({
         </span>
       </summary>
       <div className="flex flex-col gap-3 border-t border-neutral-300 p-3 dark:border-neutral-700">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Starts empty: add exercises from the catalogue, your own, or a new one. It doesn&apos;t change whether A
-          or B is next.
-        </p>
         <label htmlFor={titleId} className="font-medium">
           Title
         </label>

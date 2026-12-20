@@ -71,9 +71,20 @@ export function formatTime(iso: string): string {
   return TIME.format(new Date(iso));
 }
 
-/** Seconds as "2:30". */
+/** Seconds as "2:30" (rounded up, for rest countdowns and rest labels). */
 export function formatClock(totalSeconds: number): string {
   const seconds = Math.max(0, Math.ceil(totalSeconds));
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Elapsed workout seconds as total minutes and seconds, floored and clamped
+ * to "0:00" (e.g. "0:00", "24:18", "60:00", "75:12") (#25).
+ */
+export function formatElapsed(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds)) return "0:00";
+  const seconds = Math.max(0, Math.floor(totalSeconds));
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 }
