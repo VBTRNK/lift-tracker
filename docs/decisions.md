@@ -314,7 +314,8 @@ ADR-003, ADR-005 and ADR-007.
   too, so the server refuses first.
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
-  pages (`/` and `/workout`) pre-check verified JWT claims with `getClaims()`
+  pages (`/`, `/history`, `/weight` and `/workout`) pre-check verified JWT
+  claims with `getClaims()`
   (ADR-009) so rejected or missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
@@ -444,15 +445,18 @@ and ADR-008.
 - History is read on the server (`src/lib/history.ts`) in pages of 1,000
   rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
   The first request counts the rows and the read continues until it has
-  them all, so a smaller `max_rows` can't cut it short. The logger reads only
+  them all, so a smaller `max_rows` can't cut it short. `/` reads only the
+  five-column `HomeWorkoutSummary` projection across all sources
+  (`loadHomeWorkouts`) with zero weigh-in reads; `/workout` reads only
   `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
-  exercise's Previous, records and custom exercises; Home slices attendance
-  periods to the 12 shown before serializing and lists the newest 20
-  workouts. `/` and `/workout` provide `loading.tsx` route skeletons plus
-  immediate client-side pending feedback on Home, Resume, Start and Repeat
-  controls (`useLinkStatus()` and `useTransition()`, with no inline styles,
-  ADR-009) so navigation never feels dead even before route prefetch
-  completes (#30).
+  exercise's Previous, records and custom exercises; `/history` slices
+  attendance periods to the 12 shown before serializing and lists the newest
+  20 workouts (plus any deep-linked `?workout=` target). `/`, `/history`,
+  `/weight` and `/workout` provide `loading.tsx` route skeletons plus
+  immediate client-side pending feedback on primary navigation, Resume,
+  Start and Repeat controls (`useLinkStatus()` and `useTransition()`, with
+  no inline styles, ADR-009) so navigation never feels dead even before
+  route prefetch completes (#30, #16).
 - The only device is the owner's Pixel 8: layouts are checked at 412 px
   wide with default text on `next build && next start`. Touch targets
   have px minimums and text is in rem.
@@ -505,15 +509,41 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
   start; the note and empty exercises are left out, and the original is
   untouched. Like Start, it never replaces a draft that exists.
 
-## ADR-015 — Attendance, weigh-ins and the graphs
+## ADR-015 — Navigation, attendance, weigh-ins and the graphs
 
 Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
-revised 2026-12-19 by the owner (#7, S7; the graph per #15). Applies
-ADR-007, ADR-009 and ADR-013.
+revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
+and history links revised 2026-12-20 (#16, F14). Applies ADR-007, ADR-009
+and ADR-013.
 
-- Home's order: launch or resume, attendance, the quick weigh-in, then
-  history. Only the attendance chart shows at first: the weight trend sits
-  behind a disclosure and the lift graph appears once an exercise is chosen.
+- Three top-level routes share a labelled `<nav aria-label="Primary">`
+  (`Home | History | Weight`, `aria-current="page"`) directly under the
+  title in `PageShell` (omitted on `/login`, 404, `No access` and
+  `DataUnavailable`, with `Sign out` last in normal flow):
+  - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
+    across all sources with no weigh-in reads. Legacy `/?exercise=…` and
+    `/?history=all` links redirect to `/history?…#history`. Arrival with
+    `?saved=1` latches the save confirmation for that visit and strips only
+    `saved` via `history.replaceState` (preserving hash and other params) so
+    reloads and Back/Forward do not replay it.
+  - `/history`: Attendance (Week, Month, Year), Body metrics (`#body-metrics`,
+    with the weight trend visible directly above the swipe-to-delete list),
+    and Lift progress & Workouts (`#history`). Collapsed workout rows show
+    floored duration (`<1m`, `42m`, `1h 15m`) beside set count, omitting
+    duration for zero-length Strong imports (`ended_at === started_at`,
+    `src/import/strong.ts`). Filtered exercise rows link directly to their
+    full session (`/history?workout=<id>#workout-<id>`), which opens
+    bounded beside the 20-workout preview (or shows a fallback notice if
+    missing) when `exercise` is absent; blocked Repeat offers a direct
+    `Resume workout` link to `/workout`.
+  - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
+    blank-means-keep form staying on `/weight` after save, and a link to
+    `/history#body-metrics`; reads only `body_metrics` with no workout reads.
+- Server Action revalidation covers every route that reads the changed
+  table: `finishWorkout` (when `saved`), `checkFinish` (when `saved`, still
+  zero DB writes) and `deleteWorkout` revalidate `/`, `/history` and
+  `/workout`; `saveWeighIn` and `deleteWeighIn` revalidate `/weight` and
+  `/history`.
 - Attendance counts every source (ADR-007's function) by Week, Month or
   Year, switched on the device. Only the chart shows: the last 12 periods,
   empty ones read 0, and the current one is a dashed bar (its text label
@@ -528,10 +558,10 @@ ADR-007, ADR-009 and ADR-013.
   reading shows it as placeholders, and a save names only what is typed,
   so it never writes back a value another tab has changed since. While a
   save is pending the fields are locked. To clear one field, delete the
-  day and enter it again. A weigh-in row swipes left to show Delete, and
-  tapping it deletes (the swipe is the confirmation, D3 as revised): the
-  row is a horizontal scroll-snap strip, so the gesture needs no script or
-  inline style, and Tab reaches Delete and scrolls it into view.
+  day and enter it again. A weigh-in row on `/history` swipes left to show
+  Delete, and tapping it deletes (the swipe is the confirmation, D3 as
+  revised): the row is a horizontal scroll-snap strip, so the gesture needs
+  no script or inline style, and Tab reaches Delete and scrolls it into view.
 - The weight trend shows daily dots and the 7-calendar-day rolling average
   over 30D, 90D, 6M or All, ending today. Readings before the range feed
   its first days; a day without one in its window is a break in the line,
@@ -546,10 +576,14 @@ ADR-007, ADR-009 and ADR-013.
   computed from history on the server, with no stored column. The header
   names the latest and best estimates with their sets, and the log below
   bolds each workout's set behind its point and states its estimate. The
-  exercise lives in the URL (`?exercise=…`). The logger's PR and records
-  stay per load (ADR-013).
+  exercise lives in the URL (`/history?exercise=…#history`). The logger's
+  PR and records stay per load (ADR-013).
 - Charts are SVG built from geometry, presentation attributes and classes
   (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
   attribute (B8), each with a text label that states its range and values.
-- Weigh-ins are read in pages like workouts (`readAllPages`). If they can't
-  be read, the weight section says so and the rest of Home still works.
+- Weigh-ins are read in pages like workouts (`readAllPages`). On `/history`,
+  `Promise.allSettled` isolates weigh-in read failures (returned `{ ok: false }`
+  or rejected) from workouts and access: Body metrics shows an unavailable
+  notice and bodyweight lift charts show an unavailable estimate message
+  instead of prompting for a weigh-in, while Attendance, non-bodyweight
+  charts and dated logs keep working.

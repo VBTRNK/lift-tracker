@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { NavLink } from "@/components/nav-link";
 import { buttonSecondary } from "@/components/styles";
 import { applyRestDefaults, createDraft, repeatTemplate } from "@/domain/draft";
 import type { Workout } from "@/domain/types";
@@ -14,7 +15,7 @@ import { readRestDefaults, writeDraft } from "@/lib/draft-storage";
  */
 export function RepeatWorkout({ userId, workout }: { userId: string; workout: Workout }) {
   const router = useRouter();
-  const [message, setMessage] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const [repeating, startRepeating] = useTransition();
 
   function repeat() {
@@ -22,7 +23,7 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
     const template = applyRestDefaults(repeatTemplate(workout), readRestDefaults(userId));
     const draft = createDraft(template, crypto.randomUUID(), new Date().toISOString());
     if (writeDraft(userId, draft, null) === "stale") {
-      setMessage("A workout is already in progress on this device. Resume or discard it first, at the top of Home.");
+      setBlocked(true);
       return;
     }
     startRepeating(() => {
@@ -32,10 +33,15 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
 
   return (
     <div className="flex flex-col gap-2">
-      {message ? (
-        <p role="alert" className="font-medium text-amber-800 dark:text-amber-300">
-          {message}
-        </p>
+      {blocked ? (
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-amber-600 p-3">
+          <p className="font-medium text-amber-800 dark:text-amber-300">
+            A workout is already in progress on this device. Resume or discard it before repeating this one.
+          </p>
+          <NavLink href="/workout" className={`${buttonSecondary} self-start`} pendingLabel="Opening workout…">
+            Resume workout
+          </NavLink>
+        </div>
       ) : null}
       <button
         type="button"

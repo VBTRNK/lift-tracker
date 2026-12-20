@@ -5,13 +5,16 @@
 // script can call it too.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BodyMetric, Workout, WorkoutSummary } from "../domain/types.ts";
+import type { BodyMetric, HomeWorkoutSummary, Workout, WorkoutSummary } from "../domain/types.ts";
 
 /** Rows asked for per request; never more than PostgREST's default `max_rows`. */
 export const HISTORY_PAGE_SIZE = 1000;
 
 export const WORKOUT_COLUMNS =
   "id, started_at, ended_at, title, note, routine_key, source, import_key, exercises";
+
+/** Slimmer projection for `/`, which needs next-preset rotation, variant memory and prefill across all sources (#16). */
+export const HOME_WORKOUT_COLUMNS = "id, started_at, routine_key, source, exercises";
 
 /** Slimmer projection for `/workout`, which needs only Previous, records and custom exercises. */
 export const WORKOUT_SUMMARY_COLUMNS = "id, started_at, exercises";
@@ -69,6 +72,23 @@ export async function loadHistory(
   return read.ok ? { ok: true, workouts: read.rows, requests: read.requests } : read;
 }
 
+export async function loadHomeWorkouts(
+  supabase: SupabaseClient,
+  pageSize = HISTORY_PAGE_SIZE,
+): Promise<PagedRead<HomeWorkoutSummary>> {
+  return readAllPages<HomeWorkoutSummary>(
+    (from, to, countRows) =>
+      supabase
+        .schema("lift_tracker")
+        .from("workouts")
+        .select(HOME_WORKOUT_COLUMNS, { count: countRows ? "exact" : undefined })
+        .order("started_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    pageSize,
+  );
+}
+
 export async function loadWorkoutSummaries(
   supabase: SupabaseClient,
   pageSize = HISTORY_PAGE_SIZE,
@@ -117,5 +137,30 @@ export async function loadBodyMetrics(
       weight_kg: toNumber(row.weight_kg),
       waist_cm: toNumber(row.waist_cm),
     })),
+  };
+}
+
+export interface HistoryPageRead {
+  history: HistoryRead;
+  metrics: PagedRead<BodyMetric>;
+}
+
+/**
+ * Loads `/history` workouts and body metrics concurrently while isolating any
+ * metrics read failure (returned `{ ok: false }` or rejected promise) from the
+ * workout read and from `resolveOwnerRead`'s access gate (#16, R1-1).
+ */
+export async function loadHistoryPageData(
+  readHistory: () => Promise<HistoryRead>,
+  readMetrics: () => Promise<PagedRead<BodyMetric>>,
+): Promise<HistoryPageRead> {
+  const [historyResult, metricsResult] = await Promise.allSettled([
+    Promise.resolve().then(readHistory),
+    Promise.resolve().then(readMetrics),
+  ]);
+  if (historyResult.status === "rejected") throw historyResult.reason;
+  return {
+    history: historyResult.value,
+    metrics: metricsResult.status === "fulfilled" ? metricsResult.value : { ok: false },
   };
 }

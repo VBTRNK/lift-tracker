@@ -22,15 +22,17 @@ export function NavLink({
   href,
   className,
   pendingLabel,
+  ariaCurrent,
   children,
 }: {
   href: string;
   className: string;
   pendingLabel: string;
+  ariaCurrent?: "page";
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} aria-current={ariaCurrent}>
       <PendingContent idle={children} pending={pendingLabel} />
     </Link>
   );

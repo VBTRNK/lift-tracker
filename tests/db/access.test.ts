@@ -11,7 +11,13 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createServerClient } from "@supabase/ssr";
 import { resolveAccess, resolveOwnerRead } from "../../src/lib/access-core.ts";
-import { loadBodyMetrics, loadHistory, loadWorkoutSummaries } from "../../src/lib/history.ts";
+import {
+  loadBodyMetrics,
+  loadHistory,
+  loadHistoryPageData,
+  loadHomeWorkouts,
+  loadWorkoutSummaries,
+} from "../../src/lib/history.ts";
 
 const REPO = join(import.meta.dirname, "..", "..");
 const DB_CONTAINER = "supabase_db_lift-tracker";
@@ -98,12 +104,25 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
   assert.equal(signedIn.error, null);
   const retainedCookies = new Map(liveJar);
 
-  // Before sign-out: Home read, /workout read, and write gate all allow the owner.
-  const homeBefore = await resolveOwnerRead(liveClient, (s) => Promise.all([loadHistory(s), loadBodyMetrics(s)] as const));
+  // Before sign-out: Home, /history, /weight, /workout reads and write gate all allow the owner.
+  const homeBefore = await resolveOwnerRead(liveClient, (s) => loadHomeWorkouts(s));
   assert.equal(homeBefore.state, "owner");
   if (homeBefore.state === "owner") {
-    assert.equal(homeBefore.data[0].ok && homeBefore.data[0].workouts.length, 1);
+    assert.equal(homeBefore.data.ok && homeBefore.data.rows.length, 1);
   }
+  const historyBefore = await resolveOwnerRead(liveClient, (s) =>
+    loadHistoryPageData(
+      () => loadHistory(s),
+      () => loadBodyMetrics(s),
+    ),
+  );
+  assert.equal(historyBefore.state, "owner");
+  if (historyBefore.state === "owner") {
+    assert.equal(historyBefore.data.history.ok && historyBefore.data.history.workouts.length, 1);
+    assert.equal(historyBefore.data.metrics.ok, true);
+  }
+  const weightBefore = await resolveOwnerRead(liveClient, (s) => loadBodyMetrics(s));
+  assert.equal(weightBefore.state, "owner");
   const workoutBefore = await resolveOwnerRead(liveClient, (s) => loadWorkoutSummaries(s));
   assert.equal(workoutBefore.state, "owner");
   if (workoutBefore.state === "owner") {
@@ -117,11 +136,24 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
   assert.equal(Number(sql(`select count(*) from auth.sessions where user_id = ${quote(owner.id)};`)), 0);
 
   // Replay the retained unexpired pre-sign-out cookies on fresh SSR clients:
-  // both owner read gates (Home & /workout) and the write gate must return signed_out!
+  // all owner read gates (/, /history, /weight, /workout) and the write gate must return signed_out!
   const replayHome = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
-    Promise.all([loadHistory(s), loadBodyMetrics(s)] as const),
+    loadHomeWorkouts(s),
   );
   assert.deepEqual(replayHome, { state: "signed_out" });
+
+  const replayHistory = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
+    loadHistoryPageData(
+      () => loadHistory(s),
+      () => loadBodyMetrics(s),
+    ),
+  );
+  assert.deepEqual(replayHistory, { state: "signed_out" });
+
+  const replayWeight = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
+    loadBodyMetrics(s),
+  );
+  assert.deepEqual(replayWeight, { state: "signed_out" });
 
   const replayWorkout = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
     loadWorkoutSummaries(s),

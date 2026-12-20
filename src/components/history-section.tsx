@@ -8,34 +8,29 @@ import { instant } from "@/domain/history";
 import { e1rmPoints, liftPoints, loggedExercises, workoutsWith, type E1rmPoint, type LoggedExercise } from "@/domain/lift-graph";
 import type { BodyMetric, LoggedSet, Workout } from "@/domain/types";
 import { bodyWeightOn } from "@/domain/weight";
+import { e1rmEmptyMessage, historyHref, workoutHref } from "@/lib/history-navigation";
 
 const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 
-function historyHref(params: { exercise?: string; all?: boolean }): string {
-  const query = new URLSearchParams();
-  if (params.exercise) query.set("exercise", params.exercise);
-  if (params.all) query.set("history", "all");
-  const text = query.toString();
-  return `/${text ? `?${text}` : ""}#history`;
-}
-
 /**
- * History on Home (§4 "Hierarchy"): every workout, or, after choosing an
- * exercise, its lift graph above that exercise's dated log (ADR-015). The
- * choice is in the URL, so the server draws the graph.
+ * History on `/history` (#16, ADR-015): every workout, or, after choosing an
+ * exercise, its lift graph above that exercise's dated log. The choice is in
+ * the URL, so the server draws the graph.
  */
 export function HistorySection({
   userId,
   workouts,
   exercise,
+  workout = null,
   metrics,
   showAll,
 }: {
   userId: string;
   workouts: readonly Workout[];
   exercise: string | null;
-  /** Weigh-ins, for the body weight in a bodyweight lift's estimate. */
-  metrics: readonly BodyMetric[];
+  workout?: string | null;
+  /** Weigh-ins, for the body weight in a bodyweight lift's estimate; null when the metrics read failed. */
+  metrics: readonly BodyMetric[] | null;
   showAll: boolean;
 }) {
   const exercises = loggedExercises(workouts);
@@ -46,13 +41,14 @@ export function HistorySection({
   return (
     <section id="history" aria-labelledby="history-heading" className="flex scroll-mt-4 flex-col gap-3">
       <h2 id="history-heading" className="text-lg font-semibold">
-        History
+        Workouts
       </h2>
       {exercises.length > 0 ? (
-        <form method="get" action="/#history" className="flex items-end gap-2">
+        <form method="get" action="/history#history" className="flex items-end gap-2">
           <label className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="text-sm font-medium">Exercise</span>
             <select
+              key={selected?.id ?? ""}
               name="exercise"
               defaultValue={selected?.id ?? ""}
               className="min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900"
@@ -79,7 +75,12 @@ export function HistorySection({
       {selected ? (
         <ExerciseHistory exercise={selected} workouts={workouts} metrics={metrics} showAll={showAll} />
       ) : (
-        <HistoryList userId={userId} workouts={workouts} showAll={showAll} />
+        <HistoryList
+          userId={userId}
+          workouts={workouts}
+          showAll={showAll}
+          expandedWorkoutId={exercise ? null : workout}
+        />
       )}
     </section>
   );
@@ -109,7 +110,12 @@ interface Plot {
  * The lift graph (ADR-015, #15): estimated 1RM per workout for loaded lifts,
  * best seconds per workout for holds.
  */
-function plotFor(exercise: LoggedExercise, workouts: readonly Workout[], metrics: readonly BodyMetric[], e1rm: E1rmPoint[]): Plot {
+function plotFor(
+  exercise: LoggedExercise,
+  workouts: readonly Workout[],
+  metrics: readonly BodyMetric[] | null,
+  e1rm: E1rmPoint[],
+): Plot {
   if (exercise.metric_type === "duration") {
     const points = liftPoints(workouts, exercise.id, "none");
     return {
@@ -131,10 +137,7 @@ function plotFor(exercise: LoggedExercise, workouts: readonly Workout[], metrics
     summary: best
       ? `Latest ${pointText(exercise, latest)} · Best ${pointText(exercise, best)}${bodyweight ? " · body weight included" : ""}`
       : null,
-    empty:
-      bodyweight && metrics.every((metric) => metric.weight_kg === null)
-        ? "Save a weigh-in to estimate this lift: its 1RM counts body weight."
-        : `No set of ${exercise.label} has both a load and reps yet.`,
+    empty: e1rmEmptyMessage(exercise, metrics),
     unit: "kg",
     step: 0.5,
     format: formatDecimal,
@@ -155,10 +158,15 @@ function ExerciseHistory({
 }: {
   exercise: LoggedExercise;
   workouts: readonly Workout[];
-  metrics: readonly BodyMetric[];
+  metrics: readonly BodyMetric[] | null;
   showAll: boolean;
 }) {
-  const e1rm = e1rmPoints(workouts, exercise.id, exercise.metric_type, bodyWeightOn(metrics));
+  const e1rm = e1rmPoints(
+    workouts,
+    exercise.id,
+    exercise.metric_type,
+    metrics === null ? () => null : bodyWeightOn(metrics),
+  );
   const byWorkout = new Map(e1rm.map((point) => [point.workout_id, point]));
   const plot = plotFor(exercise, workouts, metrics, e1rm);
   const { points } = plot;
@@ -205,10 +213,16 @@ function ExerciseHistory({
           let marked = false;
           return (
             <li key={workout.id} className="flex flex-col gap-1 py-2">
-              <p className="flex flex-wrap gap-x-3">
+              <Link
+                href={workoutHref(workout.id)}
+                className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-1 underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400"
+              >
                 <span className="font-medium tabular-nums">{formatDate(workout.started_at)}</span>
                 <span className="text-neutral-600 dark:text-neutral-400">{workout.title}</span>
-              </p>
+                <span aria-hidden="true" className="ml-auto text-sm text-neutral-600 dark:text-neutral-400">
+                  →
+                </span>
+              </Link>
               <p className="tabular-nums">
                 {workout.exercises
                   .filter((entry) => entry.exercise_id === exercise.id)

@@ -3,30 +3,44 @@ import { DeleteWorkout } from "@/components/delete-workout";
 import { RepeatWorkout } from "@/components/repeat-workout";
 import { buttonQuiet } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
-import { formatDate, formatSet } from "@/domain/format";
+import { formatDate, formatDuration, formatSet } from "@/domain/format";
 import type { Workout } from "@/domain/types";
+import {
+  HISTORY_PREVIEW,
+  historyHref,
+  selectVisibleWorkouts,
+} from "@/lib/history-navigation";
 
-/** How many finished workouts Home lists before "Show all". */
-export const HISTORY_PREVIEW = 20;
+export { HISTORY_PREVIEW };
 
 function setCount(workout: Workout): number {
   return workout.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
 }
 
-/** The dated history, newest first, each workout expandable (§4). */
+/** The dated history, newest first, each workout expandable (§4, #16, F14). */
 export function HistoryList({
   userId,
   workouts,
   showAll,
+  expandedWorkoutId = null,
 }: {
   userId: string;
   workouts: readonly Workout[];
   showAll: boolean;
+  expandedWorkoutId?: string | null;
 }) {
-  const newestFirst = [...workouts].reverse();
-  const shown = showAll ? newestFirst : newestFirst.slice(0, HISTORY_PREVIEW);
+  const { shown, total, hasMore, missingTarget, expandedId } = selectVisibleWorkouts(
+    workouts,
+    showAll,
+    expandedWorkoutId,
+  );
   return (
     <div className="flex flex-col gap-3">
+      {missingTarget ? (
+        <p role="status" className="rounded-lg border border-amber-600 p-3">
+          That workout wasn&apos;t found, so recent workouts are shown.
+        </p>
+      ) : null}
       {shown.length === 0 ? (
         <p className="text-neutral-600 dark:text-neutral-400">
           No finished workouts yet. A workout appears here once you finish it.
@@ -36,13 +50,19 @@ export function HistoryList({
           {shown.map((workout) => {
             const date = formatDate(workout.started_at);
             const count = setCount(workout);
+            const duration = formatDuration(workout.started_at, workout.ended_at, workout.source);
             return (
               <li key={workout.id}>
-                <details className="group rounded-lg border border-neutral-300 dark:border-neutral-700">
+                <details
+                  id={`workout-${workout.id}`}
+                  open={workout.id === expandedId}
+                  className="group scroll-mt-4 rounded-lg border border-neutral-300 dark:border-neutral-700"
+                >
                   <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
                     <span className="font-medium tabular-nums">{date}</span>
                     <span>{workout.title}</span>
                     <span className="ml-auto text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
+                      {duration ? `${duration} · ` : ""}
                       {count} {count === 1 ? "set" : "sets"}
                     </span>
                     <span aria-hidden="true" className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400">
@@ -72,9 +92,9 @@ export function HistoryList({
           })}
         </ul>
       )}
-      {!showAll && newestFirst.length > HISTORY_PREVIEW ? (
-        <Link href="/?history=all#history" className={`${buttonQuiet} self-start`}>
-          Show all {newestFirst.length} workouts
+      {hasMore ? (
+        <Link href={historyHref({ all: true })} className={`${buttonQuiet} self-start`}>
+          Show all {total} workouts
         </Link>
       ) : null}
     </div>
