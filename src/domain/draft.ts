@@ -47,6 +47,14 @@ export interface LocalSet {
   weight: string;
   reps: string;
   duration: string;
+  /**
+   * True while a checked working set is still missing valid values, so filling
+   * them in applies the rest-timer rule once without re-triggering on later
+   * edits of an already-complete row (ADR-013). Absent on legacy v1 drafts
+   * saved before this flag existed; omitting it conservatively treats a
+   * resumed checked invalid row as not awaiting rest.
+   */
+  rest_pending?: boolean;
 }
 
 interface LocalExerciseBase {
@@ -481,9 +489,26 @@ export function doneRowProblem(entry: LocalExercise, set: LocalSet): string | nu
   return fieldProblem(entry.metric_type, "reps", set.reps);
 }
 
-/** A working set that counts as done: checked, with valid values. It starts the timer. */
+/** A working set that counts as done: checked, with valid values. */
 function isCompleteWorkingSet(entry: LocalExercise, set: LocalSet): boolean {
   return set.done && !set.is_warmup && doneRowProblem(entry, set) === null;
+}
+
+/** Whether this exercise still has an unchecked working set left to do (warm-ups excluded). */
+function hasRemainingWorkingSets(entry: LocalExercise): boolean {
+  return entry.sets.some((set) => !set.is_warmup && !set.done);
+}
+
+function withoutRestPending(set: LocalSet): LocalSet {
+  if (set.rest_pending === undefined) return set;
+  return {
+    key: set.key,
+    is_warmup: set.is_warmup,
+    done: set.done,
+    weight: set.weight,
+    reps: set.reps,
+    duration: set.duration,
+  };
 }
 
 export interface DraftSummary {
@@ -619,27 +644,90 @@ function mapExercise(
   };
 }
 
-function mapSet(
-  draft: LocalDraft,
-  exerciseKey: string,
-  setKey: string,
-  change: (set: LocalSet) => LocalSet,
-): LocalDraft {
-  return mapExercise(draft, exerciseKey, (entry) => ({
-    ...entry,
-    sets: entry.sets.map((set) => (set.key === setKey ? change(set) : set)),
-  }));
-}
-
 function insertAt<T>(list: readonly T[], index: number, item: T): T[] {
   const at = Math.min(Math.max(index, 0), list.length);
   return [...list.slice(0, at), item, ...list.slice(at)];
 }
 
 /**
+ * Updates one set and applies the rest-timer rule whenever the row transitions
+ * into a complete working set (ADR-013): start or replace the countdown if
+ * unchecked working sets remain on this exercise, or auto-dismiss any showing
+ * countdown after the final working set.
+ *
+ * On edits (`fromEdit`), only a row carrying `rest_pending: true` triggers the
+ * rule. Legacy v1 drafts stored without `rest_pending` cannot distinguish a
+ * row checked while incomplete from an already-complete row cleared
+ * mid-correction, so an absent flag conservatively leaves the timer alone
+ * until the row is unchecked and checked again.
+ */
+function updateSetAndTimer(
+  draft: LocalDraft,
+  exerciseKey: string,
+  setKey: string,
+  change: (set: LocalSet) => LocalSet,
+  now: number,
+  options: { fromEdit?: boolean } = {},
+): LocalDraft | null {
+  const entry = draft.exercises.find((e) => e.key === exerciseKey);
+  const before = entry?.sets.find((s) => s.key === setKey);
+  if (!entry || !before) return null;
+
+  const updated = change(before);
+  const wasComplete = isCompleteWorkingSet(entry, before);
+  const nowComplete = isCompleteWorkingSet(entry, updated);
+  const isCheckedWorking = updated.done && !updated.is_warmup;
+
+  let nextSet: LocalSet;
+  let shouldApplyTimer = false;
+
+  if (!isCheckedWorking) {
+    nextSet = withoutRestPending(updated);
+  } else if (options.fromEdit) {
+    if (nowComplete && before.rest_pending) {
+      nextSet = withoutRestPending(updated);
+      shouldApplyTimer = true;
+    } else {
+      nextSet = updated;
+    }
+  } else if (nowComplete && !wasComplete) {
+    nextSet = withoutRestPending(updated);
+    shouldApplyTimer = true;
+  } else if (!nowComplete) {
+    nextSet = { ...updated, rest_pending: true };
+  } else {
+    nextSet = withoutRestPending(updated);
+  }
+
+  const nextEntry: LocalExercise = {
+    ...entry,
+    sets: entry.sets.map((s) => (s.key === setKey ? nextSet : s)),
+  };
+  const nextDraft: LocalDraft = {
+    ...draft,
+    exercises: draft.exercises.map((e) => (e.key === exerciseKey ? nextEntry : e)),
+  };
+
+  if (!shouldApplyTimer) return nextDraft;
+
+  const timer: RestTimer | null = hasRemainingWorkingSets(nextEntry)
+    ? {
+        ends_at: now + nextEntry.rest_sec * 1000,
+        duration_sec: nextEntry.rest_sec,
+        exercise_label: nextEntry.label,
+      }
+    : null;
+  return { ...nextDraft, timer };
+}
+
+/**
  * Applies one change. While a finish is frozen only `unlock` changes the
- * draft (B9). Checking a complete working set starts or replaces the one
- * countdown; warm-ups, unchecking, edits and undo never start one.
+ * draft (B9). Transitioning a row into a complete working set (checking a
+ * valid working set, filling in a checked incomplete one, or unmarking a
+ * checked warm-up) starts or replaces the countdown while unchecked working
+ * sets remain on that exercise, and dismisses any showing countdown after the
+ * final working set. Warm-ups, unchecking, edits to an already-complete row
+ * and undo leave the countdown alone.
  */
 export function applyDraftAction(
   state: DraftState,
@@ -652,47 +740,44 @@ export function applyDraftAction(
     return state;
   }
   switch (action.type) {
-    case "set_value":
-      return {
-        ...state,
-        draft: mapSet(draft, action.exercise, action.set, (set) => ({
-          ...set,
-          [action.field]: action.text,
-        })),
-      };
-    case "toggle_done": {
-      const entry = draft.exercises.find((e) => e.key === action.exercise);
-      const set = entry?.sets.find((s) => s.key === action.set);
-      if (!entry || !set) return state;
-      const checked = { ...set, done: !set.done };
-      let next = mapSet(draft, entry.key, set.key, () => checked);
-      if (checked.done && isCompleteWorkingSet(entry, checked)) {
-        next = {
-          ...next,
-          timer: {
-            ends_at: ctx.now + entry.rest_sec * 1000,
-            duration_sec: entry.rest_sec,
-            exercise_label: entry.label,
-          },
-        };
-      }
-      return { ...state, draft: next };
+    case "set_value": {
+      const next = updateSetAndTimer(
+        draft,
+        action.exercise,
+        action.set,
+        (set) => ({ ...set, [action.field]: action.text }),
+        ctx.now,
+        { fromEdit: true },
+      );
+      return next ? { ...state, draft: next } : state;
     }
-    case "toggle_warmup":
-      return {
-        ...state,
-        draft: mapSet(draft, action.exercise, action.set, (set) => ({
-          ...set,
-          is_warmup: !set.is_warmup,
-        })),
-      };
+    case "toggle_done": {
+      const next = updateSetAndTimer(
+        draft,
+        action.exercise,
+        action.set,
+        (set) => ({ ...set, done: !set.done }),
+        ctx.now,
+      );
+      return next ? { ...state, draft: next } : state;
+    }
+    case "toggle_warmup": {
+      const next = updateSetAndTimer(
+        draft,
+        action.exercise,
+        action.set,
+        (set) => ({ ...set, is_warmup: !set.is_warmup }),
+        ctx.now,
+      );
+      return next ? { ...state, draft: next } : state;
+    }
     case "add_set":
       return {
         ...state,
         draft: mapExercise(draft, action.exercise, (entry) => {
           const last = entry.sets[entry.sets.length - 1];
           const set: LocalSet = last
-            ? { ...last, key: ctx.newKey(), done: false, is_warmup: false }
+            ? { ...withoutRestPending(last), key: ctx.newKey(), done: false, is_warmup: false }
             : blankSet(ctx.newKey());
           return { ...entry, sets: [...entry.sets, set] };
         }),
@@ -784,7 +869,8 @@ function isLocalSet(value: unknown): value is LocalSet {
     typeof value.done === "boolean" &&
     typeof value.weight === "string" &&
     typeof value.reps === "string" &&
-    typeof value.duration === "string"
+    typeof value.duration === "string" &&
+    (value.rest_pending === undefined || typeof value.rest_pending === "boolean")
   );
 }
 

@@ -142,7 +142,7 @@ test("T6: a 150 s rest locked for 45 s has 105 s left, recomputed from the store
   assert.equal(restRemaining(reloaded.timer!, T0 + 200_000), 0, "clamped to zero");
 });
 
-test("the timer: only checking a complete working set starts or replaces it", () => {
+test("the timer: checking a complete working set starts or replaces it; warm-ups, unchecking and undo do not", () => {
   let state = start();
   const press = entry(state, "incline_db_press");
   const curl = entry(state, legCurl);
@@ -175,6 +175,368 @@ test("the timer: only checking a complete working set starts or replaces it", ()
   assert.equal(state.draft.timer?.ends_at, T0 + 415_000);
   state = run(state, { type: "timer_skip" });
   assert.equal(state.draft.timer, null);
+});
+
+test("the timer (#23): completing a checked working set via edit or unmarking warm-up starts or replaces rest", () => {
+  let state = start();
+  const pull = entry(state, "pull_up");
+  const [s1, s2] = pull.sets;
+
+  // Check set 1 before filling in required fields (0 for BW and reps): no timer yet.
+  state = run(state, [{ type: "toggle_done", exercise: pull.key, set: s1.key }, T0]);
+  assert.equal(state.draft.timer, null);
+  state = run(state, [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "8" }, T0 + 1_000]);
+  assert.equal(state.draft.timer, null, "still missing load (0 for BW)");
+
+  // Reloading mid-error keeps the row awaiting completion, and entering 0 starts the timer.
+  const reloaded = parseStoredDraft(JSON.stringify(state.draft)) as LocalDraft;
+  assert.deepEqual(reloaded, state.draft);
+  state = { draft: reloaded, undo: null };
+  state = run(state, [{ type: "set_value", exercise: pull.key, set: s1.key, field: "weight", text: "0" }, T0 + 2_000]);
+  assert.deepEqual(state.draft.timer, {
+    ends_at: T0 + 2_000 + pull.rest_sec * 1000,
+    duration_sec: pull.rest_sec,
+    exercise_label: "Pull-up",
+  });
+
+  // Ordinary corrections on an already-complete checked set—including clearing to blank or typing a
+  // trailing decimal comma—never restart the timer.
+  state = run(
+    state,
+    [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "9" }, T0 + 10_000],
+    [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "" }, T0 + 11_000],
+    [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "10" }, T0 + 12_000],
+    [{ type: "set_value", exercise: pull.key, set: s1.key, field: "weight", text: "2," }, T0 + 13_000],
+    [{ type: "set_value", exercise: pull.key, set: s1.key, field: "weight", text: "2,5" }, T0 + 14_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, T0 + 2_000 + pull.rest_sec * 1000);
+
+  // Even after a reload (including reloading mid-correction while blank), correcting an
+  // already-complete set leaves the timer untouched.
+  state = run(state, [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "" }, T0 + 20_000]);
+  state = { draft: parseStoredDraft(JSON.stringify(state.draft)) as LocalDraft, undo: null };
+  state = run(state, [{ type: "set_value", exercise: pull.key, set: s1.key, field: "reps", text: "11" }, T0 + 21_000]);
+  assert.equal(state.draft.timer?.ends_at, T0 + 2_000 + pull.rest_sec * 1000);
+
+  // Completing set 2 by editing after the older timer has already expired ("Rest over") replaces it.
+  const expiredAt = T0 + 2_000 + pull.rest_sec * 1000 + 30_000;
+  assert.equal(restRemaining(state.draft.timer!, expiredAt), 0);
+  state = run(
+    state,
+    [{ type: "toggle_done", exercise: pull.key, set: s2.key }, expiredAt],
+    [{ type: "set_value", exercise: pull.key, set: s2.key, field: "weight", text: "0" }, expiredAt + 1_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, T0 + 2_000 + pull.rest_sec * 1000, "expired timer stays until valid");
+  state = run(
+    state,
+    [{ type: "set_value", exercise: pull.key, set: s2.key, field: "reps", text: "1" }, expiredAt + 2_000],
+    [{ type: "set_value", exercise: pull.key, set: s2.key, field: "reps", text: "10" }, expiredAt + 3_000],
+  );
+  assert.equal(
+    state.draft.timer?.ends_at,
+    expiredAt + 2_000 + pull.rest_sec * 1000,
+    "starts on first valid keystroke and does not restart on the second digit",
+  );
+
+  // Checking an already-valid working set while an active or expired timer is showing also replaces it.
+  const press = entry(state, "incline_db_press");
+  const [p1, p2] = press.sets;
+  state = run(
+    state,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "reps", text: "10" },
+    [{ type: "toggle_done", exercise: press.key, set: p1.key }, expiredAt + 10_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 10_000 + press.rest_sec * 1000);
+  const afterPressExpired = expiredAt + 10_000 + press.rest_sec * 1000 + 20_000;
+  assert.equal(restRemaining(state.draft.timer!, afterPressExpired), 0);
+  state = run(
+    state,
+    { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: p2.key, field: "reps", text: "10" },
+    [{ type: "toggle_done", exercise: press.key, set: p2.key }, afterPressExpired],
+  );
+  assert.equal(state.draft.timer?.ends_at, afterPressExpired + press.rest_sec * 1000);
+
+  // Unmarking a checked warm-up starts/replaces rest (immediately if valid, or once completed if invalid).
+  const curl = entry(state, legCurl);
+  const [c1] = curl.sets;
+  state = run(
+    state,
+    { type: "toggle_warmup", exercise: curl.key, set: c1.key },
+    { type: "set_value", exercise: curl.key, set: c1.key, field: "weight", text: "40" },
+    { type: "set_value", exercise: curl.key, set: c1.key, field: "reps", text: "12" },
+    [{ type: "toggle_done", exercise: curl.key, set: c1.key }, afterPressExpired + 5_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, afterPressExpired + press.rest_sec * 1000, "checked warm-up leaves timer alone");
+  state = run(state, [{ type: "toggle_warmup", exercise: curl.key, set: c1.key }, afterPressExpired + 10_000]);
+  assert.deepEqual(state.draft.timer, {
+    ends_at: afterPressExpired + 10_000 + curl.rest_sec * 1000,
+    duration_sec: curl.rest_sec,
+    exercise_label: "Seated leg curl",
+  });
+
+  // Unmarking a checked incomplete warm-up waits until its missing field is entered.
+  state = run(
+    state,
+    { type: "toggle_warmup", exercise: curl.key, set: c1.key },
+    { type: "set_value", exercise: curl.key, set: c1.key, field: "reps", text: "" },
+    [{ type: "toggle_warmup", exercise: curl.key, set: c1.key }, afterPressExpired + 20_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, afterPressExpired + 10_000 + curl.rest_sec * 1000);
+  state = run(state, [{ type: "set_value", exercise: curl.key, set: c1.key, field: "reps", text: "12" }, afterPressExpired + 25_000]);
+  assert.equal(state.draft.timer?.ends_at, afterPressExpired + 25_000 + curl.rest_sec * 1000);
+});
+
+test("the timer (#27): final working set skips rest and auto-dismisses any older timer", () => {
+  let state = start();
+  const curl = entry(state, legCurl);
+  const [c1, c2] = curl.sets;
+  const fillCurl = (key: string): DraftAction[] => [
+    { type: "set_value", exercise: curl.key, set: key, field: "weight", text: "40" },
+    { type: "set_value", exercise: curl.key, set: key, field: "reps", text: "12" },
+  ];
+
+  // Checking set 1 starts rest; checking the final working set (set 2) skips rest and dismisses it.
+  state = run(state, ...fillCurl(c1.key), [{ type: "toggle_done", exercise: curl.key, set: c1.key }, T0]);
+  assert.equal(state.draft.timer?.ends_at, T0 + curl.rest_sec * 1000);
+  state = run(state, ...fillCurl(c2.key), [{ type: "toggle_done", exercise: curl.key, set: c2.key }, T0 + 30_000]);
+  assert.equal(state.draft.timer, null, "final working set dismisses active timer");
+
+  // Out-of-order completion on a 3-set exercise: checking sets 3 then 2 still starts rest; checking
+  // the skipped set 1 last skips rest and auto-dismisses even an expired ("Rest over") timer.
+  const press = entry(state, "incline_db_press");
+  const [p1, p2, p3] = press.sets;
+  const fillPress = (key: string): DraftAction[] => [
+    { type: "set_value", exercise: press.key, set: key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: key, field: "reps", text: "10" },
+  ];
+  state = run(state, ...fillPress(p3.key), [{ type: "toggle_done", exercise: press.key, set: p3.key }, T0 + 40_000]);
+  assert.equal(state.draft.timer?.ends_at, T0 + 40_000 + press.rest_sec * 1000);
+  state = run(state, ...fillPress(p2.key), [{ type: "toggle_done", exercise: press.key, set: p2.key }, T0 + 80_000]);
+  assert.equal(state.draft.timer?.ends_at, T0 + 80_000 + press.rest_sec * 1000);
+  const expiredAt = T0 + 80_000 + press.rest_sec * 1000 + 60_000;
+  assert.equal(restRemaining(state.draft.timer!, expiredAt), 0);
+  state = run(state, ...fillPress(p1.key), [{ type: "toggle_done", exercise: press.key, set: p1.key }, expiredAt]);
+  assert.equal(state.draft.timer, null, "last remaining working set dismisses expired timer");
+
+  // Adding a set before checking the current last set keeps rest running; checking the added last set skips it.
+  const lateral = entry(state, "db_lateral_raise");
+  const fillLateral = (key: string): DraftAction[] => [
+    { type: "set_value", exercise: lateral.key, set: key, field: "weight", text: "10" },
+    { type: "set_value", exercise: lateral.key, set: key, field: "reps", text: "14" },
+  ];
+  state = run(
+    state,
+    ...fillLateral(lateral.sets[0].key),
+    [{ type: "toggle_done", exercise: lateral.key, set: lateral.sets[0].key }, expiredAt + 10_000],
+    { type: "add_set", exercise: lateral.key },
+  );
+  const extraSet = entry(state, "db_lateral_raise").sets[2];
+  state = run(
+    state,
+    ...fillLateral(lateral.sets[1].key),
+    [{ type: "toggle_done", exercise: lateral.key, set: lateral.sets[1].key }, expiredAt + 20_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 20_000 + lateral.rest_sec * 1000);
+  state = run(
+    state,
+    ...fillLateral(extraSet.key),
+    [{ type: "toggle_done", exercise: lateral.key, set: extraSet.key }, expiredAt + 30_000],
+  );
+  assert.equal(state.draft.timer, null);
+
+  // Unchecked warm-up sets do not count as remaining working sets.
+  const pull = entry(state, "pull_up");
+  const [u1, u2, u3] = pull.sets;
+  state = run(
+    state,
+    { type: "toggle_warmup", exercise: pull.key, set: u3.key },
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "0" },
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "reps", text: "8" },
+    [{ type: "toggle_done", exercise: pull.key, set: u1.key }, expiredAt + 40_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 40_000 + pull.rest_sec * 1000);
+  state = run(
+    state,
+    { type: "set_value", exercise: pull.key, set: u2.key, field: "weight", text: "0" },
+    { type: "set_value", exercise: pull.key, set: u2.key, field: "reps", text: "8" },
+    [{ type: "toggle_done", exercise: pull.key, set: u2.key }, expiredAt + 50_000],
+  );
+  assert.equal(state.draft.timer, null, "unchecked warm-up does not keep rest timer going");
+
+  // Single-set exercise skips rest and auto-dismisses an older timer from an earlier exercise.
+  const tris = entry(state, "triceps_extension");
+  state = run(
+    state,
+    { type: "set_value", exercise: tris.key, set: tris.sets[0].key, field: "weight", text: "25" },
+    { type: "set_value", exercise: tris.key, set: tris.sets[0].key, field: "reps", text: "12" },
+    [{ type: "toggle_done", exercise: tris.key, set: tris.sets[0].key }, expiredAt + 60_000],
+  );
+  assert.equal(state.draft.timer?.exercise_label, "Triceps extension");
+  const plank = entry(state, "copenhagen_plank");
+  assert.equal(plank.sets.length, 1);
+  state = run(
+    state,
+    { type: "set_value", exercise: plank.key, set: plank.sets[0].key, field: "duration", text: "20" },
+    [{ type: "toggle_done", exercise: plank.key, set: plank.sets[0].key }, expiredAt + 70_000],
+  );
+  assert.equal(state.draft.timer, null, "single-set finisher skips rest and dismisses older timer");
+
+  // Checking an incomplete final working set keeps the timer until the missing values are filled in,
+  // then auto-dismisses without starting a new countdown. Also confirm add_set doesn't copy rest_pending.
+  state = run(
+    state,
+    { type: "toggle_done", exercise: tris.key, set: tris.sets[0].key },
+    [{ type: "toggle_done", exercise: tris.key, set: tris.sets[0].key }, expiredAt + 80_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 80_000 + tris.rest_sec * 1000);
+  state = run(state, [{ type: "toggle_done", exercise: tris.key, set: tris.sets[1].key }, expiredAt + 85_000]);
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 80_000 + tris.rest_sec * 1000);
+  const withCopied = run(state, { type: "add_set", exercise: tris.key });
+  assert.equal(entry(withCopied, "triceps_extension").sets[2].rest_pending, undefined);
+  state = run(
+    state,
+    [{ type: "set_value", exercise: tris.key, set: tris.sets[1].key, field: "weight", text: "25" }, expiredAt + 86_000],
+    [{ type: "set_value", exercise: tris.key, set: tris.sets[1].key, field: "reps", text: "12" }, expiredAt + 87_000],
+  );
+  assert.equal(state.draft.timer, null, "completing final checked set via edit auto-dismisses older timer");
+
+  // Unmarking a checked warm-up when it is the final working set also skips rest and auto-dismisses.
+  state = run(
+    state,
+    { type: "toggle_done", exercise: tris.key, set: tris.sets[1].key },
+    { type: "toggle_done", exercise: tris.key, set: tris.sets[0].key },
+    [{ type: "toggle_done", exercise: tris.key, set: tris.sets[0].key }, expiredAt + 95_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 95_000 + tris.rest_sec * 1000);
+  // Editing an already-complete final working set of an earlier exercise does not dismiss another
+  // exercise's active rest timer.
+  state = run(
+    state,
+    [{ type: "set_value", exercise: curl.key, set: c2.key, field: "reps", text: "" }, expiredAt + 96_000],
+    [{ type: "set_value", exercise: curl.key, set: c2.key, field: "reps", text: "13" }, expiredAt + 97_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 95_000 + tris.rest_sec * 1000);
+  state = run(
+    state,
+    { type: "toggle_warmup", exercise: tris.key, set: tris.sets[1].key },
+    [{ type: "toggle_done", exercise: tris.key, set: tris.sets[1].key }, expiredAt + 98_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, expiredAt + 95_000 + tris.rest_sec * 1000);
+  state = run(state, [{ type: "toggle_warmup", exercise: tris.key, set: tris.sets[1].key }, expiredAt + 99_000]);
+  assert.equal(state.draft.timer, null, "unmarking checked warm-up as final working set auto-dismisses timer");
+});
+
+test("the timer (#23/#27): legacy v1 drafts without rest_pending use the conservative fallback on checked invalid rows", () => {
+  // Build a draft serialized in the base v1 format (no `rest_pending` property on any set).
+  const base = start().draft;
+  const stripPending = (draft: LocalDraft): string =>
+    JSON.stringify({
+      ...draft,
+      exercises: draft.exercises.map((ex) => ({
+        ...ex,
+        sets: ex.sets.map(({ key, is_warmup, done, weight, reps, duration }) => ({
+          key,
+          is_warmup,
+          done,
+          weight,
+          reps,
+          duration,
+        })),
+      })),
+    });
+
+  // Case 1: No timer + checked invalid first working set (other working sets unchecked).
+  const press = base.exercises.find((e) => e.exercise_id === "incline_db_press")!;
+  const legacyNoTimer: LocalDraft = {
+    ...base,
+    timer: null,
+    exercises: base.exercises.map((ex) =>
+      ex.key === press.key
+        ? {
+            ...ex,
+            sets: ex.sets.map((s, i) => (i === 0 ? { ...s, weight: "20", reps: "", done: true } : s)),
+          }
+        : ex,
+    ),
+  };
+  const resumedNoTimer = parseStoredDraft(stripPending(legacyNoTimer)) as LocalDraft;
+  assert.equal(resumedNoTimer.exercises.find((e) => e.key === press.key)?.sets[0].rest_pending, undefined);
+  let state: DraftState = { draft: resumedNoTimer, undo: null };
+  state = run(state, [{ type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" }, T0 + 5_000]);
+  assert.equal(state.draft.timer, null, "conservative fallback does not start rest for ambiguous legacy row");
+  // Unchecking and re-checking arms/applies the normal rule.
+  state = run(
+    state,
+    { type: "toggle_done", exercise: press.key, set: press.sets[0].key },
+    [{ type: "toggle_done", exercise: press.key, set: press.sets[0].key }, T0 + 6_000],
+  );
+  assert.equal(state.draft.timer?.ends_at, T0 + 6_000 + press.rest_sec * 1000);
+
+  // Case 2: Active or expired timer + checked invalid working set with remaining unchecked sets.
+  const olderTimer = { ends_at: T0 + 90_000, duration_sec: 90, exercise_label: "Seated leg curl" };
+  const legacyWithTimer: LocalDraft = { ...legacyNoTimer, timer: olderTimer };
+  const resumedWithTimer = parseStoredDraft(stripPending(legacyWithTimer)) as LocalDraft;
+  state = run(
+    { draft: resumedWithTimer, undo: null },
+    [{ type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" }, T0 + 20_000],
+  );
+  assert.deepEqual(state.draft.timer, olderTimer, "active timer is left untouched on legacy row");
+  state = run(
+    { draft: resumedWithTimer, undo: null },
+    [{ type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" }, T0 + 120_000],
+  );
+  assert.deepEqual(state.draft.timer, olderTimer, "expired timer is left untouched on legacy row");
+
+  // Case 3: Absent, active, or expired timer + checked invalid final working set (all other working sets already done).
+  const curl = base.exercises.find((e) => e.exercise_id === legCurl)!;
+  const legacyFinalNoTimer: LocalDraft = {
+    ...base,
+    timer: null,
+    exercises: base.exercises.map((ex) =>
+      ex.key === curl.key
+        ? {
+            ...ex,
+            sets: [
+              { ...ex.sets[0], weight: "40", reps: "12", done: true },
+              { ...ex.sets[1], weight: "40", reps: "", done: true },
+            ],
+          }
+        : ex,
+    ),
+  };
+  const resumedFinalNoTimer = parseStoredDraft(stripPending(legacyFinalNoTimer)) as LocalDraft;
+  state = run(
+    { draft: resumedFinalNoTimer, undo: null },
+    [{ type: "set_value", exercise: curl.key, set: curl.sets[1].key, field: "reps", text: "12" }, T0 + 25_000],
+  );
+  assert.equal(state.draft.timer, null, "absent timer stays absent on legacy final row");
+
+  const resumedFinalWithTimer = parseStoredDraft(stripPending({ ...legacyFinalNoTimer, timer: olderTimer })) as LocalDraft;
+  state = run(
+    { draft: resumedFinalWithTimer, undo: null },
+    [{ type: "set_value", exercise: curl.key, set: curl.sets[1].key, field: "reps", text: "12" }, T0 + 30_000],
+  );
+  assert.deepEqual(state.draft.timer, olderTimer, "active timer is left untouched on legacy final row");
+  const expiredFinalState = run(
+    { draft: resumedFinalWithTimer, undo: null },
+    [{ type: "set_value", exercise: curl.key, set: curl.sets[1].key, field: "reps", text: "12" }, T0 + 120_000],
+  );
+  assert.deepEqual(expiredFinalState.draft.timer, olderTimer, "expired timer is left untouched on legacy final row");
+  // Unchecking and re-checking the final working set applies the normal auto-dismiss rule.
+  state = run(
+    state,
+    { type: "toggle_done", exercise: curl.key, set: curl.sets[1].key },
+    [{ type: "toggle_done", exercise: curl.key, set: curl.sets[1].key }, T0 + 31_000],
+  );
+  assert.equal(state.draft.timer, null);
+  const dismissedExpired = run(
+    expiredFinalState,
+    { type: "toggle_done", exercise: curl.key, set: curl.sets[1].key },
+    [{ type: "toggle_done", exercise: curl.key, set: curl.sets[1].key }, T0 + 121_000],
+  );
+  assert.equal(dismissedExpired.draft.timer, null);
 });
 
 test("removing and restoring an exercise puts it back in place", () => {

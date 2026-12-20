@@ -319,7 +319,8 @@ Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
 ## ADR-013 — Home, the logger and the draft on the device
 
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
-S7). Applies ADR-007 and ADR-008.
+S7); rest-timer rules revised 2026-12-20 (#23, #27). Applies ADR-007 and
+ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
@@ -359,10 +360,26 @@ S7). Applies ADR-007 and ADR-008.
 - Every exercise shows its rest, 15 s to 10 min in 15 s steps, and its
   −15 s / +15 s change the next countdown and are remembered on the device
   per exercise (`lift-tracker:rest:v1:<user id>`) for later workouts. The
-  countdown's deadline lives in the draft. Checking a complete working set
-  starts or replaces it; the bar's ±15 s change only that rest, counting
-  from the time left. At zero it vibrates once if the page is visible;
-  nothing rings on a locked screen.
+  countdown's deadline lives in the draft. Transitioning a row into a
+  complete working set—checking a valid working set, filling in a missing or
+  invalid field on an already-checked working set, or unmarking a checked
+  warm-up—starts or replaces the countdown while unchecked working sets
+  remain on that exercise (warm-ups are excluded from the remaining count).
+  When no unchecked working sets remain on that exercise (including the final
+  working set and single-set exercises), no new rest starts and any older
+  countdown still showing is dismissed automatically. Incomplete checked
+  working sets carry an optional `rest_pending` flag in the local draft so
+  completion through editing survives a reload while ordinary corrections to
+  an already-complete checked working set (including backspacing through
+  blank or a trailing comma while changing a number, even across a reload),
+  warm-ups, unchecking and undo leave the countdown alone. Legacy v1 drafts
+  saved before `rest_pending` existed cannot distinguish a row checked while
+  incomplete from an already-complete row cleared mid-correction; when the
+  flag is absent, the logger conservatively treats the row as not awaiting
+  rest (editing it leaves any timer untouched until the row is unchecked and
+  checked again). The bar's ±15 s change only that rest, counting from the
+  time left. At zero it vibrates once if the page is visible; nothing rings
+  on a locked screen.
 - Finish follows ADR-008. The frozen finish is sent only once the device
   has stored it; when storage refuses, nothing is sent and the owner
   chooses Try again (store, then send) or Back to editing. There is no
