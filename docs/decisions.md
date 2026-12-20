@@ -158,7 +158,8 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6)
 
 ## ADR-008 — Finish, recovery and deleting finished data
 
-Date: 2026-12-18 (#7, owner's D3)
+Date: 2026-12-18 (#7, owner's D3); weigh-in deletion revised 2026-12-19 (#7,
+S7, ADR-015)
 
 - A draft lives in owner-scoped localStorage, keyed by the server-verified
   user id, and is restored only after that check.
@@ -175,8 +176,8 @@ Date: 2026-12-18 (#7, owner's D3)
   returns to editing with its contents intact.
 - Finished workouts are never edited (no `UPDATE` policy). A wrong one is
   deleted behind one confirmation that states the effect on Previous,
-  records and attendance, with Cancel beside Delete (D3). A weigh-in can be
-  deleted the same way.
+  records and attendance, with Cancel beside Delete (D3). Swipe a weigh-in to
+  reveal Delete, then tap Delete (ADR-015).
 
 ## ADR-009 — Sign-in and the no-inline-style rule
 
@@ -317,7 +318,8 @@ Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
 
 ## ADR-013 — Home, the logger and the draft on the device
 
-Date: 2026-12-18 (#7, S3). Applies ADR-007 and ADR-008.
+Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
+S7). Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
@@ -343,8 +345,12 @@ Date: 2026-12-18 (#7, S3). Applies ADR-007 and ADR-008.
   labelled columns (Set, Previous, kg, Reps, Done) that stack into two
   lines in a narrow card. A row is compared with the previous set at the
   place it takes in the working order, and says so when that differs from
-  its number. Before Done a row shows the exercise best at its exact load,
-  and its place's best when lower; after Done, the record it set. Every
+  its number. The card's header names one PR to beat: the exercise best at
+  the load of the first working row whose load has a record. A row at a
+  load with no record doesn't set it, so the header falls through to the
+  next row that has one (none: no PR shown); once done, that row says
+  "First time at" its load. Rows show no best before Done; after Done, the
+  record a row set. Every
   set of last time stays on the card under the dated Previous: sets no row
   shows are listed with their place. Warm-up, the assisted sign and Remove
   sit behind the set number, away from Done.
