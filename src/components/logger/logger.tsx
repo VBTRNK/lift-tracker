@@ -16,13 +16,13 @@ import { catalogueDefinition, type ExerciseDefinition } from "@/domain/exercises
 import {
   applyDraftAction,
   buildSubmission,
+  checkedRowProblems,
   clampRest,
   discardedText,
   finishHint,
   summarizeDraft,
   type DraftAction,
   type DraftState,
-  type FinishProblem,
   type LocalDraft,
 } from "@/domain/draft";
 import type { ExerciseSummaries } from "@/domain/summaries";
@@ -127,7 +127,9 @@ function Session({
     initialDraft.submission ? (initiallyStored ? "sending" : "store_failed") : "idle",
   );
   const [storeRefusals, setStoreRefusals] = useState(0);
-  const [problems, setProblems] = useState<FinishProblem[]>([]);
+  const [finishRowErrorsActive, setFinishRowErrorsActive] = useState(false);
+  const [finishAttempt, setFinishAttempt] = useState(0);
+  const [generalProblems, setGeneralProblems] = useState<string[]>([]);
   const [serverProblems, setServerProblems] = useState<string[]>([]);
   const [discarding, setDiscarding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -264,12 +266,16 @@ function Session({
     setServerProblems([]);
     const built = buildSubmission(stateRef.current.draft, Date.now());
     if (!built.ok) {
-      setProblems(built.problems);
+      const hasRowProblems = built.problems.some((problem) => problem.set_key !== null);
+      setFinishRowErrorsActive(hasRowProblems);
+      setGeneralProblems(built.problems.filter((problem) => problem.set_key === null).map((problem) => problem.message));
+      setFinishAttempt((n) => n + 1);
       const first = built.problems.find((problem) => problem.set_key);
       if (first) document.getElementById(`set-${first.set_key}`)?.scrollIntoView({ block: "center" });
       return;
     }
-    setProblems([]);
+    setFinishRowErrorsActive(false);
+    setGeneralProblems([]);
     // Frozen and stored before it is sent (B9): a copy that is only in memory
     // can't be retried after a reload, so it isn't sent without a yes.
     const result = dispatch({ type: "submit", workout: built.workout });
@@ -334,8 +340,10 @@ function Session({
     if (result !== null && result !== "stale") writeRestDefault(userId, entry.exercise_id, rest);
   }
 
-  const rowProblems = problems.filter((problem) => problem.set_key).length;
-  const generalProblems = problems.filter((problem) => !problem.set_key).map((problem) => problem.message);
+  const rowProblems = useMemo(
+    () => (finishRowErrorsActive ? checkedRowProblems(draft).length : 0),
+    [draft, finishRowErrorsActive],
+  );
   const discarded = discardedText(summary.done_sets);
   const catalogue = useMemo(
     () =>
@@ -411,6 +419,7 @@ function Session({
               undo={undo}
               openSet={openSet}
               locked={locked}
+              finishAttempt={finishAttempt}
               dispatch={dispatch}
               onRest={(seconds) => setRest(entry, seconds)}
               onToggleActions={(key) => setOpenSet((open) => (open === key ? null : key))}
@@ -463,8 +472,9 @@ function Session({
               <div role="alert" className="flex flex-col gap-1 font-medium text-red-700 dark:text-red-400">
                 {rowProblems > 0 ? (
                   <p>
-                    {rowProblems === 1 ? "One checked set needs" : `${rowProblems} checked sets need`} a value. It&apos;s
-                    marked above; fix it or uncheck it.
+                    {rowProblems === 1
+                      ? "One checked set needs a valid value. It's marked above; fix it or uncheck it."
+                      : `${rowProblems} checked sets need valid values. They're marked above; fix or uncheck them.`}
                   </p>
                 ) : null}
                 {generalProblems.map((message) => (

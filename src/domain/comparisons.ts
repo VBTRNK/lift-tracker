@@ -7,7 +7,7 @@
 // screen then says which earlier set the row is compared with.
 
 import { countsTowardRecords } from "./catalogue.ts";
-import { toDraftExercises, type LocalDraft } from "./draft.ts";
+import { doneRowProblem, fieldProblem, toDraftExercises, type LocalDraft } from "./draft.ts";
 import { positionBest, exerciseBest, liveFeedback, type RecordStatus } from "./records.ts";
 import type { ExerciseSummaries } from "./summaries.ts";
 import type { PreviousPerformance } from "./previous.ts";
@@ -40,6 +40,7 @@ export function rowComparisons(
   const feedback = liveFeedback(exercises, records);
   const workingAbove = new Map<string, number>();
   return exercises.map((entry, i) => {
+    const localEntry = draft.exercises[i];
     const id = entry.exercise_id;
     const summary = summaries[id];
     const book = summary?.records ?? { exercise_id: id, loads: [] };
@@ -47,14 +48,17 @@ export function rowComparisons(
     let rowNumber = 0;
     return entry.sets.map((set, j) => {
       if (set.is_warmup) return null;
+      const localSet = localEntry.sets[j];
       rowNumber++;
       const above = workingAbove.get(id) ?? 0;
       workingAbove.set(id, above + 1);
       const fb = feedback[i]?.[j] ?? null;
-      const complete = fb !== null && !fb.prospective;
+      const validDone = set.done && doneRowProblem(localEntry, localSet) === null;
+      const complete = validDone && fb !== null && !fb.prospective;
       const position = complete ? fb.position : above + 1;
-      const comparable = timed || set.weight_kg !== null;
-      const load = timed ? null : set.weight_kg;
+      const comparable =
+        timed || (set.weight_kg !== null && fieldProblem(localEntry.metric_type, "weight", localSet.weight) === null);
+      const load = comparable && !timed ? set.weight_kg : null;
       const counted = countsTowardRecords(id);
       return {
         row_number: rowNumber,

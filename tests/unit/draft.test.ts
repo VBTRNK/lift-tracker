@@ -6,13 +6,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyDraftAction,
+  applyRestDefaults,
   buildSubmission,
+  checkedRowProblems,
   createDraft,
   discardedText,
   finishHint,
+  isPartialLoad,
   parseStoredDraft,
   presetTemplate,
   restRemaining,
+  setRowState,
+  shouldDeferPartialLoad,
   toDraftExercises,
   type ActionContext,
   type DraftAction,
@@ -94,8 +99,31 @@ test("later Workout As prefill position by position from the last performance of
   assert.deepEqual(entry(state, legCurl).sets.map((s) => [s.weight, s.reps]), [["7,75", "15"], ["7,75", ""]]);
   assert.deepEqual(entry(state, "copenhagen_plank").sets.map((s) => s.duration), ["20"]);
   // Variants without history stay blank, and nothing starts checked.
-  assert.ok(entry(state, "seated_calf_raise").sets.every((s) => s.weight === "" && s.reps === ""));
+  assert.ok(entry(state, "leg_press_calf_raise").sets.every((s) => s.weight === "" && s.reps === ""));
   assert.ok(state.draft.exercises.every((e) => e.sets.every((s) => !s.done && !s.is_warmup)));
+});
+
+test("#32: Workout A slot 6 shares B's leg_press_calf_raise history, uses its own rest, and keeps old seated_calf_raise drafts", () => {
+  const priorA = workout("2026-01-05T18:00:00Z", [lift("seated_calf_raise", sets(45, 14, 13))], "A");
+  const priorB = workout("2026-01-08T18:00:00Z", [lift("leg_press_calf_raise", sets(110, 15, 14))], "B");
+  const template = applyRestDefaults(presetTemplate(ROUTINES.A, [priorA, priorB]), {
+    seated_calf_raise: 60,
+    leg_press_calf_raise: 120,
+  });
+  const calf = template.exercises[5];
+  assert.equal(calf.exercise_id, "leg_press_calf_raise");
+  assert.equal(calf.rest_sec, 120, "uses leg_press_calf_raise remembered rest, not seated_calf_raise");
+  assert.deepEqual(calf.sets.map((s) => [s.weight, s.reps]), [["110", "15"], ["110", "14"]]);
+
+  // An existing draft saved before #32 with seated_calf_raise still parses and stays intact.
+  const oldDraft = createDraft(template, "33333333-3333-4333-8333-333333333333", new Date(T0).toISOString());
+  oldDraft.exercises[5] = {
+    ...oldDraft.exercises[5],
+    exercise_id: "seated_calf_raise",
+    label: "Seated calf raise",
+  };
+  const parsed = parseStoredDraft(JSON.stringify(oldDraft));
+  assert.equal(parsed?.exercises[5].exercise_id, "seated_calf_raise");
 });
 
 test("T6: 7,75 kg, a check, an edit, a removal and its undo all survive a reload", () => {
@@ -662,4 +690,193 @@ test("discard and finish copy agree with the count", () => {
   assert.equal(finishHint(0), "Check the sets you did to save them.");
   assert.equal(finishHint(1), "Saves 1 checked set.");
   assert.equal(finishHint(3), "Saves 3 checked sets.");
+});
+
+test("#55: checkedRowProblems tracks currently present checked-invalid rows across fix, uncheck, removal, and Undo", () => {
+  let state = start();
+  const pull = entry(state, "pull_up");
+  const curl = entry(state, legCurl);
+  const [p1, p2] = pull.sets;
+  const [c1] = curl.sets;
+
+  // Check two invalid sets across two exercises: blank load on pull-up, over-limit reps on leg curl.
+  state = run(
+    state,
+    { type: "set_value", exercise: pull.key, set: p1.key, field: "reps", text: "8" },
+    { type: "toggle_done", exercise: pull.key, set: p1.key },
+    { type: "set_value", exercise: curl.key, set: c1.key, field: "weight", text: "40" },
+    { type: "set_value", exercise: curl.key, set: c1.key, field: "reps", text: "1001" },
+    { type: "toggle_done", exercise: curl.key, set: c1.key },
+  );
+  assert.deepEqual(
+    checkedRowProblems(state.draft).map((p) => [p.set_key, p.message]),
+    [
+      [p1.key, "Enter the load, 0 for BW"],
+      [c1.key, "At most 1000"],
+    ],
+  );
+
+  // Fixing set 1 immediately drops the count to 1.
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "weight", text: "0" });
+  assert.deepEqual(checkedRowProblems(state.draft).map((p) => p.set_key), [c1.key]);
+
+  // Removing the remaining invalid set clears row problems; Undo restores it immediately.
+  state = run(state, { type: "remove_set", exercise: curl.key, set: c1.key });
+  assert.deepEqual(checkedRowProblems(state.draft), []);
+  state = run(state, { type: "undo" });
+  assert.deepEqual(checkedRowProblems(state.draft).map((p) => p.set_key), [c1.key]);
+
+  // Removing the entire exercise containing an invalid checked set clears row problems; Undo restores it.
+  state = run(state, { type: "remove_exercise", exercise: curl.key });
+  assert.deepEqual(checkedRowProblems(state.draft), []);
+  state = run(state, { type: "undo" });
+  assert.deepEqual(checkedRowProblems(state.draft).map((p) => p.set_key), [c1.key]);
+
+  // Unchecking clears row problems.
+  state = run(state, { type: "toggle_done", exercise: curl.key, set: c1.key });
+  assert.deepEqual(checkedRowProblems(state.draft), []);
+
+  // Checking another invalid set still reports it.
+  state = run(state, { type: "toggle_done", exercise: pull.key, set: p2.key });
+  assert.deepEqual(checkedRowProblems(state.draft).map((p) => p.set_key), [p2.key]);
+});
+
+test("#55: isPartialLoad and setRowState handle the four row states and visual partial-load deferral", () => {
+  // Partial load token rules: comma/point/sign prefixes on loads, never reps/seconds or over-limit prefixes.
+  for (const token of ["7,", "7.", "+", "+7,", "+7.", "0,", "1000,"]) {
+    assert.equal(isPartialLoad("weight_reps", token), true, `weight_reps ${token}`);
+    assert.equal(isPartialLoad("bw_plus", token), true, `bw_plus ${token}`);
+    assert.equal(isPartialLoad("duration", token), false, `duration ${token}`);
+  }
+  for (const token of ["-", "-7,", "-7.", "-0,", "-1000,"]) {
+    assert.equal(isPartialLoad("bw_plus", token), true, `bw_plus ${token}`);
+    assert.equal(isPartialLoad("weight_reps", token), false, `weight_reps ${token}`);
+    assert.equal(isPartialLoad("duration", token), false, `duration ${token}`);
+  }
+  for (const nonPartial of ["", "7", "7,5", "7,555", ",5", "7,,", "--", "+-", "1001,", "-1001,", "abc"]) {
+    assert.equal(isPartialLoad("bw_plus", nonPartial), false, `bw_plus non-partial ${nonPartial}`);
+    assert.equal(isPartialLoad("weight_reps", nonPartial), false, `weight_reps non-partial ${nonPartial}`);
+  }
+
+  let state = start();
+  const pull = entry(state, "pull_up");
+  const [p1] = pull.sets;
+
+  // 1. Unchecked blank bw_plus stays neutral with no errors.
+  assert.deepEqual(setRowState(pull, p1), {
+    status: "unchecked",
+    loadInvalid: false,
+    countInvalid: false,
+    problem: null,
+    loadDeferred: false,
+  });
+
+  // 2. Focused partial load on unchecked row suppresses only load error; blur reveals it.
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "weight", text: "-7," });
+  const pullPartial = entry(state, "pull_up");
+  assert.deepEqual(setRowState(pullPartial, pullPartial.sets[0], { deferPartialLoad: true }), {
+    status: "unchecked",
+    loadInvalid: false,
+    countInvalid: false,
+    problem: null,
+    loadDeferred: true,
+  });
+  assert.deepEqual(setRowState(pullPartial, pullPartial.sets[0], { deferPartialLoad: false }), {
+    status: "unchecked",
+    loadInvalid: true,
+    countInvalid: false,
+    problem: "Use a number like 7,5",
+    loadDeferred: false,
+  });
+
+  // 3. Focused partial load on checked row keeps true invalid_done status (amber !), suppresses load error,
+  //    and keeps other offending field errors (missing reps) visible.
+  state = run(state, { type: "toggle_done", exercise: pull.key, set: p1.key });
+  const checkedMissingReps = entry(state, "pull_up");
+  assert.deepEqual(setRowState(checkedMissingReps, checkedMissingReps.sets[0], { deferPartialLoad: true }), {
+    status: "invalid_done",
+    loadInvalid: false,
+    countInvalid: true,
+    problem: "Enter the reps",
+    loadDeferred: true,
+  });
+
+  // Once reps are filled in, checked row with focused "-7," still stays invalid_done (never turns valid_done)
+  // while suppressing the flashing load border and line until blur/Done/Finish.
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "reps", text: "8" });
+  const checkedPartialOnly = entry(state, "pull_up");
+  assert.deepEqual(setRowState(checkedPartialOnly, checkedPartialOnly.sets[0], { deferPartialLoad: true }), {
+    status: "invalid_done",
+    loadInvalid: false,
+    countInvalid: false,
+    problem: null,
+    loadDeferred: true,
+  });
+  // On blur/Done/Finish, the load error shows immediately.
+  assert.deepEqual(setRowState(checkedPartialOnly, checkedPartialOnly.sets[0], { deferPartialLoad: false }), {
+    status: "invalid_done",
+    loadInvalid: true,
+    countInvalid: false,
+    problem: "Use a number like 7,5",
+    loadDeferred: false,
+  });
+
+  // Raw text and rest_pending were dispatched unchanged: typing "5" completes "-7,5", turns valid_done, and starts rest.
+  assert.equal(checkedPartialOnly.sets[0].weight, "-7,");
+  assert.equal(checkedPartialOnly.sets[0].rest_pending, true);
+  state = run(state, [{ type: "set_value", exercise: pull.key, set: p1.key, field: "weight", text: "-7,5" }, T0 + 5_000]);
+  const checkedValid = entry(state, "pull_up");
+  assert.deepEqual(setRowState(checkedValid, checkedValid.sets[0], { deferPartialLoad: true }), {
+    status: "valid_done",
+    loadInvalid: false,
+    countInvalid: false,
+    problem: null,
+    loadDeferred: false,
+  });
+  assert.equal(state.draft.timer?.ends_at, T0 + 5_000 + pull.rest_sec * 1000);
+
+  // 4. Checked row with over-limit reps highlights only reps (not load), and reps never defer partial decimals.
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "reps", text: "1001" });
+  const overLimit = entry(state, "pull_up");
+  assert.deepEqual(setRowState(overLimit, overLimit.sets[0], { deferPartialLoad: true }), {
+    status: "invalid_done",
+    loadInvalid: false,
+    countInvalid: true,
+    problem: "At most 1000",
+    loadDeferred: false,
+  });
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "reps", text: "7," });
+  const partialReps = entry(state, "pull_up");
+  assert.deepEqual(setRowState(partialReps, partialReps.sets[0], { deferPartialLoad: true }), {
+    status: "invalid_done",
+    loadInvalid: false,
+    countInvalid: true,
+    problem: "Whole number",
+    loadDeferred: false,
+  });
+
+  // Zero reps on a checked row marks only reps invalid.
+  state = run(state, { type: "set_value", exercise: pull.key, set: p1.key, field: "reps", text: "0" });
+  const zeroReps = entry(state, "pull_up");
+  assert.deepEqual(setRowState(zeroReps, zeroReps.sets[0]), {
+    status: "invalid_done",
+    loadInvalid: false,
+    countInvalid: true,
+    problem: "Enter the reps",
+    loadDeferred: false,
+  });
+});
+
+test("#55 (N2): shouldDeferPartialLoad ends on blur, Done, Finish, or lock and re-arms on the next load edit", () => {
+  const base = { locked: false, focused: true, revealedByDone: false, revealedAtFinish: 0, finishAttempt: 0 };
+  assert.equal(shouldDeferPartialLoad(base), true, "active while focused and unlocked");
+  assert.equal(shouldDeferPartialLoad({ ...base, focused: false }), false, "ends on blur");
+  assert.equal(shouldDeferPartialLoad({ ...base, revealedByDone: true }), false, "ends on Done");
+  assert.equal(shouldDeferPartialLoad({ ...base, finishAttempt: 1 }), false, "ends on Finish attempt");
+  assert.equal(shouldDeferPartialLoad({ ...base, locked: true }), false, "never defers when draft is locked");
+  assert.equal(
+    shouldDeferPartialLoad({ ...base, revealedByDone: false, revealedAtFinish: 1, finishAttempt: 1 }),
+    true,
+    "re-arms once a subsequent load edit syncs finishAttempt and clears revealedByDone",
+  );
 });

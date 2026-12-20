@@ -369,8 +369,10 @@ ADR-008.
   the load of the first working row whose load has a record. A row at a
   load with no record doesn't set it, so the header falls through to the
   next row that has one (none: no PR shown); once done, that row says
-  "First time at" its load. Rows show no best before Done; after Done, the
-  record a row set. Every
+  "First time at" its load. Rows show no best before Done; after Done, only
+  valid completed working sets earn a record or advance the working-set
+  position for rows below them (invalid checked rows show an amber warning
+  instead). Every
   set of last time stays on the card under the dated Previous: sets no row
   shows are listed with their place. Warm-up, the assisted sign and Remove
   sit behind the set number, away from Done.

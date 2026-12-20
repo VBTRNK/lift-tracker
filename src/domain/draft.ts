@@ -489,6 +489,137 @@ export function doneRowProblem(entry: LocalExercise, set: LocalSet): string | nu
   return fieldProblem(entry.metric_type, "reps", set.reps);
 }
 
+const PARTIAL_LOAD_WITH_DIGITS = /^([+-]?)(\d+)[.,]$/;
+
+/**
+ * Whether `text` is a mid-entry partial decimal or sign prefix for a load
+ * input (`"7,"`, `"7."`, `"+"`, `"+7,"`, `"+7."`; plus `"-"`, `"-7,"`,
+ * `"-7."` on `bw_plus`). Never applies to reps or seconds (#55).
+ */
+export function isPartialLoad(metric: LocalExercise["metric_type"], text: string): boolean {
+  if (metric === "duration") return false;
+  const trimmed = text.trim();
+  if (trimmed === "") return false;
+  if (trimmed === "+") return true;
+  if (trimmed === "-") return metric === "bw_plus";
+  const match = PARTIAL_LOAD_WITH_DIGITS.exec(trimmed);
+  if (!match) return false;
+  const [, sign, whole] = match;
+  if (metric === "weight_reps" && sign === "-") return false;
+  const num = Number(whole);
+  return Number.isSafeInteger(num) && num <= MAX_LOAD_KG;
+}
+
+/** Committed problem on a set's load field (including blank when checked). */
+export function loadFieldProblem(entry: LocalExercise, set: LocalSet): string | null {
+  if (entry.metric_type === "duration") return null;
+  const raw = fieldProblem(entry.metric_type, "weight", set.weight);
+  if (raw !== null) return raw;
+  if (set.done) {
+    const parsed = parseDecimal(set.weight);
+    if (parsed.ok && parsed.value === null) {
+      return entry.metric_type === "bw_plus" ? "Enter the load, 0 for BW" : "Enter the load";
+    }
+  }
+  return null;
+}
+
+/** Committed problem on a set's reps or seconds field (including blank/0 when checked). */
+export function countFieldProblem(entry: LocalExercise, set: LocalSet): string | null {
+  const timed = entry.metric_type === "duration";
+  const field = timed ? "duration" : "reps";
+  const text = timed ? set.duration : set.reps;
+  const raw = fieldProblem(entry.metric_type, field, text);
+  if (raw !== null) return raw;
+  if (set.done) {
+    const parsed = parseCount(text);
+    if (!parsed.ok || parsed.value === null || parsed.value < 1) {
+      return timed ? "Enter the seconds" : "Enter the reps";
+    }
+  }
+  return null;
+}
+
+export interface SetRowState {
+  /** True row status for styling and Done toggle (never turned valid by visual deferral). */
+  status: "unchecked" | "valid_done" | "invalid_done";
+  /** Whether the load input should show an invalid border (`aria-invalid`). */
+  loadInvalid: boolean;
+  /** Whether the reps or seconds input should show an invalid border (`aria-invalid`). */
+  countInvalid: boolean;
+  /** Single visible problem message under the row, or null. */
+  problem: string | null;
+  /** True when a focused partial load's error border and line are visually suppressed. */
+  loadDeferred: boolean;
+}
+
+export interface PartialLoadDeferralState {
+  locked: boolean;
+  focused: boolean;
+  revealedByDone: boolean;
+  revealedAtFinish: number;
+  finishAttempt: number;
+}
+
+/**
+ * Whether a row's focused load input should visually defer a partial-load
+ * error (#55): active while unlocked and focused until blur, Done, or a newer
+ * Finish attempt; re-arms when the next load edit resets those markers.
+ */
+export function shouldDeferPartialLoad(state: PartialLoadDeferralState): boolean {
+  return (
+    !state.locked &&
+    state.focused &&
+    !state.revealedByDone &&
+    state.revealedAtFinish === state.finishAttempt
+  );
+}
+
+/**
+ * Computes visual validation state for one set row (#55). Partial-load
+ * deferral suppresses only the load field's error border and line while
+ * focused, leaving true checked validity and any other field's errors intact.
+ */
+export function setRowState(
+  entry: LocalExercise,
+  set: LocalSet,
+  options: { deferPartialLoad?: boolean } = {},
+): SetRowState {
+  const loadProblem = loadFieldProblem(entry, set);
+  const countProblem = countFieldProblem(entry, set);
+  const trueDoneInvalid = set.done && doneRowProblem(entry, set) !== null;
+  const status: SetRowState["status"] = !set.done
+    ? "unchecked"
+    : trueDoneInvalid
+      ? "invalid_done"
+      : "valid_done";
+  const loadDeferred =
+    options.deferPartialLoad === true &&
+    loadProblem !== null &&
+    isPartialLoad(entry.metric_type, set.weight);
+  const visibleLoadProblem = loadDeferred ? null : loadProblem;
+  return {
+    status,
+    loadInvalid: visibleLoadProblem !== null,
+    countInvalid: countProblem !== null,
+    problem: visibleLoadProblem ?? countProblem,
+    loadDeferred,
+  };
+}
+
+/** Every currently present checked set in the draft that cannot be saved (#55). */
+export function checkedRowProblems(draft: LocalDraft): FinishProblem[] {
+  const problems: FinishProblem[] = [];
+  for (const entry of draft.exercises) {
+    for (const set of entry.sets) {
+      if (!set.done) continue;
+      const message = doneRowProblem(entry, set);
+      if (message) problems.push({ exercise_key: entry.key, set_key: set.key, message });
+    }
+  }
+  return problems;
+}
+
 /** A working set that counts as done: checked, with valid values. */
 function isCompleteWorkingSet(entry: LocalExercise, set: LocalSet): boolean {
   return set.done && !set.is_warmup && doneRowProblem(entry, set) === null;
@@ -566,17 +697,13 @@ export type BuiltSubmission =
  * blocks the finish, as does a workout with no checked set (§4 "Finish").
  */
 export function buildSubmission(draft: LocalDraft, endedAtMs: number): BuiltSubmission {
-  const problems: FinishProblem[] = [];
+  const problems = checkedRowProblems(draft);
+  if (problems.length > 0) return { ok: false, problems };
   const exercises: ExerciseEntry[] = [];
   for (const entry of draft.exercises) {
     const sets: LoggedSet[] = [];
     for (const set of entry.sets) {
       if (!set.done) continue;
-      const problem = doneRowProblem(entry, set);
-      if (problem) {
-        problems.push({ exercise_key: entry.key, set_key: set.key, message: problem });
-        continue;
-      }
       const timed = entry.metric_type === "duration";
       sets.push({
         weight_kg: timed ? null : numberOrNull(parseDecimal(set.weight)),
@@ -593,7 +720,6 @@ export function buildSubmission(draft: LocalDraft, endedAtMs: number): BuiltSubm
         : { ...base, metric_type: entry.metric_type },
     );
   }
-  if (problems.length > 0) return { ok: false, problems };
   if (exercises.length === 0) {
     return {
       ok: false,

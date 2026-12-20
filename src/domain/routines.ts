@@ -72,7 +72,7 @@ export const ROUTINES: Readonly<Record<RoutineKey, Routine>> = {
       main(3, ["seated_leg_curl"], 2, 10, 15),
       main(4, ["db_lateral_raise"], 2, 12, 15),
       main(5, ["triceps_extension"], 2, 10, 15),
-      main(6, ["seated_calf_raise"], 2, 12, 15),
+      main(6, ["leg_press_calf_raise"], 2, 12, 15),
       {
         slot: "finisher",
         kind: "finisher",

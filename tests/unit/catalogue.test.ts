@@ -95,3 +95,17 @@ test("every catalogue exercise has its own icon; others fall back by metric", ()
   assert.equal(exerciseIcon("custom:hold:deadhang", "duration"), "stopwatch");
   assert.equal(exerciseIcon("constructor", "weight_reps"), "dumbbell");
 });
+
+test("#32: Workout A slot 6 uses leg_press_calf_raise while seated_calf_raise stays loggable", () => {
+  const slot6 = ROUTINES.A.slots.find((slot) => slot.slot === "6");
+  assert.ok(slot6);
+  assert.deepEqual(slot6.exercise_ids, ["leg_press_calf_raise"]);
+  assert.equal(slot6.sets, 2);
+  assert.deepEqual(slot6.target, { min: 12, max: 15, unit: "reps" });
+  assert.equal(slot6.rest_sec, 90);
+  assert.equal(exerciseIcon("leg_press_calf_raise", "weight_reps"), "leg_press_calf");
+
+  const seated = CATALOGUE.get("seated_calf_raise");
+  assert.ok(seated && !seated.historical);
+  assert.equal(exerciseIcon("seated_calf_raise", "weight_reps"), "seated_calf");
+});
