@@ -27,7 +27,7 @@ Date: 2026-12-18
 
 ## ADR-002 — Stack and where the CSP lives
 
-Date: 2026-12-18 (scaffold)
+Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30)
 
 - Stack: Next.js 16.5 (App Router), React 19.3, TypeScript strict, Tailwind
   CSS 4, ESLint (`eslint-config-next`), Node 24, set up as in
@@ -36,7 +36,9 @@ Date: 2026-12-18 (scaffold)
   every local check.
 - Next.js needs a per-request nonce on its scripts, so the CSP is built in
   `src/proxy.ts` from `src/lib/csp.ts` and `vercel.json` carries the other
-  security headers but no CSP: a response has exactly one policy.
+  security headers (no CSP, so a response has exactly one policy) and pins
+  `"regions": ["fra1"]` (Frankfurt) to co-locate Vercel Functions with the
+  shared Supabase project in `eu-central-1` (#30).
 - Policy: `script-src 'self' 'nonce-…' 'strict-dynamic'`, styles by `'self'`
   and nonce, `connect-src 'self' https://cfkdtgjmqpgpatbvfxau.supabase.co`
   (the shared project, no `wss:` without Realtime), `form-action 'self'`,
@@ -288,7 +290,8 @@ Date: 2026-12-18 (#7)
 
 ## ADR-012 — The `lift_tracker` schema and its access rules
 
-Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
+Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30). Applies
+ADR-003, ADR-005 and ADR-007.
 
 - `supabase/migrations/20261218120000_lift_tracker_init.sql` creates the
   schema, `allowed_users`, `workouts`, `body_metrics` and `is_allowed()`.
@@ -309,11 +312,22 @@ Date: 2026-12-18 (#7, S2). Applies ADR-003, ADR-005 and ADR-007.
   `on delete cascade`: deleting the account deletes its data. Titles hold at
   most 200 characters and notes 5,000, checked in `src/domain/validate.ts`
   too, so the server refuses first.
-- The app reads access with `getUser()` and `is_allowed()`
-  (`src/lib/access.ts`). An account off the list sees only "No access"; if
-  the check itself fails (the schema isn't live yet), the page says the
-  data can't be reached. Unconfigured deployments say sign-in isn't
-  available.
+- Mutating Server Actions and `/login` check access with `getUser()` and
+  `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
+  pages (`/` and `/workout`) pre-check verified JWT claims with `getClaims()`
+  (ADR-009) so rejected or missing claims never reach the parallel
+  application reads (warm asymmetric ES256 requests verify locally against
+  cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
+  session, or fall back to `getUser()` on symmetric tokens). For verified
+  claims, `readAsOwner()` runs live-session verification (`getUser()`),
+  `is_allowed()`, and the RLS-gated first-page reads concurrently in one
+  wave (`readAllPages()` fetches later pages if present), discarding read
+  results unless `getUser()` confirms an active session matching the claims
+  and `is_allowed()` returns `true` (RLS returns zero rows while off the
+  allow-list anyway). Ended sessions fail closed to sign-in, an account off
+  the list sees only "No access", and if the allow-list check fails (the
+  schema isn't live yet), the page says the data can't be reached.
+  Unconfigured deployments say sign-in isn't available.
 - Tests (`supabase/tests/database/`, pgTAP): a rights sweep over the whole
   schema, access by the owner, a second account and `anon` on both tables,
   and every constraint, including the upsert that keeps unsubmitted fields.
@@ -397,8 +411,15 @@ ADR-008.
 - History is read on the server (`src/lib/history.ts`) in pages of 1,000
   rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
   The first request counts the rows and the read continues until it has
-  them all, so a smaller `max_rows` can't cut it short. The logger gets
-  only each exercise's Previous and records; Home lists the newest 20.
+  them all, so a smaller `max_rows` can't cut it short. The logger reads only
+  `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
+  exercise's Previous, records and custom exercises; Home slices attendance
+  periods to the 12 shown before serializing and lists the newest 20
+  workouts. `/` and `/workout` provide `loading.tsx` route skeletons plus
+  immediate client-side pending feedback on Home, Resume, Start and Repeat
+  controls (`useLinkStatus()` and `useTransition()`, with no inline styles,
+  ADR-009) so navigation never feels dead even before route prefetch
+  completes (#30).
 - The only device is the owner's Pixel 8: layouts are checked at 412 px
   wide with default text on `next build && next start`. Touch targets
   have px minimums and text is in rem.

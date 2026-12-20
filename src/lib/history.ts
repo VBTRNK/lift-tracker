@@ -5,13 +5,16 @@
 // script can call it too.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { BodyMetric, Workout } from "../domain/types.ts";
+import type { BodyMetric, Workout, WorkoutSummary } from "../domain/types.ts";
 
 /** Rows asked for per request; never more than PostgREST's default `max_rows`. */
 export const HISTORY_PAGE_SIZE = 1000;
 
 export const WORKOUT_COLUMNS =
   "id, started_at, ended_at, title, note, routine_key, source, import_key, exercises";
+
+/** Slimmer projection for `/workout`, which needs only Previous, records and custom exercises. */
+export const WORKOUT_SUMMARY_COLUMNS = "id, started_at, exercises";
 
 export const BODY_METRIC_COLUMNS = "logged_date, weight_kg, waist_cm";
 
@@ -64,6 +67,23 @@ export async function loadHistory(
     pageSize,
   );
   return read.ok ? { ok: true, workouts: read.rows, requests: read.requests } : read;
+}
+
+export async function loadWorkoutSummaries(
+  supabase: SupabaseClient,
+  pageSize = HISTORY_PAGE_SIZE,
+): Promise<PagedRead<WorkoutSummary>> {
+  return readAllPages<WorkoutSummary>(
+    (from, to, countRows) =>
+      supabase
+        .schema("lift_tracker")
+        .from("workouts")
+        .select(WORKOUT_SUMMARY_COLUMNS, { count: countRows ? "exact" : undefined })
+        .order("started_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    pageSize,
+  );
 }
 
 /** Numeric columns may arrive as strings; null stays null. */

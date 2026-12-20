@@ -63,6 +63,12 @@ export type Workout = WorkoutOrigin & {
   exercises: ExerciseEntry[];
 };
 
+/**
+ * The fields of a finished workout needed for exercise summaries, Previous,
+ * records and custom-exercise discovery (excludes title, note and metadata).
+ */
+export type WorkoutSummary = Pick<Workout, "id" | "started_at" | "exercises">;
+
 /** A set row while logging: values may be blank (null) until it is done. */
 export interface DraftSet extends LoggedSet {
   /** Checked as completed. Only done sets are saved at finish. */

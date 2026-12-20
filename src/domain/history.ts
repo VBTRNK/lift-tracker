@@ -27,7 +27,10 @@ export function compareByStart(
  * working order: repeated instances continue the numbering in display order,
  * and warm-ups are left out.
  */
-export function workingSets(workout: Workout, exerciseId: string): LoggedSet[] {
+export function workingSets(
+  workout: Pick<Workout, "exercises">,
+  exerciseId: string,
+): LoggedSet[] {
   return workout.exercises
     .filter((entry) => entry.exercise_id === exerciseId)
     .flatMap((entry) => entry.sets.filter((set) => !set.is_warmup));
