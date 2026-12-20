@@ -1,10 +1,10 @@
 import { signOutAction } from "@/app/actions/auth";
-import { buttonSecondary } from "@/components/styles";
+import { buttonQuiet } from "@/components/styles";
 
 export function SignOutButton() {
   return (
-    <form action={signOutAction}>
-      <button type="submit" className={buttonSecondary}>
+    <form action={signOutAction} className="self-start">
+      <button type="submit" className={`${buttonQuiet} text-sm`}>
         Sign out
       </button>
     </form>

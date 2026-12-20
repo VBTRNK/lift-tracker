@@ -6,8 +6,16 @@ import { ExerciseIcon } from "@/components/exercise-icon";
 import { buttonQuiet } from "@/components/styles";
 import { unshownPrevious, type RowComparison } from "@/domain/comparisons";
 import { exerciseIcon } from "@/domain/exercise-icons";
-import { MAX_REST_SEC, MIN_REST_SEC, REST_STEP_SEC, type DraftAction, type LocalExercise, type Removal } from "@/domain/draft";
-import { formatClock, formatLoadWithUnit, formatSet, formatShortDate } from "@/domain/format";
+import {
+  isExerciseComplete,
+  MAX_REST_SEC,
+  MIN_REST_SEC,
+  REST_STEP_SEC,
+  type DraftAction,
+  type LocalExercise,
+  type Removal,
+} from "@/domain/draft";
+import { formatClock, formatLoadWithUnit, formatSet, formatShortDate, formatTarget } from "@/domain/format";
 import type { ExerciseSummary } from "@/domain/summaries";
 
 const restButton =
@@ -99,142 +107,222 @@ export function ExerciseCard({
   summary,
   undo,
   openSet,
+  collapsed,
   locked,
   finishAttempt,
   dispatch,
   onRest,
   onToggleActions,
+  onToggleCollapsed,
 }: {
   entry: LocalExercise;
   rows: (RowComparison | null)[];
   summary: ExerciseSummary | undefined;
   undo: Removal | null;
   openSet: string | null;
+  collapsed: boolean;
   locked: boolean;
   finishAttempt: number;
   dispatch: (action: DraftAction) => void;
   onRest: (seconds: number) => void;
   onToggleActions: (setKey: string) => void;
+  onToggleCollapsed: () => void;
 }) {
   const previous = summary?.previous ?? null;
   const headingId = `${entry.key}-heading`;
+  const complete = isExerciseComplete(entry);
+  const showCollapsed = complete && collapsed;
+  const targetText = formatTarget(entry.target);
   const headline = [prText(entry, rows), previous ? `Previous: ${formatShortDate(previous.started_at)}` : "First time"]
     .filter(Boolean)
     .join(" · ");
   const lastSet = entry.sets.at(-1);
   const extra = unshownPrevious(rows, previous);
   const removedHere = undo?.kind === "set" && undo.exercise_key === entry.key ? undo : null;
-  const undoRow: ReactNode = removedHere ? (
+  const undoText = removedHere ? `${removedHere.set.is_warmup ? "Warm-up set" : "Set"} removed` : null;
+  const undoRow: ReactNode = undoText ? (
     <li>
-      <UndoRow text={`${removedHere.set.is_warmup ? "Warm-up set" : "Set"} removed`} dispatch={dispatch} />
+      <UndoRow text={undoText} dispatch={dispatch} />
     </li>
+  ) : null;
+  const targetSpan = targetText ? (
+    <>
+      {" "}
+      <span className="text-sm font-normal tabular-nums whitespace-nowrap text-neutral-600 dark:text-neutral-400">
+        {targetText}
+      </span>
+    </>
   ) : null;
 
   return (
     <section
       aria-labelledby={headingId}
-      className="@container flex flex-col gap-1.5 rounded-xl border border-neutral-300 px-1.5 py-2 dark:border-neutral-700"
+      className={
+        showCollapsed
+          ? "@container flex flex-col rounded-xl border border-neutral-300 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900"
+          : "@container flex flex-col gap-1.5 rounded-xl border border-neutral-300 px-1.5 py-2 dark:border-neutral-700"
+      }
     >
-      <header className="flex flex-col gap-1 px-1">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <h2 id={headingId} className="text-lg leading-tight font-semibold">
-              {entry.label}
-            </h2>
-            <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+      <header className={showCollapsed ? "flex flex-col" : "flex flex-col gap-1 px-1"}>
+        {complete ? (
+          <h2 id={headingId}>
+            <button
+              type="button"
+              aria-expanded={!showCollapsed}
+              disabled={locked}
+              onClick={onToggleCollapsed}
+              className={
+                showCollapsed
+                  ? "grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400"
+                  : "grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg text-left hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400"
+              }
+            >
+              <span
+                className={
+                  showCollapsed
+                    ? "flex min-w-0 items-baseline gap-1.5 text-base leading-tight font-semibold text-neutral-700 wrap-anywhere dark:text-neutral-300"
+                    : "flex min-w-0 items-baseline gap-1.5 text-lg leading-tight font-semibold wrap-anywhere"
+                }
+              >
+                <span aria-hidden="true" className="shrink-0 font-bold text-emerald-700 dark:text-emerald-400">
+                  ✓
+                </span>
+                <span className="min-w-0">
+                  {entry.label}
+                  {showCollapsed ? null : targetSpan}
+                </span>
+                <span className="sr-only">, completed</span>
+              </span>
+              <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
+              <span
+                aria-hidden="true"
+                className={
+                  showCollapsed
+                    ? "shrink-0 text-neutral-600 dark:text-neutral-400"
+                    : "shrink-0 rotate-180 text-neutral-600 dark:text-neutral-400"
+                }
+              >
+                ▾
+              </span>
+            </button>
+          </h2>
+        ) : (
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 id={headingId} className="text-lg leading-tight font-semibold wrap-anywhere">
+                {entry.label}
+                {targetSpan}
+              </h2>
+              <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+            </div>
+            <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
           </div>
-          <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
-        </div>
-        <div role="group" aria-label={`Rest for ${entry.label}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <p className="text-sm">
-            Rest <span className="font-semibold tabular-nums">{formatClock(entry.rest_sec)}</span>
-          </p>
-          <span className="flex gap-1">
-            <button
-              type="button"
-              className={restButton}
-              aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds less`}
-              disabled={locked || entry.rest_sec <= MIN_REST_SEC}
-              onClick={() => onRest(entry.rest_sec - REST_STEP_SEC)}
-            >
-              −{REST_STEP_SEC} s
-            </button>
-            <button
-              type="button"
-              className={restButton}
-              aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds more`}
-              disabled={locked || entry.rest_sec >= MAX_REST_SEC}
-              onClick={() => onRest(entry.rest_sec + REST_STEP_SEC)}
-            >
-              +{REST_STEP_SEC} s
-            </button>
-          </span>
-        </div>
+        )}
+        {complete && !showCollapsed ? (
+          <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+        ) : null}
+        {showCollapsed ? null : (
+          <div role="group" aria-label={`Rest for ${entry.label}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="text-sm">
+              Rest <span className="font-semibold tabular-nums">{formatClock(entry.rest_sec)}</span>
+            </p>
+            <span className="flex gap-1">
+              <button
+                type="button"
+                className={restButton}
+                aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds less`}
+                disabled={locked || entry.rest_sec <= MIN_REST_SEC}
+                onClick={() => onRest(entry.rest_sec - REST_STEP_SEC)}
+              >
+                −{REST_STEP_SEC} s
+              </button>
+              <button
+                type="button"
+                className={restButton}
+                aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds more`}
+                disabled={locked || entry.rest_sec >= MAX_REST_SEC}
+                onClick={() => onRest(entry.rest_sec + REST_STEP_SEC)}
+              >
+                +{REST_STEP_SEC} s
+              </button>
+            </span>
+          </div>
+        )}
       </header>
-      {entry.sets.length === 0 ? (
-        <>
-          {removedHere ? <UndoRow text="Set removed" dispatch={dispatch} /> : null}
-          <p className="px-1 text-sm text-neutral-600 dark:text-neutral-400">No sets.</p>
-        </>
+      {showCollapsed ? (
+        undoText ? (
+          <div className="px-1.5 pb-2">
+            <UndoRow text={undoText} dispatch={dispatch} />
+          </div>
+        ) : null
       ) : (
         <>
-          <ColumnLabels entry={entry} />
-          <ol className="flex flex-col gap-0.5">
-            {entry.sets.map((set, i) => (
-              <Fragment key={set.key}>
-                {removedHere && removedHere.index === i ? undoRow : null}
-                <SetRow
-                  entry={entry}
-                  set={set}
-                  row={rows[i] ?? null}
-                  open={openSet === set.key}
-                  locked={locked}
-                  finishAttempt={finishAttempt}
-                  dispatch={dispatch}
-                  onToggleActions={() => onToggleActions(set.key)}
-                />
-              </Fragment>
-            ))}
-            {removedHere && removedHere.index >= entry.sets.length ? undoRow : null}
-          </ol>
+          {entry.sets.length === 0 ? (
+            <>
+              {undoText ? <UndoRow text={undoText} dispatch={dispatch} /> : null}
+              <p className="px-1 text-sm text-neutral-600 dark:text-neutral-400">No sets.</p>
+            </>
+          ) : (
+            <>
+              <ColumnLabels entry={entry} />
+              <ol className="flex flex-col gap-0.5">
+                {entry.sets.map((set, i) => (
+                  <Fragment key={set.key}>
+                    {removedHere && removedHere.index === i ? undoRow : null}
+                    <SetRow
+                      entry={entry}
+                      set={set}
+                      row={rows[i] ?? null}
+                      open={openSet === set.key}
+                      locked={locked}
+                      finishAttempt={finishAttempt}
+                      dispatch={dispatch}
+                      onToggleActions={() => onToggleActions(set.key)}
+                    />
+                  </Fragment>
+                ))}
+                {removedHere && removedHere.index >= entry.sets.length ? undoRow : null}
+              </ol>
+            </>
+          )}
+          {extra.length > 0 ? (
+            <p className="px-1 text-sm text-neutral-700 tabular-nums dark:text-neutral-300">
+              Also last time: {extra.map(({ position, set }) => `set ${position}: ${formatSet(entry.metric_type, set)}`).join(" · ")}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="flex gap-2">
+              <button
+                type="button"
+                className={stepButton}
+                aria-label={`Remove the last set of ${entry.label}`}
+                onClick={() => lastSet && dispatch({ type: "remove_set", exercise: entry.key, set: lastSet.key })}
+                disabled={locked || !lastSet}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={stepButton}
+                aria-label={`Add a set to ${entry.label}`}
+                onClick={() => dispatch({ type: "add_set", exercise: entry.key })}
+                disabled={locked}
+              >
+                +
+              </button>
+            </span>
+            <button
+              type="button"
+              className={trashButton}
+              aria-label={`Remove ${entry.label}`}
+              onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
+              disabled={locked}
+            >
+              <TrashIcon />
+            </button>
+          </div>
         </>
       )}
-      {extra.length > 0 ? (
-        <p className="px-1 text-sm text-neutral-700 tabular-nums dark:text-neutral-300">
-          Also last time: {extra.map(({ position, set }) => `set ${position}: ${formatSet(entry.metric_type, set)}`).join(" · ")}
-        </p>
-      ) : null}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <span className="flex gap-2">
-          <button
-            type="button"
-            className={stepButton}
-            aria-label={`Remove the last set of ${entry.label}`}
-            onClick={() => lastSet && dispatch({ type: "remove_set", exercise: entry.key, set: lastSet.key })}
-            disabled={locked || !lastSet}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            className={stepButton}
-            aria-label={`Add a set to ${entry.label}`}
-            onClick={() => dispatch({ type: "add_set", exercise: entry.key })}
-            disabled={locked}
-          >
-            +
-          </button>
-        </span>
-        <button
-          type="button"
-          className={trashButton}
-          aria-label={`Remove ${entry.label}`}
-          onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
-          disabled={locked}
-        >
-          <TrashIcon />
-        </button>
-      </div>
     </section>
   );
 }

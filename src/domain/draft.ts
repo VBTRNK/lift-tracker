@@ -101,20 +101,16 @@ export type LocalDraft = WorkoutOrigin & {
   timer: RestTimer | null;
   /** The frozen finish (B9). While set, the draft can't be edited. */
   submission: Workout | null;
+  /** Last removal Undo can restore (single durable slot, ADR-013). */
+  undo: Removal | null;
 };
 
-/** A draft without its ID and start time, built on the server for Start. */
-export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev">;
+/** A draft without its ID, start time, revision or undo slot, built on the server for Start. */
+export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev" | "undo">;
 
 export type Removal =
   | { kind: "set"; exercise_key: string; index: number; set: LocalSet }
   | { kind: "exercise"; index: number; exercise: LocalExercise };
-
-/** The logger's state: the stored draft plus the one removal Undo can restore. */
-export interface DraftState {
-  draft: LocalDraft;
-  undo: Removal | null;
-}
 
 export type DraftAction =
   | { type: "set_value"; exercise: string; set: string; field: "weight" | "reps" | "duration"; text: string }
@@ -400,7 +396,7 @@ export function repeatTemplate(original: Workout): DraftTemplate {
 }
 
 export function createDraft(template: DraftTemplate, id: string, startedAt: string): LocalDraft {
-  return { ...structuredClone(template), id, started_at: startedAt, rev: 0 } as LocalDraft;
+  return { ...structuredClone(template), id, started_at: startedAt, rev: 0, undo: null } as LocalDraft;
 }
 
 /** A rest within bounds, on the 15 s grid. */
@@ -618,6 +614,50 @@ export function checkedRowProblems(draft: LocalDraft): FinishProblem[] {
     }
   }
   return problems;
+}
+
+/**
+ * Whether an exercise card is complete (#28): at least one set exists and
+ * every set (warm-ups included) is checked with no validation problem.
+ * Distinct from the rest timer's unchecked-working-set check (#27).
+ */
+export function isExerciseComplete(entry: LocalExercise): boolean {
+  return entry.sets.length > 0 && entry.sets.every((set) => set.done && doneRowProblem(entry, set) === null);
+}
+
+/**
+ * Drops view-local collapse keys for exercises that are gone or no longer
+ * complete, plus any exercise whose removed set was just restored via Undo
+ * (#28, #56). Keeps collapse strictly manual so an exercise never
+ * auto-collapses after being edited or restored.
+ */
+export function reconcileCollapsed(
+  collapsed: ReadonlySet<string>,
+  draft: LocalDraft,
+  reopenKey: string | null = null,
+): ReadonlySet<string> {
+  if (collapsed.size === 0) return collapsed;
+  const next = new Set<string>();
+  for (const entry of draft.exercises) {
+    if (entry.key === reopenKey) continue;
+    if (collapsed.has(entry.key) && isExerciseComplete(entry)) {
+      next.add(entry.key);
+    }
+  }
+  return next.size === collapsed.size ? collapsed : next;
+}
+
+/** Toggles one exercise's view-local collapsed state; only complete cards can collapse (#28). */
+export function toggleCollapsed(collapsed: ReadonlySet<string>, entry: LocalExercise): ReadonlySet<string> {
+  if (collapsed.has(entry.key)) {
+    const next = new Set(collapsed);
+    next.delete(entry.key);
+    return next;
+  }
+  if (!isExerciseComplete(entry)) return collapsed;
+  const next = new Set(collapsed);
+  next.add(entry.key);
+  return next;
 }
 
 /** A working set that counts as done: checked, with valid values. */
@@ -856,14 +896,13 @@ function updateSetAndTimer(
  * and undo leave the countdown alone.
  */
 export function applyDraftAction(
-  state: DraftState,
+  draft: LocalDraft,
   action: DraftAction,
   ctx: ActionContext,
-): DraftState {
-  const { draft } = state;
+): LocalDraft {
   if (draft.submission !== null) {
-    if (action.type === "unlock") return { ...state, draft: { ...draft, submission: null } };
-    return state;
+    if (action.type === "unlock") return { ...draft, submission: null };
+    return draft;
   }
   switch (action.type) {
     case "set_value": {
@@ -875,7 +914,7 @@ export function applyDraftAction(
         ctx.now,
         { fromEdit: true },
       );
-      return next ? { ...state, draft: next } : state;
+      return next ?? draft;
     }
     case "toggle_done": {
       const next = updateSetAndTimer(
@@ -885,7 +924,7 @@ export function applyDraftAction(
         (set) => ({ ...set, done: !set.done }),
         ctx.now,
       );
-      return next ? { ...state, draft: next } : state;
+      return next ?? draft;
     }
     case "toggle_warmup": {
       const next = updateSetAndTimer(
@@ -895,25 +934,23 @@ export function applyDraftAction(
         (set) => ({ ...set, is_warmup: !set.is_warmup }),
         ctx.now,
       );
-      return next ? { ...state, draft: next } : state;
+      return next ?? draft;
     }
     case "add_set":
-      return {
-        ...state,
-        draft: mapExercise(draft, action.exercise, (entry) => {
-          const last = entry.sets[entry.sets.length - 1];
-          const set: LocalSet = last
-            ? { ...withoutRestPending(last), key: ctx.newKey(), done: false, is_warmup: false }
-            : blankSet(ctx.newKey());
-          return { ...entry, sets: [...entry.sets, set] };
-        }),
-      };
+      if (!draft.exercises.some((e) => e.key === action.exercise)) return draft;
+      return mapExercise(draft, action.exercise, (entry) => {
+        const last = entry.sets[entry.sets.length - 1];
+        const set: LocalSet = last
+          ? { ...withoutRestPending(last), key: ctx.newKey(), done: false, is_warmup: false }
+          : blankSet(ctx.newKey());
+        return { ...entry, sets: [...entry.sets, set] };
+      });
     case "remove_set": {
       const entry = draft.exercises.find((e) => e.key === action.exercise);
       const index = entry?.sets.findIndex((s) => s.key === action.set) ?? -1;
-      if (!entry || index < 0) return state;
+      if (!entry || index < 0) return draft;
       return {
-        draft: mapExercise(draft, entry.key, (e) => ({
+        ...mapExercise(draft, entry.key, (e) => ({
           ...e,
           sets: e.sets.filter((s) => s.key !== action.set),
         })),
@@ -926,33 +963,35 @@ export function applyDraftAction(
         target: null,
         rest_sec: clampRest(action.rest_sec ?? DEFAULT_REST_SEC),
       });
-      return { ...state, draft: { ...draft, exercises: [...draft.exercises, entry] } };
+      return { ...draft, exercises: [...draft.exercises, entry] };
     }
     case "set_rest":
-      return {
-        ...state,
-        draft: mapExercise(draft, action.exercise, (entry) => ({ ...entry, rest_sec: clampRest(action.rest_sec) })),
-      };
+      if (!draft.exercises.some((e) => e.key === action.exercise)) return draft;
+      return mapExercise(draft, action.exercise, (entry) => ({ ...entry, rest_sec: clampRest(action.rest_sec) }));
     case "remove_exercise": {
       const index = draft.exercises.findIndex((e) => e.key === action.exercise);
-      if (index < 0) return state;
+      if (index < 0) return draft;
       return {
-        draft: { ...draft, exercises: draft.exercises.filter((e) => e.key !== action.exercise) },
+        ...draft,
+        exercises: draft.exercises.filter((e) => e.key !== action.exercise),
         undo: { kind: "exercise", index, exercise: draft.exercises[index] },
       };
     }
     case "undo": {
-      const removal = state.undo;
-      if (!removal) return state;
+      const removal = draft.undo;
+      if (!removal) return draft;
       if (removal.kind === "exercise") {
         return {
-          draft: { ...draft, exercises: insertAt(draft.exercises, removal.index, removal.exercise) },
+          ...draft,
+          exercises: insertAt(draft.exercises, removal.index, removal.exercise),
           undo: null,
         };
       }
-      if (!draft.exercises.some((e) => e.key === removal.exercise_key)) return { ...state, undo: null };
+      if (!draft.exercises.some((e) => e.key === removal.exercise_key)) {
+        return { ...draft, undo: null };
+      }
       return {
-        draft: mapExercise(draft, removal.exercise_key, (entry) => ({
+        ...mapExercise(draft, removal.exercise_key, (entry) => ({
           ...entry,
           sets: insertAt(entry.sets, removal.index, removal.set),
         })),
@@ -960,23 +999,24 @@ export function applyDraftAction(
       };
     }
     case "dismiss_undo":
-      return { ...state, undo: null };
+      if (draft.undo === null) return draft;
+      return { ...draft, undo: null };
     case "set_note":
-      return { ...state, draft: { ...draft, note: action.text } };
+      return { ...draft, note: action.text };
     case "timer_adjust": {
-      if (!draft.timer) return state;
+      if (!draft.timer) return draft;
       // From the time left, never below zero: +15 after the end gives 15 s.
       const left = Math.max(ctx.now, draft.timer.ends_at);
       const ends_at = Math.max(ctx.now, left + action.delta_sec * 1000);
-      return { ...state, draft: { ...draft, timer: { ...draft.timer, ends_at } } };
+      return { ...draft, timer: { ...draft.timer, ends_at } };
     }
     case "timer_skip":
-      return { ...state, draft: { ...draft, timer: null } };
+      return { ...draft, timer: null };
     case "submit":
-      if (action.workout.id !== draft.id) return state;
-      return { undo: null, draft: { ...draft, timer: null, submission: action.workout } };
+      if (action.workout.id !== draft.id) return draft;
+      return { ...draft, timer: null, undo: null, submission: action.workout };
     case "unlock":
-      return state;
+      return draft;
   }
 }
 
@@ -987,10 +1027,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isTargetForMetric(value: unknown, metric: LocalExercise["metric_type"]): value is Target {
+  if (!isObject(value)) return false;
+  const expectedUnit = metric === "duration" ? "seconds" : "reps";
+  const maxAllowed = metric === "duration" ? MAX_DURATION_SEC : MAX_REPS;
+  return (
+    value.unit === expectedUnit &&
+    typeof value.min === "number" &&
+    Number.isInteger(value.min) &&
+    value.min >= 1 &&
+    typeof value.max === "number" &&
+    Number.isInteger(value.max) &&
+    value.max >= value.min &&
+    value.max <= maxAllowed
+  );
+}
+
 function isLocalSet(value: unknown): value is LocalSet {
   return (
     isObject(value) &&
     typeof value.key === "string" &&
+    value.key.length > 0 &&
     typeof value.is_warmup === "boolean" &&
     typeof value.done === "boolean" &&
     typeof value.weight === "string" &&
@@ -1007,17 +1064,53 @@ function isLocalExercise(value: unknown): value is LocalExercise {
     metric === "weight_reps" ||
     metric === "bw_plus" ||
     (metric === "duration" && (value.timing === "per_side" || value.timing === "single"));
+  if (!metricOk) return false;
   return (
-    metricOk &&
     typeof value.key === "string" &&
+    value.key.length > 0 &&
     typeof value.exercise_id === "string" &&
     typeof value.label === "string" &&
     typeof value.unit_label === "string" &&
     typeof value.rest_sec === "number" &&
-    (value.target === null || isObject(value.target)) &&
+    Number.isFinite(value.rest_sec) &&
+    (value.target === null || isTargetForMetric(value.target, metric)) &&
     Array.isArray(value.sets) &&
     value.sets.every(isLocalSet)
   );
+}
+
+function hasUniqueKeys(keys: readonly string[]): boolean {
+  return keys.every((key) => key.length > 0) && new Set(keys).size === keys.length;
+}
+
+function isValidRemoval(
+  value: unknown,
+  exercises: readonly LocalExercise[],
+  hasSubmission: boolean,
+): value is Removal {
+  if (hasSubmission || !isObject(value)) return false;
+  if (typeof value.index !== "number" || !Number.isInteger(value.index) || value.index < 0) return false;
+  if (value.kind === "set") {
+    if (typeof value.exercise_key !== "string" || value.exercise_key.length === 0) return false;
+    if (!isLocalSet(value.set)) return false;
+    const removedSet = value.set;
+    const owner = exercises.find((e) => e.key === value.exercise_key);
+    if (!owner || value.index > owner.sets.length) return false;
+    if (exercises.some((e) => e.sets.some((s) => s.key === removedSet.key))) return false;
+    return true;
+  }
+  if (value.kind === "exercise") {
+    if (!isLocalExercise(value.exercise)) return false;
+    const removedExercise = value.exercise;
+    if (value.index > exercises.length) return false;
+    if (exercises.some((e) => e.key === removedExercise.key)) return false;
+    const removedSetKeys = removedExercise.sets.map((s) => s.key);
+    if (!hasUniqueKeys(removedSetKeys)) return false;
+    const existingSetKeys = new Set(exercises.flatMap((e) => e.sets.map((s) => s.key)));
+    if (removedSetKeys.some((key) => existingSetKeys.has(key))) return false;
+    return true;
+  }
+  return false;
 }
 
 /** Reads a stored draft; null when the text isn't one this version wrote. */
@@ -1030,6 +1123,17 @@ export function parseStoredDraft(text: string): LocalDraft | null {
   }
   if (!isObject(value) || value.version !== DRAFT_VERSION) return null;
   const timer = value.timer;
+  const exercises =
+    Array.isArray(value.exercises) && value.exercises.every(isLocalExercise)
+      ? value.exercises
+      : null;
+  if (
+    exercises === null ||
+    !hasUniqueKeys(exercises.map((e) => e.key)) ||
+    !hasUniqueKeys(exercises.flatMap((e) => e.sets.map((s) => s.key)))
+  ) {
+    return null;
+  }
   const ok =
     typeof value.id === "string" &&
     typeof value.started_at === "string" &&
@@ -1038,15 +1142,20 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     typeof value.note === "string" &&
     typeof value.prefill === "boolean" &&
     (value.source === "preset" || value.source === "custom") &&
-    Array.isArray(value.exercises) &&
-    value.exercises.every(isLocalExercise) &&
-    (value.rev === undefined || typeof value.rev === "number") &&
+    (value.rev === undefined || (typeof value.rev === "number" && Number.isInteger(value.rev) && value.rev >= 0)) &&
     (timer === null ||
       (isObject(timer) &&
         typeof timer.ends_at === "number" &&
         typeof timer.duration_sec === "number" &&
         (timer.exercise_label === undefined || typeof timer.exercise_label === "string"))) &&
-    (value.submission === null || isObject(value.submission));
+    (value.submission === null || isObject(value.submission)) &&
+    (value.undo === undefined ||
+      value.undo === null ||
+      isValidRemoval(value.undo, exercises, value.submission !== null));
   if (!ok) return null;
-  return { ...(value as unknown as LocalDraft), rev: typeof value.rev === "number" ? value.rev : 0 };
+  return {
+    ...(value as unknown as LocalDraft),
+    rev: typeof value.rev === "number" ? value.rev : 0,
+    undo: value.undo === undefined ? null : (value.undo as Removal | null),
+  };
 }

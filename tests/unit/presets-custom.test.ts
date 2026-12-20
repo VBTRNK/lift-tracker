@@ -18,8 +18,8 @@ import {
   templateFromPlan,
   type ActionContext,
   type DraftAction,
-  type DraftState,
   type DraftTemplate,
+  type LocalDraft,
 } from "../../src/domain/draft.ts";
 import {
   catalogueDefinition,
@@ -43,18 +43,18 @@ const ctx = (now = T0): ActionContext => ({ now, newKey: () => `k${++keys}` });
 let ids = 0;
 const newId = () => `22222222-2222-4222-8222-${String(++ids).padStart(12, "0")}`;
 
-function begin(template: DraftTemplate, at = T0): DraftState {
-  return { draft: createDraft(template, newId(), new Date(at).toISOString()), undo: null };
+function begin(template: DraftTemplate, at = T0): LocalDraft {
+  return createDraft(template, newId(), new Date(at).toISOString());
 }
 
-function run(state: DraftState, ...actions: DraftAction[]): DraftState {
+function run(state: LocalDraft, ...actions: DraftAction[]): LocalDraft {
   return actions.reduce((current, action) => applyDraftAction(current, action, ctx()), state);
 }
 
 /** Types values into every row of the exercises named and checks them. */
-function doAll(state: DraftState, values: Record<string, [string, string]>): DraftState {
+function doAll(state: LocalDraft, values: Record<string, [string, string]>): LocalDraft {
   let next = state;
-  for (const entry of state.draft.exercises) {
+  for (const entry of state.exercises) {
     const typed = values[entry.exercise_id];
     if (!typed) continue;
     for (const set of entry.sets) {
@@ -69,8 +69,8 @@ function doAll(state: DraftState, values: Record<string, [string, string]>): Dra
   return next;
 }
 
-function finished(state: DraftState, endMs = T0 + 3_600_000): Workout {
-  const built = buildSubmission(state.draft, endMs);
+function finished(state: LocalDraft, endMs = T0 + 3_600_000): Workout {
+  const built = buildSubmission(state, endMs);
   assert.ok(built.ok, built.ok ? "" : JSON.stringify(built.problems));
   return built.workout;
 }
@@ -168,14 +168,14 @@ test("T5: complete A, save a named custom session and repeat it; B stays next, t
   const hipThrust = newCustomExercise("Hip thrust", "weight_reps", undefined, customExercises(history));
   assert.ok(hipThrust.ok);
   let custom = begin(customTemplate("  Hotel gym "), Date.parse("2026-03-04T08:00:00Z"));
-  assert.equal(custom.draft.title, "Hotel gym");
-  assert.deepEqual(custom.draft.exercises, []);
+  assert.equal(custom.title, "Hotel gym");
+  assert.deepEqual(custom.exercises, []);
   custom = run(
     custom,
     { type: "add_exercise", exercise: catalogueDefinition("pull_up")!, previous: null },
     { type: "add_exercise", exercise: hipThrust.definition, previous: null },
   );
-  const [pull, hip] = custom.draft.exercises;
+  const [pull, hip] = custom.exercises;
   custom = run(
     custom,
     { type: "add_set", exercise: pull.key },
@@ -193,19 +193,19 @@ test("T5: complete A, save a named custom session and repeat it; B stays next, t
 
   // Repeat it: a new unchecked draft with the same order, sets and values.
   const repeat = begin(repeatTemplate(savedCustom), Date.parse("2026-03-06T08:00:00Z"));
-  assert.notEqual(repeat.draft.id, savedCustom.id);
-  assert.equal(repeat.draft.title, "Hotel gym");
-  assert.equal(repeat.draft.note, "", "the note is left out");
-  assert.equal(repeat.draft.source, "custom");
-  assert.deepEqual(repeat.draft.exercises.map((e) => e.exercise_id), ["pull_up", hipThrust.definition.id]);
+  assert.notEqual(repeat.id, savedCustom.id);
+  assert.equal(repeat.title, "Hotel gym");
+  assert.equal(repeat.note, "", "the note is left out");
+  assert.equal(repeat.source, "custom");
+  assert.deepEqual(repeat.exercises.map((e) => e.exercise_id), ["pull_up", hipThrust.definition.id]);
   assert.deepEqual(
-    repeat.draft.exercises.map((e) => e.sets.map((s) => [s.weight, s.reps, s.is_warmup, s.done])),
+    repeat.exercises.map((e) => e.sets.map((s) => [s.weight, s.reps, s.is_warmup, s.done])),
     [[["0", "8", true, false], ["0", "8", false, false]], [["60", "12", false, false]]],
   );
-  assert.equal(repeat.draft.exercises[0].unit_label, "kg added");
+  assert.equal(repeat.exercises[0].unit_label, "kg added");
 
   // Editing the repeat leaves the original intact.
-  const r = repeat.draft.exercises[1];
+  const r = repeat.exercises[1];
   let edited = run(repeat, { type: "set_value", exercise: r.key, set: r.sets[0].key, field: "weight", text: "62,5" });
   edited = run(edited, { type: "toggle_done", exercise: r.key, set: r.sets[0].key });
   assert.deepEqual(savedCustom, original);
@@ -367,12 +367,12 @@ test("S4-R2: a new name that means a listed exercise offers it with its own ID, 
 
 test("a custom draft with no exercises yet survives a reload and can't finish empty", () => {
   const state = begin(customTemplate("Travel"));
-  const restored = parseStoredDraft(JSON.stringify(state.draft));
-  assert.deepEqual(restored, state.draft);
-  const built = buildSubmission(state.draft, T0 + 1000);
+  const restored = parseStoredDraft(JSON.stringify(state));
+  assert.deepEqual(restored, state);
+  const built = buildSubmission(state, T0 + 1000);
   assert.ok(!built.ok);
   // An added exercise prefills from its last performance in a custom workout.
   const previous = summarize([workout("2026-02-01T10:00:00Z", [lift("leg_press", [warmup(40, 10), ...sets(100, 10, 9)])], "custom")], ["leg_press"]).leg_press.previous;
   const added = run(state, { type: "add_exercise", exercise: catalogueDefinition("leg_press")!, previous });
-  assert.deepEqual(added.draft.exercises[0].sets.map((s) => [s.weight, s.reps]), [["100", "10"]]);
+  assert.deepEqual(added.exercises[0].sets.map((s) => [s.weight, s.reps]), [["100", "10"]]);
 });

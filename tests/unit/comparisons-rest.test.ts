@@ -16,7 +16,7 @@ import {
   setRowState,
   toDraftExercises,
   type DraftAction,
-  type DraftState,
+  type LocalDraft,
 } from "../../src/domain/draft.ts";
 import { catalogueDefinition } from "../../src/domain/exercises.ts";
 import { liveFeedback } from "../../src/domain/records.ts";
@@ -32,20 +32,20 @@ let keys = 0;
 const ctx = { now: T0, newKey: () => `k${++keys}` };
 const press = "incline_db_press";
 
-function start(history: Workout[], defaults: Record<string, number> = {}): DraftState {
+function start(history: Workout[], defaults: Record<string, number> = {}): LocalDraft {
   const template = applyRestDefaults(presetTemplate(ROUTINES.A, history), defaults);
-  return { draft: createDraft(template, "22222222-2222-4222-8222-222222222222", new Date(T0).toISOString()), undo: null };
+  return createDraft(template, "22222222-2222-4222-8222-222222222222", new Date(T0).toISOString());
 }
 
-function run(state: DraftState, ...actions: DraftAction[]): DraftState {
+function run(state: LocalDraft, ...actions: DraftAction[]): LocalDraft {
   return actions.reduce((current, action) => applyDraftAction(current, action, ctx), state);
 }
 
 const history = [workout("2026-02-23T17:00:00Z", [lift(press, sets(20, 10, 9, 8))], "A")];
 
-function pressRows(state: DraftState) {
-  const index = state.draft.exercises.findIndex((e) => e.exercise_id === press);
-  return { entry: state.draft.exercises[index], rows: rowComparisons(state.draft, summarize(history, loggableExerciseIds()))[index] };
+function pressRows(state: LocalDraft) {
+  const index = state.exercises.findIndex((e) => e.exercise_id === press);
+  return { entry: state.exercises[index], rows: rowComparisons(state, summarize(history, loggableExerciseIds()))[index] };
 }
 
 test("each row keeps its number and is compared with the previous set at its place", () => {
@@ -95,10 +95,10 @@ test("every set of last time stays visible when skipped rows move the comparison
 test("before Done, a row shows the exercise best at its exact load, even where its place has none", () => {
   const mixed = [workout("2026-02-23T17:00:00Z", [lift(press, [...sets(20, 10, 9), ...sets(22.5, 6)])], "A")];
   let state = start(mixed);
-  const index = state.draft.exercises.findIndex((e) => e.exercise_id === press);
-  const entry = state.draft.exercises[index];
+  const index = state.exercises.findIndex((e) => e.exercise_id === press);
+  const entry = state.exercises[index];
   state = run(state, { type: "set_value", exercise: entry.key, set: entry.sets[0].key, field: "weight", text: "22,5" });
-  const row = rowComparisons(state.draft, summarize(mixed, loggableExerciseIds()))[index][0];
+  const row = rowComparisons(state, summarize(mixed, loggableExerciseIds()))[index][0];
   assert.deepEqual([row?.load_kg, row?.exercise_best, row?.position_best], [22.5, 6, null]);
 });
 
@@ -106,8 +106,8 @@ test("a hold shows its exercise best and its place's best before Done", () => {
   const plank = "copenhagen_plank";
   const holds = [workout("2026-02-23T17:00:00Z", [timed(plank, [hold(15), hold(20)])], "A")];
   const state = start(holds);
-  const index = state.draft.exercises.findIndex((e) => e.exercise_id === plank);
-  const row = rowComparisons(state.draft, summarize(holds, loggableExerciseIds()))[index][0];
+  const index = state.exercises.findIndex((e) => e.exercise_id === plank);
+  const row = rowComparisons(state, summarize(holds, loggableExerciseIds()))[index][0];
   assert.deepEqual([row?.exercise_best, row?.position_best, row?.previous?.duration_sec], [20, 15, 15]);
 });
 
@@ -148,17 +148,17 @@ test("rest: the remembered rest replaces the routine's, and a change applies to 
   assert.equal(changed.rest_sec, 135);
   state = run(state, { type: "toggle_done", exercise: entry.key, set: changed.sets[0].key });
   assert.deepEqual(
-    [state.draft.timer?.duration_sec, state.draft.timer?.ends_at, state.draft.timer?.exercise_label],
+    [state.timer?.duration_sec, state.timer?.ends_at, state.timer?.exercise_label],
     [135, T0 + 135_000, changed.label],
   );
   // Changing the exercise's rest leaves the running countdown alone.
   state = run(state, { type: "set_rest", exercise: entry.key, rest_sec: 60 });
-  assert.equal(state.draft.timer?.ends_at, T0 + 135_000);
+  assert.equal(state.timer?.ends_at, T0 + 135_000);
 });
 
 test("rest: an added exercise takes its remembered rest", () => {
   const state = run(start(history), { type: "add_exercise", exercise: legPress, previous: null, rest_sec: 75 });
-  assert.equal(state.draft.exercises.at(-1)?.rest_sec, 75);
+  assert.equal(state.exercises.at(-1)?.rest_sec, 75);
 });
 
 test("#55: invalid checked sets earn no PR and do not advance the working position of valid sets below", () => {
@@ -166,8 +166,8 @@ test("#55: invalid checked sets earn no PR and do not advance the working positi
     workout("2026-02-23T17:00:00Z", [lift("pull_up", sets(10, 9, 8), "bw_plus")], "A"),
   ];
   let state = start(pullHistory);
-  const pullIndex = state.draft.exercises.findIndex((e) => e.exercise_id === "pull_up");
-  const pull = state.draft.exercises[pullIndex];
+  const pullIndex = state.exercises.findIndex((e) => e.exercise_id === "pull_up");
+  const pull = state.exercises[pullIndex];
   const [s1, s2, s3] = pull.sets;
 
   // Row 1 checked with 1001 reps (over limit); row 2 checked with 10 reps (valid, beats prior 9 at +10 kg).
@@ -184,7 +184,7 @@ test("#55: invalid checked sets earn no PR and do not advance the working positi
     { type: "toggle_done", exercise: pull.key, set: s3.key },
   );
 
-  const rows = rowComparisons(state.draft, summarize(pullHistory, loggableExerciseIds()))[pullIndex];
+  const rows = rowComparisons(state, summarize(pullHistory, loggableExerciseIds()))[pullIndex];
   // Row 1 stays invalid with no PR, while keeping its load, Previous, and historical exercise best intact.
   assert.deepEqual(
     [rows[0]?.row_number, rows[0]?.position, rows[0]?.load_kg, rows[0]?.exercise_best, rows[0]?.previous?.reps, rows[0]?.status],
@@ -207,8 +207,8 @@ test("#55: invalid checked negative load on weight_reps and over-limit hold stay
     workout("2026-02-23T17:00:00Z", [lift(press, sets(20, 10, 9)), timed("copenhagen_plank", [hold(20)])], "A"),
   ];
   let state = start(plankHistory);
-  const pressIndex = state.draft.exercises.findIndex((e) => e.exercise_id === press);
-  const pressEntry = state.draft.exercises[pressIndex];
+  const pressIndex = state.exercises.findIndex((e) => e.exercise_id === press);
+  const pressEntry = state.exercises[pressIndex];
   state = run(
     state,
     { type: "set_value", exercise: pressEntry.key, set: pressEntry.sets[0].key, field: "weight", text: "-5" },
@@ -218,17 +218,17 @@ test("#55: invalid checked negative load on weight_reps and over-limit hold stay
     { type: "set_value", exercise: pressEntry.key, set: pressEntry.sets[1].key, field: "reps", text: "11" },
     { type: "toggle_done", exercise: pressEntry.key, set: pressEntry.sets[1].key },
   );
-  const pRows = rowComparisons(state.draft, summarize(plankHistory, loggableExerciseIds()))[pressIndex];
+  const pRows = rowComparisons(state, summarize(plankHistory, loggableExerciseIds()))[pressIndex];
   assert.deepEqual([pRows[0]?.load_kg, pRows[0]?.status], [null, null]);
   assert.deepEqual([pRows[1]?.row_number, pRows[1]?.position, pRows[1]?.status], [2, 1, "exercise_record"]);
 
-  const plankIndex = state.draft.exercises.findIndex((e) => e.exercise_id === "copenhagen_plank");
-  const plankEntry = state.draft.exercises[plankIndex];
+  const plankIndex = state.exercises.findIndex((e) => e.exercise_id === "copenhagen_plank");
+  const plankEntry = state.exercises[plankIndex];
   state = run(
     state,
     { type: "add_set", exercise: plankEntry.key },
   );
-  const updatedPlank = state.draft.exercises[plankIndex];
+  const updatedPlank = state.exercises[plankIndex];
   state = run(
     state,
     { type: "set_value", exercise: updatedPlank.key, set: updatedPlank.sets[0].key, field: "duration", text: "86401" },
@@ -236,7 +236,7 @@ test("#55: invalid checked negative load on weight_reps and over-limit hold stay
     { type: "set_value", exercise: updatedPlank.key, set: updatedPlank.sets[1].key, field: "duration", text: "25" },
     { type: "toggle_done", exercise: updatedPlank.key, set: updatedPlank.sets[1].key },
   );
-  const hRows = rowComparisons(state.draft, summarize(plankHistory, loggableExerciseIds()))[plankIndex];
+  const hRows = rowComparisons(state, summarize(plankHistory, loggableExerciseIds()))[plankIndex];
   assert.deepEqual([hRows[0]?.status, hRows[0]?.exercise_best], [null, 20]);
   assert.deepEqual([hRows[1]?.row_number, hRows[1]?.position, hRows[1]?.status], [2, 1, "exercise_record"]);
 });
@@ -251,7 +251,7 @@ test("#55 (N1): liveFeedback completeness matches done && doneRowProblem === nul
   ];
 
   for (const metric of ["weight_reps", "bw_plus"] as const) {
-    const base = start(history).draft;
+    const base = start(history);
     const exerciseId = metric === "bw_plus" ? "pull_up" : press;
     for (const weight of loadTokens) {
       for (const reps of countTokens) {
@@ -281,7 +281,7 @@ test("#55 (N1): liveFeedback completeness matches done && doneRowProblem === nul
 
   for (const duration of countTokens) {
     for (const done of [false, true]) {
-      const base = start(history).draft;
+      const base = start(history);
       const entry = {
         key: "e0",
         exercise_id: "copenhagen_plank",
@@ -311,10 +311,10 @@ test("#55 (N1): liveFeedback completeness matches done && doneRowProblem === nul
     { type: "add_exercise", exercise: legPress, previous: null },
     { type: "add_exercise", exercise: legPress, previous: null },
   );
-  const lpIndices = repeatState.draft.exercises
+  const lpIndices = repeatState.exercises
     .map((e, idx) => (e.exercise_id === "leg_press" ? idx : -1))
     .filter((idx) => idx >= 0);
-  const [firstLp, secondLp] = lpIndices.map((idx) => repeatState.draft.exercises[idx]);
+  const [firstLp, secondLp] = lpIndices.map((idx) => repeatState.exercises[idx]);
   repeatState = run(
     repeatState,
     { type: "set_value", exercise: firstLp.key, set: firstLp.sets[0].key, field: "weight", text: "100" },
@@ -324,7 +324,7 @@ test("#55 (N1): liveFeedback completeness matches done && doneRowProblem === nul
     { type: "set_value", exercise: secondLp.key, set: secondLp.sets[0].key, field: "reps", text: "13" },
     { type: "toggle_done", exercise: secondLp.key, set: secondLp.sets[0].key },
   );
-  const repeatedRows = rowComparisons(repeatState.draft, summarize(legPressHistory, loggableExerciseIds()));
+  const repeatedRows = rowComparisons(repeatState, summarize(legPressHistory, loggableExerciseIds()));
   assert.equal(repeatedRows[lpIndices[0]][0]?.status, null);
   assert.deepEqual(
     [repeatedRows[lpIndices[1]][0]?.position, repeatedRows[lpIndices[1]][0]?.status],
@@ -334,21 +334,21 @@ test("#55 (N1): liveFeedback completeness matches done && doneRowProblem === nul
   // Non-counted exercise (treadmill): valid done gets valid_done with no PR; over-limit blocks Finish.
   const treadmill = catalogueDefinition("treadmill")!;
   let cardioState = run(start(history), { type: "add_exercise", exercise: treadmill, previous: null });
-  const tmIdx = cardioState.draft.exercises.length - 1;
-  const tm = cardioState.draft.exercises[tmIdx];
+  const tmIdx = cardioState.exercises.length - 1;
+  const tm = cardioState.exercises[tmIdx];
   cardioState = run(
     cardioState,
     { type: "set_value", exercise: tm.key, set: tm.sets[0].key, field: "duration", text: "600" },
     { type: "toggle_done", exercise: tm.key, set: tm.sets[0].key },
   );
-  assert.equal(setRowState(cardioState.draft.exercises[tmIdx], cardioState.draft.exercises[tmIdx].sets[0]).status, "valid_done");
-  assert.equal(rowComparisons(cardioState.draft, summarize(history, loggableExerciseIds()))[tmIdx][0]?.status, null);
+  assert.equal(setRowState(cardioState.exercises[tmIdx], cardioState.exercises[tmIdx].sets[0]).status, "valid_done");
+  assert.equal(rowComparisons(cardioState, summarize(history, loggableExerciseIds()))[tmIdx][0]?.status, null);
 
   cardioState = run(
     cardioState,
     { type: "set_value", exercise: tm.key, set: tm.sets[0].key, field: "duration", text: "86401" },
   );
-  assert.equal(setRowState(cardioState.draft.exercises[tmIdx], cardioState.draft.exercises[tmIdx].sets[0]).status, "invalid_done");
-  assert.equal(checkedRowProblems(cardioState.draft).length, 1);
-  assert.equal(buildSubmission(cardioState.draft, T0 + 1000).ok, false);
+  assert.equal(setRowState(cardioState.exercises[tmIdx], cardioState.exercises[tmIdx].sets[0]).status, "invalid_done");
+  assert.equal(checkedRowProblems(cardioState).length, 1);
+  assert.equal(buildSubmission(cardioState, T0 + 1000).ok, false);
 });

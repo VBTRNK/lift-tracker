@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { createDraft, presetTemplate, type LocalDraft } from "../../src/domain/draft.ts";
+import { applyDraftAction, createDraft, presetTemplate, type LocalDraft } from "../../src/domain/draft.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import {
   clearDraft,
@@ -119,4 +119,52 @@ test("the remembered rest per exercise is clamped, and bad stored values are ign
   assert.deepEqual(readRestDefaults(user), { incline_db_press: 120, seated_leg_curl: 15 });
   store.setItem(`lift-tracker:rest:v1:${user}`, "[1,2]");
   assert.deepEqual(readRestDefaults(user), {});
+});
+
+test("#56: durable Undo survives storage round-trip, dismissal bumps rev, and stale tabs cannot resurrect it", () => {
+  const ctx = { now: Date.parse("2026-03-02T17:00:00Z"), newKey: () => "n1" };
+  const initial = draft(A, 0);
+  assert.equal(writeDraft(user, initial, null), "stored");
+
+  // Tab 1 removes a set and stores rev 1.
+  const press = initial.exercises[0];
+  const removed = {
+    ...applyDraftAction(initial, { type: "remove_set", exercise: press.key, set: press.sets[2].key }, ctx),
+    rev: 1,
+  };
+  assert.equal(writeDraft(user, removed, 0), "stored");
+  const afterReload = readDraft(user);
+  assert.equal(afterReload.status, "draft");
+  assert.equal(afterReload.draft.undo?.kind, "set");
+  assert.equal(afterReload.storedRev, 1);
+
+  // Dismissing Undo bumps rev to 2 and persists undo: null; a stale tab at rev 1 cannot overwrite it.
+  const dismissed = { ...applyDraftAction(afterReload.draft, { type: "dismiss_undo" }, ctx), rev: 2 };
+  assert.equal(writeDraft(user, dismissed, 1), "stored");
+  const afterDismissReload = readDraft(user);
+  assert.equal(afterDismissReload.status, "draft");
+  assert.equal(afterDismissReload.draft.undo, null);
+  assert.equal(afterDismissReload.storedRev, 2);
+
+  const staleUndo = { ...applyDraftAction(removed, { type: "undo" }, ctx), rev: 2 };
+  assert.equal(writeDraft(user, staleUndo, 1), "stale");
+
+  // Legacy stored JSON without an `undo` property reads cleanly as undo: null.
+  const legacyObj = JSON.parse(JSON.stringify(initial)) as Record<string, unknown>;
+  delete legacyObj.undo;
+  store.setItem(draftKey(user), JSON.stringify(legacyObj));
+  const legacyRead = readDraft(user);
+  assert.equal(legacyRead.status, "draft");
+  assert.equal(legacyRead.draft.undo, null);
+
+  // Storage refusal on dismiss keeps undo: null in memory without losing storedRev, and retry lands cleanly.
+  assert.equal(writeDraft(user, removed, 0), "stored");
+  store.refuse = true;
+  const dismissedInMemory = { ...applyDraftAction(removed, { type: "dismiss_undo" }, ctx), rev: 2 };
+  assert.equal(writeDraft(user, dismissedInMemory, 1), "memory");
+  const unsaved = readDraft(user);
+  assert.equal(unsaved.status, "draft");
+  assert.deepEqual([unsaved.stored, unsaved.storedRev, unsaved.draft.undo], [false, 1, null]);
+  store.refuse = false;
+  assert.equal(writeDraft(user, dismissedInMemory, 1), "stored");
 });
