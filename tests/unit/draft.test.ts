@@ -23,12 +23,13 @@ import {
   shouldDeferPartialLoad,
   toDraftExercises,
   toggleCollapsed,
+  workoutElapsed,
   type ActionContext,
   type DraftAction,
   type LocalDraft,
 } from "../../src/domain/draft.ts";
 import { catalogueDefinition } from "../../src/domain/exercises.ts";
-import { formatTarget } from "../../src/domain/format.ts";
+import { formatClock, formatElapsed, formatTarget } from "../../src/domain/format.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { summarize } from "../../src/domain/summaries.ts";
 import type { Workout } from "../../src/domain/types.ts";
@@ -1255,4 +1256,169 @@ test("#57: formatTarget renders preset rep/hold ranges cleanly and omits null on
   const repeated = repeatTemplate(customWorkout);
   assert.equal(repeated.exercises[0].target, null);
   assert.equal(formatTarget(repeated.exercises[0].target), null);
+});
+
+test("#26 / F15: rest timer captures and persists display max on overshoot, post-expiry restart, decreases, and reload", () => {
+  let draft = start();
+  const press = entry(draft, "incline_db_press");
+  const [p1, p2] = press.sets;
+
+  // Start a 150 s rest on set 1.
+  draft = run(
+    draft,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "reps", text: "10" },
+    [{ type: "toggle_done", exercise: press.key, set: p1.key }, T0],
+  );
+  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press" });
+
+  // 1. Active overshoot: +15 s 5 s into 150 s leaves 160 s -> display max rises to 160 so the next tick moves (159/160).
+  const overshot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 5_000]);
+  assert.equal(overshot.timer?.ends_at, T0 + 165_000);
+  assert.equal(overshot.timer?.duration_sec, 160);
+  assert.equal(restRemaining(overshot.timer!, T0 + 5_000), 160);
+  assert.equal(restRemaining(overshot.timer!, T0 + 6_000), 159);
+  const reloadedOvershot = parseStoredDraft(JSON.stringify(overshot)) as LocalDraft;
+  assert.deepEqual(reloadedOvershot.timer, overshot.timer);
+
+  // Fractional-second overshoot also starts unpinned on the next tick.
+  const fracOvershot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 5_300]);
+  assert.equal(fracOvershot.timer?.duration_sec, 159.7);
+  assert.ok(restRemaining(fracOvershot.timer!, T0 + 5_800) < fracOvershot.timer!.duration_sec);
+
+  // 2. Active +15 s without overshoot retains original display max (150).
+  const noOvershoot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 50_000]);
+  assert.equal(noOvershoot.timer?.ends_at, T0 + 165_000);
+  assert.equal(noOvershoot.timer?.duration_sec, 150);
+
+  // 3. Decreases retain display max (both from initial 150 and from overshot 160, including hitting 0).
+  const decreased = run(overshot, [{ type: "timer_adjust", delta_sec: -15 }, T0 + 6_000]);
+  assert.equal(decreased.timer?.ends_at, T0 + 150_000);
+  assert.equal(decreased.timer?.duration_sec, 160);
+  const hitZero = run(draft, [{ type: "timer_adjust", delta_sec: -15 }, T0 + 140_000]);
+  assert.equal(hitZero.timer?.ends_at, T0 + 140_000);
+  assert.equal(restRemaining(hitZero.timer!, T0 + 140_000), 0);
+  assert.equal(hitZero.timer?.duration_sec, 150);
+
+  // 4. Post-expiry +15 s restart resets display max to 15 (15/15 -> 14/15) and persists across reload.
+  const expiredAt = T0 + 200_000;
+  assert.equal(restRemaining(overshot.timer!, expiredAt), 0);
+  const restarted = run(overshot, [{ type: "timer_adjust", delta_sec: 15 }, expiredAt]);
+  assert.equal(restarted.timer?.ends_at, expiredAt + 15_000);
+  assert.equal(restarted.timer?.duration_sec, 15);
+  assert.equal(restRemaining(restarted.timer!, expiredAt + 1_000), 14);
+  const reloadedRestarted = parseStoredDraft(JSON.stringify(restarted)) as LocalDraft;
+  assert.deepEqual(reloadedRestarted.timer, restarted.timer);
+
+  // Another +15 s while the 15 s restart is running overshoots and raises display max to the new remaining (29).
+  const extendedRestart = run(restarted, [{ type: "timer_adjust", delta_sec: 15 }, expiredAt + 1_000]);
+  assert.equal(extendedRestart.timer?.ends_at, expiredAt + 30_000);
+  assert.equal(extendedRestart.timer?.duration_sec, 29);
+
+  // Post-expiry -15 s keeps timer expired and display max positive.
+  const expiredMinus = run(overshot, [{ type: "timer_adjust", delta_sec: -15 }, expiredAt]);
+  assert.equal(restRemaining(expiredMinus.timer!, expiredAt), 0);
+  assert.equal(expiredMinus.timer?.duration_sec, 160);
+
+  // 5. Bar adjustments never mutate the exercise's configured rest_sec, and the next rest starts fresh from rest_sec.
+  assert.equal(entry(restarted, "incline_db_press").rest_sec, 150);
+  const nextRest = run(
+    restarted,
+    { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: p2.key, field: "reps", text: "9" },
+    [{ type: "toggle_done", exercise: press.key, set: p2.key }, expiredAt + 5_000],
+  );
+  assert.deepEqual(nextRest.timer, {
+    ends_at: expiredAt + 5_000 + 150_000,
+    duration_sec: 150,
+    exercise_label: "Incline DB press",
+  });
+
+  // 6. parseStoredDraft rejects malformed timer bounds (non-positive duration_sec or non-finite values).
+  assert.equal(parseStoredDraft(JSON.stringify({ ...draft, timer: { ends_at: T0, duration_sec: 0 } })), null);
+  assert.equal(parseStoredDraft(JSON.stringify({ ...draft, timer: { ends_at: T0, duration_sec: -15 } })), null);
+  const draftJson = JSON.stringify(draft);
+  const badEndsAt = draftJson.replace(`"ends_at":${T0 + 150_000}`, `"ends_at":1e309`);
+  const badDuration = draftJson.replace(`"duration_sec":150`, `"duration_sec":1e309`);
+  assert.notEqual(badEndsAt, draftJson);
+  assert.notEqual(badDuration, draftJson);
+  assert.equal(parseStoredDraft(badEndsAt), null, "non-finite ends_at is rejected");
+  assert.equal(parseStoredDraft(badDuration), null, "non-finite duration_sec is rejected");
+});
+
+test("#25: formatElapsed floors with total minutes past an hour, clamps negative skew, and stays separate from formatClock", () => {
+  // Under an hour (floored).
+  assert.equal(formatElapsed(0), "0:00");
+  assert.equal(formatElapsed(0.001), "0:00");
+  assert.equal(formatElapsed(0.999), "0:00");
+  assert.equal(formatElapsed(1), "0:01");
+  assert.equal(formatElapsed(59.999), "0:59");
+  assert.equal(formatElapsed(60), "1:00");
+  assert.equal(formatElapsed(24 * 60 + 18.7), "24:18");
+  assert.equal(formatElapsed(3599.999), "59:59");
+
+  // At and over an hour: total minutes (settled owner choice).
+  assert.equal(formatElapsed(3600), "60:00");
+  assert.equal(formatElapsed(75 * 60 + 12.9), "75:12");
+  assert.equal(formatElapsed(100 * 60), "100:00");
+
+  // Negative clock skew and non-finite inputs clamp to 0:00.
+  assert.equal(formatElapsed(-0.001), "0:00");
+  assert.equal(formatElapsed(-120), "0:00");
+  assert.equal(formatElapsed(Number.NaN), "0:00");
+  assert.equal(formatElapsed(Number.NEGATIVE_INFINITY), "0:00");
+  assert.equal(formatElapsed(Number.POSITIVE_INFINITY), "0:00");
+
+  // Rest countdown formatter continues to round up.
+  assert.equal(formatClock(0), "0:00");
+  assert.equal(formatClock(0.001), "0:01");
+  assert.equal(formatClock(59.01), "1:00");
+  assert.equal(formatClock(149.1), "2:30");
+  assert.equal(formatClock(150), "2:30");
+  assert.equal(formatClock(-5), "0:00");
+});
+
+test("#25: workoutElapsed derives from started_at, freezes only on draft.submission, and stays safe when stale without submission", () => {
+  let draft = start();
+  const pull = entry(draft, "pull_up");
+  assert.equal(draft.timer, null);
+  assert.equal(draft.submission, null);
+
+  // Active draft without a rest timer: clamps negative skew and advances accurately past an hour.
+  assert.equal(workoutElapsed(draft, T0 - 30_000), 0);
+  assert.equal(formatElapsed(workoutElapsed(draft, T0 - 30_000)), "0:00");
+  assert.equal(formatElapsed(workoutElapsed(draft, T0 + 999)), "0:00");
+  assert.equal(formatElapsed(workoutElapsed(draft, T0 + 1_000)), "0:01");
+  assert.equal(formatElapsed(workoutElapsed(draft, T0 + (24 * 60 + 18) * 1000 + 850)), "24:18");
+  assert.equal(formatElapsed(workoutElapsed(draft, T0 + (75 * 60 + 12) * 1000 + 900)), "75:12");
+
+  // Recomputes cleanly after reload without drift.
+  const reloaded = parseStoredDraft(JSON.stringify(draft)) as LocalDraft;
+  assert.equal(formatElapsed(workoutElapsed(reloaded, T0 + 60 * 60 * 1000)), "60:00");
+
+  // Stale tab without a frozen submission (`draft.submission === null`) never requires `submission.ended_at`.
+  assert.equal(reloaded.submission, null);
+  assert.equal(formatElapsed(workoutElapsed(reloaded, T0 + 42 * 60 * 1000)), "42:00");
+
+  // Frozen submission freezes elapsed at submission.ended_at even as `now` advances and across reloads.
+  draft = run(
+    draft,
+    { type: "set_value", exercise: pull.key, set: pull.sets[0].key, field: "weight", text: "0" },
+    { type: "set_value", exercise: pull.key, set: pull.sets[0].key, field: "reps", text: "8" },
+    { type: "toggle_done", exercise: pull.key, set: pull.sets[0].key },
+  );
+  const finishAt = T0 + (48 * 60 + 33) * 1000 + 700;
+  const built = buildSubmission(draft, finishAt);
+  assert.ok(built.ok);
+  const frozen = run(draft, { type: "submit", workout: built.workout });
+  assert.equal(formatElapsed(workoutElapsed(frozen, finishAt)), "48:33");
+  assert.equal(formatElapsed(workoutElapsed(frozen, finishAt + 30 * 60 * 1000)), "48:33");
+
+  const reloadedFrozen = parseStoredDraft(JSON.stringify(frozen)) as LocalDraft;
+  assert.equal(formatElapsed(workoutElapsed(reloadedFrozen, finishAt + 90 * 60 * 1000)), "48:33");
+
+  // Unlocking returns to live elapsed time from started_at.
+  const unlocked = run(reloadedFrozen, { type: "unlock" });
+  assert.equal(unlocked.submission, null);
+  assert.equal(formatElapsed(workoutElapsed(unlocked, finishAt + 12 * 60 * 1000)), "60:33");
 });

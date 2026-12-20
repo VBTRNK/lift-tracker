@@ -76,6 +76,11 @@ export type LocalExercise =
 export interface RestTimer {
   /** UTC milliseconds. */
   ends_at: number;
+  /**
+   * Progress-bar display maximum in seconds (F15). Initialized from the
+   * exercise's rest_sec, raised on active overshoot, reset on post-expiry
+   * restart, and retained on decreases.
+   */
   duration_sec: number;
   /** The exercise whose set started it, for the pinned bar's label. */
   exercise_label?: string;
@@ -718,6 +723,22 @@ export function restRemaining(timer: RestTimer, now: number): number {
   return Math.max(0, (timer.ends_at - now) / 1000);
 }
 
+/**
+ * Elapsed workout seconds, clamped to zero (#25). Freezes at
+ * `draft.submission.ended_at` only when a frozen submission exists (never on
+ * a stale tab whose submission is null).
+ */
+export function workoutElapsed(
+  draft: Pick<LocalDraft, "started_at" | "submission">,
+  now: number,
+): number {
+  const started = Date.parse(draft.started_at);
+  if (Number.isNaN(started)) return 0;
+  const end = draft.submission !== null ? Date.parse(draft.submission.ended_at) : now;
+  if (!Number.isFinite(end)) return 0;
+  return Math.max(0, (end - started) / 1000);
+}
+
 // ---------------------------------------------------------------------------
 // Finishing
 
@@ -1004,11 +1025,19 @@ export function applyDraftAction(
     case "set_note":
       return { ...draft, note: action.text };
     case "timer_adjust": {
-      if (!draft.timer) return draft;
+      if (!draft.timer || !Number.isFinite(action.delta_sec)) return draft;
       // From the time left, never below zero: +15 after the end gives 15 s.
+      // Capture the progress display max at adjustment time (F15): raise on
+      // overshoot, reset on post-expiry restart, and retain on decreases.
+      const wasExpired = draft.timer.ends_at <= ctx.now;
       const left = Math.max(ctx.now, draft.timer.ends_at);
       const ends_at = Math.max(ctx.now, left + action.delta_sec * 1000);
-      return { ...draft, timer: { ...draft.timer, ends_at } };
+      const remaining = (ends_at - ctx.now) / 1000;
+      const duration_sec =
+        wasExpired && remaining > 0
+          ? remaining
+          : Math.max(draft.timer.duration_sec, remaining);
+      return { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
     }
     case "timer_skip":
       return { ...draft, timer: null };
@@ -1146,7 +1175,10 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     (timer === null ||
       (isObject(timer) &&
         typeof timer.ends_at === "number" &&
+        Number.isFinite(timer.ends_at) &&
         typeof timer.duration_sec === "number" &&
+        Number.isFinite(timer.duration_sec) &&
+        timer.duration_sec > 0 &&
         (timer.exercise_label === undefined || typeof timer.exercise_label === "string"))) &&
     (value.submission === null || isObject(value.submission)) &&
     (value.undo === undefined ||

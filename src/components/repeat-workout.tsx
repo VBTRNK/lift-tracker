@@ -50,9 +50,6 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
           Opening workout…
         </p>
       ) : null}
-      <p className="text-sm text-neutral-600 dark:text-neutral-400">
-        Starts a new workout with these exercises, sets and values, all unchecked. This one stays as it is.
-      </p>
     </div>
   );
 }

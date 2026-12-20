@@ -24,10 +24,12 @@ import {
   reconcileCollapsed,
   summarizeDraft,
   toggleCollapsed,
+  workoutElapsed,
   type DraftAction,
   type LocalDraft,
   type LocalExercise,
 } from "@/domain/draft";
+import { formatElapsed } from "@/domain/format";
 import type { ExerciseSummaries } from "@/domain/summaries";
 import type { Workout } from "@/domain/types";
 import {
@@ -250,19 +252,38 @@ function Session({
   }, [initialDraft, initiallyStored, settle]);
 
   const timer = draft.timer;
+  const hasTimer = timer !== null;
+  const hasSubmission = draft.submission !== null;
+  const startedAt = draft.started_at;
+  // Keep the clock ticking between rests and across visibility changes (#25);
+  // stop only when a frozen submission fixes the elapsed duration.
   useEffect(() => {
-    if (!timer) return;
-    const tick = () => setNow(Date.now());
+    if (hasSubmission) return;
+    const startedMs = Date.parse(startedAt);
+    const tick = () => {
+      const current = Date.now();
+      if (hasTimer || Number.isNaN(startedMs)) {
+        setNow(current);
+        return;
+      }
+      setNow((previous) => {
+        const nextSec = Math.max(0, Math.floor((current - startedMs) / 1000));
+        const prevSec = Math.max(0, Math.floor((previous - startedMs) / 1000));
+        return nextSec === prevSec ? previous : current;
+      });
+    };
+    const onVisibility = () => setNow(Date.now());
     const id = window.setInterval(tick, 500);
-    document.addEventListener("visibilitychange", tick);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [timer]);
+  }, [hasSubmission, hasTimer, startedAt]);
 
   const undo = draft.undo;
   const locked = draft.submission !== null || stale !== null;
+  const elapsedText = formatElapsed(workoutElapsed(draft, now));
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
   const summary = summarizeDraft(draft);
 
@@ -383,11 +404,19 @@ function Session({
 
   return (
     <Frame>
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <NavLink href="/" className={buttonQuiet} pendingLabel="Opening Home…">
+      <header className="grid grid-cols-[6rem_minmax(0,1fr)_6rem] items-center gap-x-2 gap-y-1">
+        <NavLink
+          href="/"
+          className={`${buttonQuiet} max-w-full justify-self-start text-left leading-5`}
+          pendingLabel="Opening Home…"
+        >
           ← Home
         </NavLink>
-        <h1 className="text-lg font-semibold">{draft.title}</h1>
+        <h1 className="min-w-0 text-center text-lg leading-tight font-semibold wrap-anywhere">{draft.title}</h1>
+        <p className="justify-self-end text-right text-base font-medium tabular-nums text-neutral-600 dark:text-neutral-400">
+          <span className="sr-only">Elapsed </span>
+          {elapsedText}
+        </p>
         {stale ? null : (
           <SaveStatus
             phase={phase}
@@ -543,16 +572,20 @@ function SaveStatus({
   if (phase === "saved") text = "✓ Saved to history";
   else if (phase === "sending" || phase === "checking") text = "Saving…";
   else if (locked) text = "⚠ Not saved yet";
-  else if (stored) text = "✓ Saved on this device";
+  else if (stored) return null;
   else {
     return (
-      <button type="button" className={`${buttonQuiet} text-amber-800 dark:text-amber-300`} onClick={onRetryDevice}>
+      <button
+        type="button"
+        className={`${buttonQuiet} col-span-full justify-self-end text-sm text-amber-800 dark:text-amber-300`}
+        onClick={onRetryDevice}
+      >
         ⚠ Couldn&apos;t save — Retry
       </button>
     );
   }
   return (
-    <p role="status" className="text-sm font-medium">
+    <p role="status" className="col-span-full text-right text-sm font-medium">
       {text}
     </p>
   );
