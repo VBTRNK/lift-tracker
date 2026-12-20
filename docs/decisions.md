@@ -339,7 +339,8 @@ ADR-003, ADR-005 and ADR-007.
 
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
 S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
-2026-12-20 (#56). Applies ADR-007 and ADR-008.
+2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29). Applies ADR-007
+and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
@@ -361,6 +362,30 @@ S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
   starts blank (D2). Later ones take each variant's Previous position by
   position; a row past it takes the last load and leaves reps blank. Added
   exercises follow the same rule. Decimals are shown with a comma.
+- Set-1 load cascade (#29): on load-bearing exercises (`weight_reps`,
+  `bw_plus`; never `duration`), editing the exercise's active cascade source
+  (initially the first working set) updates subsequent unchecked, non-warm-up
+  linked working rows live on every valid complete load (including `0`,
+  formatted with a comma), while holding their prior valid load during
+  partial tokens (such as `7,` or `-`), blanks or out-of-range input and
+  never overwriting reps. Follower linkage is derived before edits and stored
+  by row key on the local exercise (`load_source`, `load_followers`; with
+  set-removal role in `undo`) so it survives reloads and Undo without ever
+  inferring linkage from accidental equality after edits: blank sets and
+  uniformly prefilled working sets start linked, while mixed prefilled
+  sequences (such as `20 / 20 / 15`) stay unlinked as a group. Manually
+  editing or clearing a follower row's load detaches that row; checked sets
+  and warm-ups are excluded and warm-ups never cascade. Adding a set copies
+  the last row and links it only when copied from the active source or a
+  linked working follower. Removing or marking the active source as warm-up
+  lets the first remaining working set claim `load_source` on edit, while
+  immediate Undo or unmarking before another row claims it restores the
+  original source's linkage. Once a working row owns `load_source`, restoring
+  an earlier row via Undo or unmarking a leading warm-up leaves that earlier
+  row's load untouched and keeps the surviving `load_source` row driving its
+  linked followers. Legacy v1 drafts saved without cascade keys
+  conservatively leave existing rows unlinked so ambiguous prefills are
+  preserved.
 - Each row keeps its number among the exercise's working rows, with
   labelled columns (Set, Previous, kg, Reps, Done) that stack into two
   lines in a narrow card. A row is compared with the previous set at the

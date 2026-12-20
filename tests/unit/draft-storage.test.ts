@@ -4,8 +4,9 @@
 
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { applyDraftAction, createDraft, presetTemplate, type LocalDraft } from "../../src/domain/draft.ts";
+import { applyDraftAction, buildSubmission, createDraft, presetTemplate, repeatTemplate, type LocalDraft } from "../../src/domain/draft.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
+import { lift, sets, workout } from "./helpers.ts";
 import {
   clearDraft,
   draftKey,
@@ -167,4 +168,124 @@ test("#56: durable Undo survives storage round-trip, dismissal bumps rev, and st
   assert.deepEqual([unsaved.stored, unsaved.storedRev, unsaved.draft.undo], [false, 1, null]);
   store.refuse = false;
   assert.equal(writeDraft(user, dismissedInMemory, 1), "stored");
+});
+
+test("#29: set-1 load cascade linkage survives localStorage round-trip and Undo; legacy drafts stay unlinked", () => {
+  const ctx = { now: Date.parse("2026-03-02T17:00:00Z"), newKey: () => "n1" };
+  let current = draft(A, 0);
+  const press = current.exercises[0];
+  const [p1, p2, p3] = press.sets;
+
+  // Cascade set 1 -> detach set 2 -> remove set 1 -> store rev 1 -> reload.
+  current = {
+    ...applyDraftAction(current, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "20" }, ctx),
+    rev: 0,
+  };
+  current = applyDraftAction(current, { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "15" }, ctx);
+  current = {
+    ...applyDraftAction(current, { type: "remove_set", exercise: press.key, set: p1.key }, ctx),
+    rev: 1,
+  };
+  assert.equal(writeDraft(user, current, null), "stored");
+
+  const reloaded = readDraft(user);
+  assert.equal(reloaded.status, "draft");
+  const restored = { ...applyDraftAction(reloaded.draft, { type: "undo" }, ctx), rev: 2 };
+  assert.equal(writeDraft(user, restored, 1), "stored");
+
+  const reloadedRestored = readDraft(user);
+  assert.equal(reloadedRestored.status, "draft");
+  const afterEdit = applyDraftAction(
+    reloadedRestored.draft,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "22,5" },
+    ctx,
+  );
+  assert.deepEqual(
+    afterEdit.exercises[0].sets.map((s) => [s.key, s.weight]),
+    [
+      [p1.key, "22,5"],
+      [p2.key, "15"],
+      [p3.key, "22,5"],
+    ],
+  );
+
+  // Legacy v1 stored JSON without load_source/load_followers loads cleanly and leaves existing loads untouched.
+  const legacyObj = JSON.parse(JSON.stringify(afterEdit)) as {
+    exercises: Record<string, unknown>[];
+  };
+  for (const ex of legacyObj.exercises) {
+    delete ex.load_source;
+    delete ex.load_followers;
+  }
+  const legacySets = legacyObj.exercises[0].sets as { weight: string }[];
+  legacySets[0].weight = "20";
+  legacySets[1].weight = "20";
+  legacySets[2].weight = "20";
+  store.setItem(draftKey(user), JSON.stringify(legacyObj));
+
+  const legacyRead = readDraft(user);
+  assert.equal(legacyRead.status, "draft");
+  const legacyEdited = applyDraftAction(
+    legacyRead.draft,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "25" },
+    ctx,
+  );
+  assert.deepEqual(
+    legacyEdited.exercises[0].sets.map((s) => s.weight),
+    ["25", "20", "20"],
+  );
+});
+
+test("#29 (R1-1): surviving source keeps driving its follower across localStorage reload after Undo or unmarking warm-up", () => {
+  const ctx = { now: Date.parse("2026-03-02T17:00:00Z"), newKey: () => "n1" };
+  const repeatedWorkout = workout(
+    "2026-02-01T17:00:00Z",
+    [lift("incline_db_press", sets(19, 10, 9, 8))],
+    "custom",
+  );
+  const startRepeated = (id: string): LocalDraft =>
+    createDraft(repeatTemplate(repeatedWorkout), id, "2026-03-02T17:00:00.000Z");
+
+  // 1. Remove A -> B claims cascade at 23 -> reload -> Undo A -> reload -> edit B to 27 => 19 / 27 / 27.
+  let flowA = startRepeated(A);
+  const exA = flowA.exercises[0];
+  const [rA, rB, rC] = exA.sets;
+  flowA = applyDraftAction(flowA, { type: "remove_set", exercise: exA.key, set: rA.key }, ctx);
+  flowA = { ...applyDraftAction(flowA, { type: "set_value", exercise: exA.key, set: rB.key, field: "weight", text: "23" }, ctx), rev: 1 };
+  assert.equal(writeDraft(user, flowA, null), "stored");
+
+  const read1 = readDraft(user);
+  assert.equal(read1.status, "draft");
+  const undone = { ...applyDraftAction(read1.draft, { type: "undo" }, ctx), rev: 2 };
+  assert.equal(writeDraft(user, undone, 1), "stored");
+
+  const read2 = readDraft(user);
+  assert.equal(read2.status, "draft");
+  assert.deepEqual(read2.draft.exercises[0].sets.map((s) => s.weight), ["19", "23", "23"]);
+  let afterEditB = applyDraftAction(read2.draft, { type: "set_value", exercise: exA.key, set: rB.key, field: "weight", text: "27" }, ctx);
+  assert.deepEqual(afterEditB.exercises[0].sets.map((s) => s.weight), ["19", "27", "27"]);
+  afterEditB = applyDraftAction(afterEditB, { type: "toggle_done", exercise: exA.key, set: rB.key }, ctx);
+  afterEditB = applyDraftAction(afterEditB, { type: "toggle_done", exercise: exA.key, set: rC.key }, ctx);
+  const built = buildSubmission(afterEditB, ctx.now + 60_000);
+  assert.ok(built.ok);
+  assert.deepEqual(built.workout.exercises[0].sets.map((s) => s.weight_kg), [27, 27]);
+
+  // 2. Mark A warm-up -> B claims cascade at 23 -> unmark A warm-up -> reload -> edit B to 27 => 19 / 27 / 27.
+  assert.equal(clearDraft(user, A, 2), true);
+  let flowB = startRepeated(B);
+  const exB = flowB.exercises[0];
+  const [wA, wB] = exB.sets;
+  flowB = applyDraftAction(flowB, { type: "toggle_warmup", exercise: exB.key, set: wA.key }, ctx);
+  flowB = applyDraftAction(flowB, { type: "set_value", exercise: exB.key, set: wB.key, field: "weight", text: "23" }, ctx);
+  flowB = { ...applyDraftAction(flowB, { type: "toggle_warmup", exercise: exB.key, set: wA.key }, ctx), rev: 1 };
+  assert.equal(writeDraft(user, flowB, null), "stored");
+
+  const readWarmup = readDraft(user);
+  assert.equal(readWarmup.status, "draft");
+  const afterWarmupEditB = applyDraftAction(
+    readWarmup.draft,
+    { type: "set_value", exercise: exB.key, set: wB.key, field: "weight", text: "27" },
+    ctx,
+  );
+  assert.deepEqual(afterWarmupEditB.exercises[0].sets.map((s) => s.weight), ["19", "27", "27"]);
 });

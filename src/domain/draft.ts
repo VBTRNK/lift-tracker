@@ -4,7 +4,7 @@
 // Values are kept as typed text, so a half-typed "7," survives a refresh;
 // they become numbers only when compared or finished.
 
-import { parseCount, parseDecimal } from "./decimal.ts";
+import { loadKey, parseCount, parseDecimal } from "./decimal.ts";
 import { catalogueDefinition, unitLabelFor, type ExerciseDefinition } from "./exercises.ts";
 import { formatDecimal } from "./format.ts";
 import { compareByStart } from "./history.ts";
@@ -66,6 +66,20 @@ interface LocalExerciseBase {
   target: Target | null;
   rest_sec: number;
   sets: LocalSet[];
+  /**
+   * Row key of the working set currently driving set-1 load cascade (#29,
+   * ADR-013). Present only on load-bearing exercises while `load_followers` is
+   * non-empty (undefined temporarily when that source row is removed so Undo
+   * can restore it or the new first working set can claim it). Absent on
+   * legacy v1 drafts.
+   */
+  load_source?: string;
+  /**
+   * Row keys of untouched working sets that follow set 1's load until manually
+   * edited or cleared (#29, ADR-013). Derived before edits; absent on legacy
+   * v1 drafts so ambiguous legacy prefills are conservatively preserved.
+   */
+  load_followers?: string[];
 }
 
 export type LocalExercise =
@@ -114,7 +128,16 @@ export type LocalDraft = WorkoutOrigin & {
 export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev" | "undo">;
 
 export type Removal =
-  | { kind: "set"; exercise_key: string; index: number; set: LocalSet }
+  | {
+      kind: "set";
+      exercise_key: string;
+      index: number;
+      set: LocalSet;
+      /** Cascade role the removed set held on its exercise, for Undo recovery (#29). */
+      load_role?: "source" | "follower";
+      /** Bound `load_source` key at removal time when `load_role === "follower"`. */
+      load_source_key?: string;
+    }
   | { kind: "exercise"; index: number; exercise: LocalExercise };
 
 export type DraftAction =
@@ -175,6 +198,33 @@ function prefilledSet(
   return set;
 }
 
+/**
+ * Initial set-1 load cascade linkage derived before edits (#29, ADR-013):
+ * blank sets and uniformly prefilled working sets link later working rows to
+ * the first working set; mixed prefilled sequences (e.g. 20 / 20 / 15) stay
+ * unlinked as a group, and timed holds never cascade.
+ */
+function initialLoadCascade(
+  metric: LocalExercise["metric_type"],
+  sets: readonly LocalSet[],
+): { load_source?: string; load_followers?: string[] } {
+  if (metric === "duration") return {};
+  const working = sets.filter((set) => !set.is_warmup && !set.done);
+  if (working.length < 2) return {};
+  const [first, ...rest] = working;
+  const parsed = working.map((set) => parseDecimal(set.weight));
+  if (parsed.some((item) => !item.ok)) return {};
+  const values = parsed.map((item) => (item.ok ? item.value : null));
+  const firstLoad = values[0];
+  const nonBlankKeys = new Set(values.filter((value): value is number => value !== null).map(loadKey));
+  const uniformOrBlank = nonBlankKeys.size === 0 || (nonBlankKeys.size === 1 && firstLoad !== null);
+  if (!uniformOrBlank) return {};
+  return {
+    load_source: first.key,
+    load_followers: rest.map((set) => set.key),
+  };
+}
+
 function exerciseFrom(
   key: string,
   entry: ExerciseDefinition,
@@ -193,9 +243,10 @@ function exerciseFrom(
   const sets = Array.from({ length: rows }, (_, i) =>
     prefilledSet(`${key}s${i}`, entry.metric_type, previous, i),
   );
+  const cascade = initialLoadCascade(entry.metric_type, sets);
   return entry.metric_type === "duration"
     ? { ...base, metric_type: "duration", timing: entry.timing, sets }
-    : { ...base, metric_type: entry.metric_type, sets };
+    : { ...base, metric_type: entry.metric_type, sets, ...cascade };
 }
 
 function definition(id: string): ExerciseDefinition {
@@ -377,6 +428,14 @@ export function repeatTemplate(original: Workout): DraftTemplate {
     exercises: copy.exercises.map((entry, i): LocalExercise => {
       const key = `e${i}`;
       const timing = entry.metric_type === "duration" ? entry.timing : undefined;
+      const sets: LocalSet[] = entry.sets.map((set, j) => ({
+        key: `${key}s${j}`,
+        is_warmup: set.is_warmup,
+        done: false,
+        weight: set.weight_kg === null ? "" : formatDecimal(set.weight_kg),
+        reps: set.reps === null ? "" : String(set.reps),
+        duration: set.duration_sec === null ? "" : String(set.duration_sec),
+      }));
       const base = {
         key,
         exercise_id: entry.exercise_id,
@@ -384,18 +443,16 @@ export function repeatTemplate(original: Workout): DraftTemplate {
         unit_label: catalogueDefinition(entry.exercise_id)?.unit_label ?? unitLabelFor(entry.metric_type, timing),
         target: null,
         rest_sec: DEFAULT_REST_SEC,
-        sets: entry.sets.map((set, j) => ({
-          key: `${key}s${j}`,
-          is_warmup: set.is_warmup,
-          done: false,
-          weight: set.weight_kg === null ? "" : formatDecimal(set.weight_kg),
-          reps: set.reps === null ? "" : String(set.reps),
-          duration: set.duration_sec === null ? "" : String(set.duration_sec),
-        })),
+        sets,
       };
-      return entry.metric_type === "duration"
-        ? { ...base, metric_type: "duration", timing: entry.timing }
-        : { ...base, metric_type: entry.metric_type };
+      if (entry.metric_type === "duration") {
+        return { ...base, metric_type: "duration", timing: entry.timing };
+      }
+      return {
+        ...base,
+        metric_type: entry.metric_type,
+        ...initialLoadCascade(entry.metric_type, sets),
+      };
     }),
   };
 }
@@ -836,6 +893,102 @@ function insertAt<T>(list: readonly T[], index: number, item: T): T[] {
   return [...list.slice(0, at), item, ...list.slice(at)];
 }
 
+function firstWorkingSet(entry: LocalExercise): LocalSet | null {
+  return entry.sets.find((set) => !set.is_warmup) ?? null;
+}
+
+/**
+ * Valid complete load for cascade (#29): returns the numeric kg value (0
+ * included, negative allowed on `bw_plus`) only when the text is non-blank and
+ * has no validation problem. Partial tokens (`"7,"`, `"-"`) and blanks return
+ * `null` so followers hold their prior valid load.
+ */
+function validCompleteLoad(metric: LocalExercise["metric_type"], text: string): number | null {
+  if (metric === "duration") return null;
+  if (fieldProblem(metric, "weight", text) !== null) return null;
+  const parsed = parseDecimal(text);
+  return parsed.ok ? parsed.value : null;
+}
+
+function withLoadCascade(
+  entry: LocalExercise,
+  source: string | undefined,
+  followers: readonly string[],
+): LocalExercise {
+  const { load_source: _oldSource, load_followers: _oldFollowers, ...rest } = entry;
+  void _oldSource;
+  void _oldFollowers;
+  if (entry.metric_type === "duration" || followers.length === 0) {
+    return rest as LocalExercise;
+  }
+  const followerSet = new Set(followers);
+  const ordered = entry.sets.filter((set) => followerSet.has(set.key)).map((set) => set.key);
+  if (ordered.length === 0) return rest as LocalExercise;
+  if (source !== undefined) {
+    const sourceIndex = entry.sets.findIndex((set) => set.key === source);
+    if (sourceIndex >= 0 && ordered.every((key) => entry.sets.findIndex((set) => set.key === key) > sourceIndex)) {
+      return { ...rest, load_source: source, load_followers: ordered } as LocalExercise;
+    }
+  }
+  return { ...rest, load_followers: ordered } as LocalExercise;
+}
+
+/**
+ * Applies set-1 load cascade or follower detachment after a weight edit (#29,
+ * ADR-013). While `load_source` names an active working set, that surviving
+ * source drives its linked, unchecked, non-warm-up working followers even if
+ * an earlier row returns above it via Undo or unmarking a warm-up. When
+ * `load_source` is absent or marked warm-up, the first working set may claim
+ * it on edit. Valid complete loads update followers live; partial tokens,
+ * blanks or invalid text hold followers' prior valid loads; manually editing
+ * or clearing a follower detaches it.
+ */
+function applyLoadCascade(entry: LocalExercise, editedSetKey: string, text: string): LocalExercise {
+  if (entry.metric_type === "duration") return entry;
+  const existingFollowers = entry.load_followers ?? [];
+  if (existingFollowers.length === 0 && entry.load_source === undefined) return entry;
+
+  const storedSourceIndex =
+    entry.load_source !== undefined ? entry.sets.findIndex((set) => set.key === entry.load_source) : -1;
+  const storedSource = storedSourceIndex >= 0 ? entry.sets[storedSourceIndex] : undefined;
+  const storedSourceActive = storedSource !== undefined && !storedSource.is_warmup;
+  const firstWorkingIndex = entry.sets.findIndex((set) => !set.is_warmup);
+  const sourceIndex = storedSourceActive ? storedSourceIndex : firstWorkingIndex;
+  const activeSource = sourceIndex >= 0 ? entry.sets[sourceIndex] : null;
+  const canCascade = activeSource !== null && editedSetKey === activeSource.key;
+
+  if (!canCascade) {
+    if (!existingFollowers.includes(editedSetKey)) return entry;
+    const remaining = existingFollowers.filter((key) => key !== editedSetKey);
+    return withLoadCascade(entry, entry.load_source, remaining);
+  }
+
+  const followerSet = new Set(existingFollowers);
+  followerSet.delete(editedSetKey);
+  const activeFollowers = entry.sets
+    .slice(sourceIndex + 1)
+    .filter((set) => followerSet.has(set.key))
+    .map((set) => set.key);
+
+  if (activeFollowers.length === 0) {
+    return withLoadCascade(entry, undefined, []);
+  }
+
+  const validLoad = validCompleteLoad(entry.metric_type, text);
+  if (validLoad === null) {
+    return withLoadCascade(entry, editedSetKey, activeFollowers);
+  }
+
+  const cascadedText = formatDecimal(validLoad);
+  const activeFollowerSet = new Set(activeFollowers);
+  const nextSets = entry.sets.map((set, i) => {
+    if (i <= sourceIndex || !activeFollowerSet.has(set.key) || set.done || set.is_warmup) return set;
+    if (set.weight === cascadedText) return set;
+    return { ...set, weight: cascadedText };
+  });
+  return withLoadCascade({ ...entry, sets: nextSets }, editedSetKey, activeFollowers);
+}
+
 /**
  * Updates one set and applies the rest-timer rule whenever the row transitions
  * into a complete working set (ADR-013): start or replace the countdown if
@@ -935,7 +1088,11 @@ export function applyDraftAction(
         ctx.now,
         { fromEdit: true },
       );
-      return next ?? draft;
+      if (!next) return draft;
+      if (action.field !== "weight") return next;
+      return mapExercise(next, action.exercise, (entry) =>
+        applyLoadCascade(entry, action.set, action.text),
+      );
     }
     case "toggle_done": {
       const next = updateSetAndTimer(
@@ -961,21 +1118,61 @@ export function applyDraftAction(
       if (!draft.exercises.some((e) => e.key === action.exercise)) return draft;
       return mapExercise(draft, action.exercise, (entry) => {
         const last = entry.sets[entry.sets.length - 1];
+        const key = ctx.newKey();
         const set: LocalSet = last
-          ? { ...withoutRestPending(last), key: ctx.newKey(), done: false, is_warmup: false }
-          : blankSet(ctx.newKey());
-        return { ...entry, sets: [...entry.sets, set] };
+          ? { ...withoutRestPending(last), key, done: false, is_warmup: false }
+          : blankSet(key);
+        const nextSets = [...entry.sets, set];
+        if (entry.metric_type === "duration" || !last || last.is_warmup) {
+          return { ...entry, sets: nextSets };
+        }
+        const existingFollowers = entry.load_followers ?? [];
+        const firstWorking = firstWorkingSet(entry);
+        const lastIsSource =
+          firstWorking !== null &&
+          last.key === firstWorking.key &&
+          (entry.load_source === undefined || entry.load_source === last.key);
+        const lastIsFollower = existingFollowers.includes(last.key);
+        if (!lastIsSource && !lastIsFollower) {
+          return { ...entry, sets: nextSets };
+        }
+        const nextFollowers = [...existingFollowers, key];
+        const nextSource =
+          entry.load_source !== undefined
+            ? entry.load_source
+            : lastIsFollower
+              ? undefined
+              : firstWorking!.key;
+        return withLoadCascade({ ...entry, sets: nextSets }, nextSource, nextFollowers);
       });
     case "remove_set": {
       const entry = draft.exercises.find((e) => e.key === action.exercise);
       const index = entry?.sets.findIndex((s) => s.key === action.set) ?? -1;
       if (!entry || index < 0) return draft;
+      const wasSource = entry.load_source === action.set;
+      const wasFollower = entry.load_followers?.includes(action.set) === true;
+      const removal: Removal = {
+        kind: "set",
+        exercise_key: entry.key,
+        index,
+        set: entry.sets[index],
+        ...(wasSource
+          ? { load_role: "source" as const }
+          : wasFollower
+            ? {
+                load_role: "follower" as const,
+                ...(entry.load_source !== undefined ? { load_source_key: entry.load_source } : {}),
+              }
+            : {}),
+      };
       return {
-        ...mapExercise(draft, entry.key, (e) => ({
-          ...e,
-          sets: e.sets.filter((s) => s.key !== action.set),
-        })),
-        undo: { kind: "set", exercise_key: entry.key, index, set: entry.sets[index] },
+        ...mapExercise(draft, entry.key, (e) => {
+          const nextSets = e.sets.filter((s) => s.key !== action.set);
+          const nextFollowers = (e.load_followers ?? []).filter((key) => key !== action.set);
+          const nextSource = e.load_source === action.set ? undefined : e.load_source;
+          return withLoadCascade({ ...e, sets: nextSets }, nextSource, nextFollowers);
+        }),
+        undo: removal,
       };
     }
     case "add_exercise": {
@@ -1012,10 +1209,30 @@ export function applyDraftAction(
         return { ...draft, undo: null };
       }
       return {
-        ...mapExercise(draft, removal.exercise_key, (entry) => ({
-          ...entry,
-          sets: insertAt(entry.sets, removal.index, removal.set),
-        })),
+        ...mapExercise(draft, removal.exercise_key, (entry) => {
+          const at = Math.min(Math.max(removal.index, 0), entry.sets.length);
+          const nextSets = insertAt(entry.sets, at, removal.set);
+          if (entry.metric_type === "duration") {
+            return { ...entry, sets: nextSets };
+          }
+          const existingFollowers = entry.load_followers ?? [];
+          let nextFollowers = existingFollowers;
+          let nextSource = entry.load_source;
+          if (removal.load_role === "follower") {
+            if (nextSource === undefined && removal.load_source_key !== undefined) {
+              const savedIndex = nextSets.findIndex((s) => s.key === removal.load_source_key);
+              if (savedIndex >= 0 && savedIndex < at) nextSource = removal.load_source_key;
+            }
+            const sourceIndex = nextSource === undefined ? -1 : nextSets.findIndex((s) => s.key === nextSource);
+            if (nextSource === undefined || (sourceIndex >= 0 && at > sourceIndex)) {
+              nextFollowers = [...existingFollowers, removal.set.key];
+            }
+          } else if (removal.load_role === "source" && nextSource === undefined && existingFollowers.length > 0) {
+            const allAfter = existingFollowers.every((key) => nextSets.findIndex((s) => s.key === key) > at);
+            if (allAfter) nextSource = removal.set.key;
+          }
+          return withLoadCascade({ ...entry, sets: nextSets }, nextSource, nextFollowers);
+        }),
         undo: null,
       };
     }
@@ -1086,6 +1303,35 @@ function isLocalSet(value: unknown): value is LocalSet {
   );
 }
 
+function isValidLoadCascade(
+  value: Record<string, unknown>,
+  metric: LocalExercise["metric_type"],
+  sets: readonly LocalSet[],
+): boolean {
+  const { load_source, load_followers } = value;
+  if (metric === "duration") {
+    return load_source === undefined && load_followers === undefined;
+  }
+  if (load_followers === undefined) {
+    return load_source === undefined;
+  }
+  if (
+    !Array.isArray(load_followers) ||
+    load_followers.length === 0 ||
+    !load_followers.every((key): key is string => typeof key === "string" && key.length > 0)
+  ) {
+    return false;
+  }
+  if (!hasUniqueKeys(load_followers)) return false;
+  const indexByKey = new Map(sets.map((set, index) => [set.key, index]));
+  if (!load_followers.every((key) => indexByKey.has(key))) return false;
+  if (load_source === undefined) return true;
+  if (typeof load_source !== "string" || load_source.length === 0) return false;
+  const sourceIndex = indexByKey.get(load_source);
+  if (sourceIndex === undefined) return false;
+  return load_followers.every((key) => indexByKey.get(key)! > sourceIndex);
+}
+
 function isLocalExercise(value: unknown): value is LocalExercise {
   if (!isObject(value)) return false;
   const metric = value.metric_type;
@@ -1094,6 +1340,8 @@ function isLocalExercise(value: unknown): value is LocalExercise {
     metric === "bw_plus" ||
     (metric === "duration" && (value.timing === "per_side" || value.timing === "single"));
   if (!metricOk) return false;
+  const sets = Array.isArray(value.sets) && value.sets.every(isLocalSet) ? value.sets : null;
+  if (sets === null) return false;
   return (
     typeof value.key === "string" &&
     value.key.length > 0 &&
@@ -1103,8 +1351,7 @@ function isLocalExercise(value: unknown): value is LocalExercise {
     typeof value.rest_sec === "number" &&
     Number.isFinite(value.rest_sec) &&
     (value.target === null || isTargetForMetric(value.target, metric)) &&
-    Array.isArray(value.sets) &&
-    value.sets.every(isLocalSet)
+    isValidLoadCascade(value, metric, sets)
   );
 }
 
@@ -1126,6 +1373,19 @@ function isValidRemoval(
     const owner = exercises.find((e) => e.key === value.exercise_key);
     if (!owner || value.index > owner.sets.length) return false;
     if (exercises.some((e) => e.sets.some((s) => s.key === removedSet.key))) return false;
+    const { load_role, load_source_key } = value;
+    if (owner.metric_type === "duration") {
+      if (load_role !== undefined || load_source_key !== undefined) return false;
+    } else {
+      if (load_role !== undefined && load_role !== "source" && load_role !== "follower") return false;
+      if (load_source_key !== undefined) {
+        if (load_role !== "follower" || typeof load_source_key !== "string" || load_source_key.length === 0) {
+          return false;
+        }
+        const sourceIndex = owner.sets.findIndex((s) => s.key === load_source_key);
+        if (sourceIndex < 0 || sourceIndex >= value.index) return false;
+      }
+    }
     return true;
   }
   if (value.kind === "exercise") {
