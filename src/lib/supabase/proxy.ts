@@ -35,9 +35,13 @@ export async function updateSession(request: NextRequest, requestHeaders: Header
     },
   });
 
-  // Verifies and, when needed, refreshes the session. A missing or invalid
-  // session is not an error here.
-  await supabase.auth.getClaims();
+  // Verifies and, when needed, refreshes the session. A missing, invalid, or
+  // unsupported JWT fails closed in pages and actions rather than crashing here.
+  try {
+    await supabase.auth.getClaims();
+  } catch {
+    // Pages and actions enforce access themselves (ADR-009).
+  }
 
   return response;
 }

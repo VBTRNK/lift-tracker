@@ -3,8 +3,8 @@ import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { Logger } from "@/components/logger/logger";
 import { customExercises } from "@/domain/exercises";
 import { loggableExerciseIds, summarize } from "@/domain/summaries";
-import { getAccess } from "@/lib/access";
-import { loadHistory } from "@/lib/history";
+import { readAsOwner } from "@/lib/access";
+import { loadWorkoutSummaries } from "@/lib/history";
 
 export const metadata: Metadata = { title: "Workout · Lift Tracker" };
 
@@ -14,13 +14,11 @@ export const metadata: Metadata = { title: "Workout · Lift Tracker" };
  * and the custom exercises found in it (ADR-014).
  */
 export default async function WorkoutPage() {
-  const access = await getAccess();
-  if (access.state !== "owner") return <NotOwner access={access} />;
+  const read = await readAsOwner((supabase) => loadWorkoutSummaries(supabase));
+  if (read.state !== "owner") return <NotOwner access={read} />;
+  if (!read.data.ok) return <DataUnavailable />;
 
-  const history = await loadHistory(access.supabase);
-  if (!history.ok) return <DataUnavailable />;
-
-  const customs = customExercises(history.workouts);
+  const customs = customExercises(read.data.rows);
   const ids = [...loggableExerciseIds(), ...customs.map((entry) => entry.id)];
-  return <Logger userId={access.userId} summaries={summarize(history.workouts, ids)} customs={customs} />;
+  return <Logger userId={read.userId} summaries={summarize(read.data.rows, ids)} customs={customs} />;
 }

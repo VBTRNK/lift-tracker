@@ -6,7 +6,7 @@
 import { CATALOGUE, catalogueExercise, type CatalogueExercise } from "./catalogue.ts";
 import { compareByStart } from "./history.ts";
 import { STRONG_LABELS } from "./strong-labels.ts";
-import type { MetricType, TimingConvention, Workout } from "./types.ts";
+import type { MetricType, TimingConvention, WorkoutSummary } from "./types.ts";
 
 export type ExerciseDefinition =
   | { id: string; label: string; unit_label: string; metric_type: "weight_reps" | "bw_plus" }
@@ -46,8 +46,8 @@ export function catalogueDefinition(id: string): ExerciseDefinition | undefined 
  * and imported ones the catalogue doesn't map), each as it was last logged,
  * sorted by name.
  */
-export function customExercises(history: readonly Workout[]): ExerciseDefinition[] {
-  const latest = new Map<string, { workout: Workout; definition: ExerciseDefinition }>();
+export function customExercises(history: readonly WorkoutSummary[]): ExerciseDefinition[] {
+  const latest = new Map<string, { workout: WorkoutSummary; definition: ExerciseDefinition }>();
   for (const workout of history) {
     for (const entry of workout.exercises) {
       if (CATALOGUE.has(entry.exercise_id)) continue;

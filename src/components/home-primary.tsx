@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import {
   applyRestDefaults,
   chosenVariants,
@@ -19,6 +18,7 @@ import { formatShortDate, formatTime } from "@/domain/format";
 import { ROUTINES } from "@/domain/routines";
 import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
+import { NavLink } from "@/components/nav-link";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import {
@@ -65,12 +65,23 @@ function startedLabel(startedAt: string): string {
   return day === today ? `started ${formatTime(startedAt)}` : `started ${day}, ${formatTime(startedAt)}`;
 }
 
+type StartTarget = RoutineKey | "custom";
+
 function Primary({ userId, plans, suggested, saved }: Props) {
   const router = useRouter();
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
   /** The draft and stored revision the open discard confirmation is about. */
   const [confirming, setConfirming] = useState<{ id: string; rev: number | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [starting, startNavigation] = useTransition();
+  const [startingTarget, setStartingTarget] = useState<StartTarget | null>(null);
+  const activeStart = starting ? startingTarget : null;
+
+  // Prefetch /workout's static loading boundary even when no draft link is on
+  // screen so warm Starts can show the destination skeleton immediately (#30).
+  useEffect(() => {
+    router.prefetch("/workout");
+  }, [router]);
 
   // Another tab started, changed, finished or discarded a workout: an open
   // discard confirmation was about what this tab showed, so it closes.
@@ -88,7 +99,8 @@ function Primary({ userId, plans, suggested, saved }: Props) {
     return () => window.removeEventListener("storage", onStorage);
   }, [userId]);
 
-  function start(template: DraftTemplate) {
+  function start(template: DraftTemplate, target: StartTarget) {
+    if (starting) return;
     const withRests = applyRestDefaults(template, readRestDefaults(userId));
     const draft = createDraft(withRests, crypto.randomUUID(), new Date().toISOString());
     // Never over a draft that exists, such as one another tab just started.
@@ -98,7 +110,10 @@ function Primary({ userId, plans, suggested, saved }: Props) {
       setNotice("A workout is already in progress on this device, started in another tab. Resume it, or discard it first.");
       return;
     }
-    router.push("/workout");
+    setStartingTarget(target);
+    startNavigation(() => {
+      router.push("/workout");
+    });
   }
 
   function discard() {
@@ -136,9 +151,9 @@ function Primary({ userId, plans, suggested, saved }: Props) {
             ? `${summary.title} was finished on this device, but the save wasn't confirmed.`
             : `${summary.title}, ${startedLabel(summary.started_at)}, ${checked}.`}
         </p>
-        <Link href="/workout" className={buttonPrimary}>
+        <NavLink href="/workout" className={buttonPrimary} pendingLabel="Opening workout…">
           {summary.pending ? "Open to retry the save" : "Resume workout"}
-        </Link>
+        </NavLink>
         {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
           <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setConfirming(null)}>
             <p className="font-semibold">Discard this workout?</p>
@@ -181,7 +196,18 @@ function Primary({ userId, plans, suggested, saved }: Props) {
           Starting a workout replaces it.
         </p>
       ) : null}
-      <StartOptions plans={plans} suggested={suggested} onStart={start} />
+      {starting ? (
+        <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">
+          Opening workout…
+        </p>
+      ) : null}
+      <StartOptions
+        plans={plans}
+        suggested={suggested}
+        starting={starting}
+        activeStart={activeStart}
+        onStart={start}
+      />
     </section>
   );
 }
@@ -191,11 +217,15 @@ const ORDER: readonly RoutineKey[] = ["A", "B"];
 function StartOptions({
   plans,
   suggested,
+  starting,
+  activeStart,
   onStart,
 }: {
   plans: Record<RoutineKey, PresetPlan>;
   suggested: RoutineKey | null;
-  onStart: (template: DraftTemplate) => void;
+  starting: boolean;
+  activeStart: StartTarget | null;
+  onStart: (template: DraftTemplate, target: StartTarget) => void;
 }) {
   const keys = suggested ? [suggested, ...ORDER.filter((key) => key !== suggested)] : ORDER;
   return (
@@ -206,9 +236,20 @@ function StartOptions({
           : "No Workout A or B finished yet: pick the one to start with."}
       </p>
       {keys.map((key) => (
-        <PresetStart key={key} plan={plans[key]} primary={suggested === null || key === suggested} onStart={onStart} />
+        <PresetStart
+          key={key}
+          plan={plans[key]}
+          primary={suggested === null || key === suggested}
+          starting={starting}
+          active={activeStart === key}
+          onStart={(template) => onStart(template, key)}
+        />
       ))}
-      <CustomStart onStart={onStart} />
+      <CustomStart
+        starting={starting}
+        active={activeStart === "custom"}
+        onStart={(template) => onStart(template, "custom")}
+      />
     </div>
   );
 }
@@ -216,10 +257,14 @@ function StartOptions({
 function PresetStart({
   plan,
   primary,
+  starting,
+  active,
   onStart,
 }: {
   plan: PresetPlan;
   primary: boolean;
+  starting: boolean;
+  active: boolean;
   onStart: (template: DraftTemplate) => void;
 }) {
   const routine = ROUTINES[plan.routine_key];
@@ -282,8 +327,13 @@ function PresetStart({
           Choose the {missing.map((choice) => choice.label.toLowerCase()).join(" and ")} first.
         </p>
       ) : null}
-      <button type="button" className={primary ? buttonPrimary : buttonSecondary} onClick={start}>
-        Start {routine.title}
+      <button
+        type="button"
+        className={primary ? buttonPrimary : buttonSecondary}
+        disabled={starting}
+        onClick={start}
+      >
+        {active ? "Opening workout…" : `Start ${routine.title}`}
       </button>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
         {routine.slots.length} exercises, {setCount} sets.
@@ -293,7 +343,15 @@ function PresetStart({
   );
 }
 
-function CustomStart({ onStart }: { onStart: (template: DraftTemplate) => void }) {
+function CustomStart({
+  starting,
+  active,
+  onStart,
+}: {
+  starting: boolean;
+  active: boolean;
+  onStart: (template: DraftTemplate) => void;
+}) {
   const [title, setTitle] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const titleId = useId();
@@ -337,8 +395,13 @@ function CustomStart({ onStart }: { onStart: (template: DraftTemplate) => void }
             {problem}
           </p>
         ) : null}
-        <button type="button" className={`${buttonSecondary} self-start`} onClick={start}>
-          Start custom workout
+        <button
+          type="button"
+          className={`${buttonSecondary} self-start`}
+          disabled={starting}
+          onClick={start}
+        >
+          {active ? "Opening workout…" : "Start custom workout"}
         </button>
       </div>
     </details>

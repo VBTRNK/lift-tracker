@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { BarChart } from "@/components/charts";
-import type { AttendancePeriod, AttendanceUnit } from "@/domain/attendance";
+import {
+  ATTENDANCE_CHART_PERIODS,
+  type AttendancePeriod,
+  type AttendanceUnit,
+} from "@/domain/attendance";
 import { formatDay, formatDayYear, formatMonth, formatMonthShort } from "@/domain/format";
-
-/** How many periods the chart shows. */
-export const ATTENDANCE_CHART_PERIODS = 12;
 
 const UNITS: readonly AttendanceUnit[] = ["week", "month", "year"];
 

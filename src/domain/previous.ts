@@ -1,7 +1,7 @@
 // Previous (private plan §5 "Prefill and Previous").
 
 import { compareByStart, instant, workingSets } from "./history.ts";
-import type { LoggedSet, Workout } from "./types.ts";
+import type { LoggedSet, WorkoutSummary } from "./types.ts";
 
 export interface PreviousPerformance {
   workout_id: string;
@@ -19,12 +19,12 @@ export interface PreviousPerformance {
  * earlier, for a workout being viewed or logged at that time.
  */
 export function previousFor(
-  history: readonly Workout[],
+  history: readonly WorkoutSummary[],
   exerciseId: string,
   before?: string,
 ): PreviousPerformance | null {
   const limit = before === undefined ? Infinity : instant(before);
-  let latest: Workout | null = null;
+  let latest: WorkoutSummary | null = null;
   let latestSets: LoggedSet[] = [];
   for (const workout of history) {
     if (instant(workout.started_at) >= limit) continue;

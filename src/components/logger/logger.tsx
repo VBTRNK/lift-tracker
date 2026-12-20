@@ -7,6 +7,7 @@ import { checkFinish, finishWorkout } from "@/app/actions/workouts";
 import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
 import { BottomBar } from "@/components/logger/bottom-bar";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
+import { NavLink } from "@/components/nav-link";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { CATALOGUE } from "@/domain/catalogue";
@@ -71,9 +72,9 @@ function LoggerLoaded({ userId, summaries, customs }: Props) {
             ? "This device holds a workout another version of Lift Tracker saved, and this one can't read it."
             : "There is no workout in progress on this device. Start one from Home."}
         </p>
-        <Link href="/" className={`${buttonPrimary} self-start`}>
+        <NavLink href="/" className={`${buttonPrimary} self-start`} pendingLabel="Opening Home…">
           Go to Home
-        </Link>
+        </NavLink>
       </Frame>
     );
   }
@@ -363,9 +364,9 @@ function Session({
   return (
     <Frame>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <Link href="/" className={buttonQuiet}>
+        <NavLink href="/" className={buttonQuiet} pendingLabel="Opening Home…">
           ← Home
-        </Link>
+        </NavLink>
         <h1 className="text-lg font-semibold">{draft.title}</h1>
         {stale ? null : (
           <SaveStatus

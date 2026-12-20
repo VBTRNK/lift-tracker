@@ -4,6 +4,9 @@ import type { Workout } from "./types.ts";
 
 export const TIME_ZONE = "Europe/Amsterdam";
 
+/** How many recent periods Home's attendance chart displays. */
+export const ATTENDANCE_CHART_PERIODS = 12;
+
 export type AttendanceUnit = "week" | "month" | "year";
 
 export interface AttendancePeriod {

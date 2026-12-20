@@ -4,7 +4,7 @@
 import { CATALOGUE } from "./catalogue.ts";
 import { previousFor, type PreviousPerformance } from "./previous.ts";
 import { recordsFor, type ExerciseRecords } from "./records.ts";
-import type { Workout } from "./types.ts";
+import type { WorkoutSummary } from "./types.ts";
 
 export interface ExerciseSummary {
   previous: PreviousPerformance | null;
@@ -19,7 +19,10 @@ export function loggableExerciseIds(): string[] {
   return [...CATALOGUE.values()].filter((entry) => !entry.historical).map((entry) => entry.id);
 }
 
-export function summarize(history: readonly Workout[], exerciseIds: readonly string[]): ExerciseSummaries {
+export function summarize(
+  history: readonly WorkoutSummary[],
+  exerciseIds: readonly string[],
+): ExerciseSummaries {
   const summaries: ExerciseSummaries = {};
   for (const id of exerciseIds) {
     summaries[id] = { previous: previousFor(history, id), records: recordsFor(history, id) };

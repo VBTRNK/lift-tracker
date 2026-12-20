@@ -5,7 +5,7 @@
 import { countsTowardRecords } from "./catalogue.ts";
 import { loadKey, toHundredths } from "./decimal.ts";
 import { instant, setValue, workingSets } from "./history.ts";
-import type { DraftExercise, Workout } from "./types.ts";
+import type { DraftExercise, WorkoutSummary } from "./types.ts";
 
 /** Bests at one exact load: reps, or seconds for holds. */
 export interface LoadRecord {
@@ -30,7 +30,7 @@ export interface ExerciseRecords {
  * hundredths; `null`, 0 (BW), positive and negative loads are all distinct.
  */
 export function recordsFor(
-  history: readonly Workout[],
+  history: readonly WorkoutSummary[],
   exerciseId: string,
   before?: string,
 ): ExerciseRecords {
