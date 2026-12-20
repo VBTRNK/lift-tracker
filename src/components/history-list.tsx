@@ -2,6 +2,7 @@ import Link from "next/link";
 import { DeleteWorkout } from "@/components/delete-workout";
 import { RepeatWorkout } from "@/components/repeat-workout";
 import { buttonQuiet } from "@/components/styles";
+import { exerciseLabel } from "@/domain/catalogue";
 import { formatDate, formatSet } from "@/domain/format";
 import type { Workout } from "@/domain/types";
 
@@ -52,7 +53,7 @@ export function HistoryList({
                     <ul className="flex flex-col gap-2">
                       {workout.exercises.map((entry, i) => (
                         <li key={i}>
-                          <p className="font-medium">{entry.label}</p>
+                          <p className="font-medium">{exerciseLabel(entry.exercise_id, entry.label)}</p>
                           <p className="text-neutral-700 tabular-nums dark:text-neutral-300">
                             {entry.sets
                               .map((set) => `${set.is_warmup ? "W " : ""}${formatSet(entry.metric_type, set)}`)

@@ -330,6 +330,8 @@ test("S4-R2: a new name that means a listed exercise offers it with its own ID, 
   assert.deepEqual(offers("Reviewer odd-lift"), ["strong:reviewer_odd_lift"]);
   assert.deepEqual(offers("CAFE CURL"), ["custom:reps:cafecurl"]);
   assert.deepEqual(offers("Chest Dip (Assisted)"), ["chest_dip_bw"]);
+  assert.deepEqual(offers("Triceps Extension"), ["triceps_extension"]);
+  assert.deepEqual(offers("Triceps Extension (Machine)"), ["triceps_extension"]);
   // S4-R2 round 2: a separator left out matches as well as one swapped.
   assert.deepEqual(offers("Pullup"), ["pull_up"]);
   assert.deepEqual(offers("PULLUP"), ["pull_up"]);
@@ -344,9 +346,10 @@ test("S4-R2: a new name that means a listed exercise offers it with its own ID, 
     assert.ok(exercisesNamed(label, known).some((e) => e.id === target.id), label);
   }
   // Strong's unqualified Chest Dip is import-only (D5): no new exercise, no guess.
-  for (const spelling of ["Chest Dip", "ChestDip", "chest-dip", "Chest dip (unconfirmed)"]) {
+  for (const spelling of ["Chest Dip", "ChestDip", "chest-dip", "Chest dip (historical)"]) {
     const dip = newCustomExercise(spelling, "weight_reps", undefined, known);
     assert.ok(!dip.ok && dip.matches.length === 0 && /imported history/.test(dip.message), spelling);
+    assert.doesNotMatch(dip.message, /unconfirmed/i, spelling);
   }
   // An unmapped import with a hyphen, and a joined custom spelling of it.
   const facePull = { id: "strong:face_pull", label: "Face-Pull", unit_label: "kg", metric_type: "weight_reps" as const };

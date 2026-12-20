@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CATALOGUE, countsTowardRecords } from "../../src/domain/catalogue.ts";
+import { CATALOGUE, countsTowardRecords, exerciseLabel } from "../../src/domain/catalogue.ts";
 import { exerciseIcon, ICONS } from "../../src/domain/exercise-icons.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { STRONG_LABELS } from "../../src/import/strong.ts";
@@ -58,6 +58,15 @@ test("variants that might differ have their own IDs", () => {
   assert.equal(CATALOGUE.get("chest_dip_machine")?.metric_type, "weight_reps");
   assert.equal(CATALOGUE.get("chest_dip_bw")?.metric_type, "bw_plus");
   assert.equal(CATALOGUE.get("chest_dip_unconfirmed")?.historical, true);
+  assert.equal(CATALOGUE.get("chest_dip_unconfirmed")?.label, "Chest dip (historical)");
+  for (const entry of CATALOGUE.values()) {
+    assert.doesNotMatch(entry.label, /unconfirmed/i, entry.id);
+  }
+  assert.equal(exerciseLabel("chest_dip_unconfirmed", "Chest dip (unconfirmed)"), "Chest dip (historical)");
+  assert.equal(exerciseLabel("custom:reps:hipthrust", "Hip thrust"), "Hip thrust");
+  assert.equal(STRONG_LABELS["Triceps Extension"]?.exercise_id, "triceps_extension");
+  assert.equal(STRONG_LABELS["Triceps Extension (Machine)"]?.exercise_id, "triceps_extension");
+  assert.equal(STRONG_LABELS["Chest Dip"]?.exercise_id, "chest_dip_unconfirmed");
 });
 
 test("timed variants carry a timing convention and their own unit label", () => {

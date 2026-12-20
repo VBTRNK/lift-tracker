@@ -131,7 +131,7 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 
 ## ADR-007 — Workout data and records
 
-Date: 2026-12-18 (#7, owner's D2, D4, D5, D6)
+Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -146,8 +146,13 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6)
   so assisted dips are negative loads on the BW dip, not their own ID. A
   missing load is allowed on imported rows only.
 - Exercise IDs are stable forever (`src/domain/catalogue.ts`). Variants that
-  might differ get separate IDs; Strong's unqualified `Chest Dip` keeps its
-  own historical ID until its equipment is confirmed (D5).
+  might differ get separate IDs. Strong's unqualified `Chest Dip` stays
+  permanently separate as an import-only historical entry (D5, settled #39):
+  its stable ID remains `chest_dip_unconfirmed`, displayed as `"Chest dip
+  (historical)"` and never offered for new workouts. Stored rows need no
+  backfill: History resolves catalogue labels on read, and the Strong import
+  pre-flight accepts its former label (`"Chest dip (unconfirmed)"`) while
+  finish recovery (`compareFinishPayloads`) stays strict.
 - Records and Previous are derived from the full finished history on every
   read, never stored. Loads compare at hundredths with -0 as 0; a missing
   load, BW, added load and assistance are distinct. The timed treadmill
