@@ -24,6 +24,7 @@ export const STRONG_LABELS: Readonly<Record<string, LabelMapping>> = {
   "Incline Bench Press (Dumbbell)": { exercise_id: "incline_db_press" },
   "Seated Leg Curl (Machine)": { exercise_id: "seated_leg_curl" },
   "Lateral Raise (Dumbbell)": { exercise_id: "db_lateral_raise" },
+  "Triceps Extension": { exercise_id: "triceps_extension" },
   "Triceps Extension (Machine)": { exercise_id: "triceps_extension" },
   "Seated Calf Raise (Machine)": { exercise_id: "seated_calf_raise" },
   "Seated Row (Machine)": { exercise_id: "seated_machine_row" },

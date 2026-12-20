@@ -2,10 +2,11 @@
 // (ADR-010). The in-memory store backs the dry run; supabase-store.ts is the
 // same interface against the database, as the signed-in owner.
 
-import { compareFinishPayloads } from "../domain/finish-equality.ts";
-import { ImportInputError } from "./csv.ts";
+import { catalogueExercise } from "../domain/catalogue.ts";
 import { loadKey } from "../domain/decimal.ts";
+import { compareFinishPayloads } from "../domain/finish-equality.ts";
 import type { Workout, WorkoutSource } from "../domain/types.ts";
+import { ImportInputError } from "./csv.ts";
 
 export type InsertResult =
   | "inserted"
@@ -84,6 +85,33 @@ function span(workout: Workout): [number, number] {
 }
 
 /**
+ * Former catalogue labels that stored `strong_import` rows may still carry
+ * after a display-label rename without a hosted backfill (ADR-007, #39).
+ * Normalized only on the stored side during import pre-flight so full-export
+ * replays stay clean while genuine edits and finish recovery stay strict.
+ */
+const LEGACY_IMPORT_LABELS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["chest_dip_unconfirmed", new Set(["Chest dip (unconfirmed)"])],
+]);
+
+function normalizeLegacyLabels(stored: Workout): Workout {
+  if (
+    stored.source !== "strong_import" ||
+    !stored.exercises.some((entry) => LEGACY_IMPORT_LABELS.get(entry.exercise_id)?.has(entry.label) === true)
+  ) {
+    return stored;
+  }
+  return {
+    ...stored,
+    exercises: stored.exercises.map((entry) => {
+      if (!LEGACY_IMPORT_LABELS.get(entry.exercise_id)?.has(entry.label)) return entry;
+      const current = catalogueExercise(entry.exercise_id);
+      return current ? { ...entry, label: current.label } : entry;
+    }),
+  };
+}
+
+/**
  * Sorts incoming workouts against the stored ones: new, unchanged, or stored
  * with other content. A new workout whose time overlaps a stored workout
  * (touching counts) is flagged, so a session logged live and in Strong isn't
@@ -115,7 +143,7 @@ export function preflight(incoming: readonly Workout[], stored: readonly Workout
   incoming.forEach((workout, index) => {
     const match = byKey.get(workout.import_key as string);
     if (match) {
-      const equality = compareFinishPayloads(workout, match, { ignoreId: true });
+      const equality = compareFinishPayloads(workout, normalizeLegacyLabels(match), { ignoreId: true });
       if (equality.equal) result.unchanged++;
       else result.findings.push({ index, kind: "mismatch", path: equality.path });
       return;

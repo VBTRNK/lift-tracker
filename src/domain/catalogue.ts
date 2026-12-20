@@ -17,7 +17,7 @@ interface CatalogueBase {
   in_records: boolean;
   /**
    * Kept only to hold imported history; the logger doesn't offer it for new
-   * sets. Set on an ID whose equipment is unconfirmed (D5).
+   * sets (D5).
    */
   historical?: true;
 }
@@ -81,9 +81,10 @@ const ENTRIES: readonly CatalogueExercise[] = [
   lift("db_overhead_press", "DB overhead press", "weight_reps", "kg per hand"),
   // Timed cardio, outside records and volume (§7).
   timed("treadmill", "Treadmill", "single", false),
-  // Strong's unqualified "Chest Dip": equipment unconfirmed (D5).
+  // Strong's unqualified "Chest Dip": kept permanently separate as imported
+  // history (D5; ID stays stable forever per ADR-007).
   {
-    ...lift("chest_dip_unconfirmed", "Chest dip (unconfirmed)", "weight_reps"),
+    ...lift("chest_dip_unconfirmed", "Chest dip (historical)", "weight_reps"),
     historical: true,
   },
 ];
@@ -94,6 +95,15 @@ export const CATALOGUE: ReadonlyMap<string, CatalogueExercise> = new Map(
 
 export function catalogueExercise(id: string): CatalogueExercise | undefined {
   return CATALOGUE.get(id);
+}
+
+/**
+ * Display label for a stored exercise entry: the catalogue's current label
+ * when catalogued (so catalogue labels can be renamed freely, ADR-007), else
+ * the stored label.
+ */
+export function exerciseLabel(exerciseId: string, fallback: string): string {
+  return CATALOGUE.get(exerciseId)?.label ?? fallback;
 }
 
 /**

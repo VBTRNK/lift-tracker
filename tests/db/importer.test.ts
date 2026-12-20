@@ -215,3 +215,23 @@ test("a wrong password reads and writes nothing", async () => {
   assert.equal(report.access, "sign_in_failed");
   assert.equal(report.outcome, null);
 });
+
+test("#39 (local stack): legacy Chest dip (unconfirmed) replays clean while genuine set edits mismatch", async () => {
+  // Simulate pre-#39 hosted storage where chest_dip_unconfirmed carries its former label.
+  sql(
+    `update lift_tracker.workouts
+     set exercises = jsonb_set(exercises, '{1,label}', '"Chest dip (unconfirmed)"'::jsonb)
+     where owner_id = '${owner.id}' and import_key = 'strong:2025-03-05T18:30:00.000Z';`,
+  );
+
+  const clean = await databaseRun(syntheticCsv(), envFor(owner), { write: false });
+  assert.equal(isDatabaseRunClean(clean), true);
+  assert.equal(clean.outcome?.unchanged, 3);
+  assert.equal(clean.outcome?.mismatched, 0);
+
+  const edited = SYNTHETIC_ROWS.map((row) => row.replace("Chest Dip,2,75,11", "Chest Dip,2,75,12"));
+  const mismatch = await databaseRun(syntheticCsv(edited), envFor(owner), { write: false });
+  assert.equal(isDatabaseRunClean(mismatch), false);
+  assert.equal(mismatch.outcome?.mismatched, 1);
+  assert.deepEqual(mismatch.outcome?.findings, [{ index: 1, kind: "mismatch", path: "exercises[1].sets[1].reps" }]);
+});

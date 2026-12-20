@@ -12,7 +12,12 @@ import { dryRun, formatReport, isClean } from "../../src/import/dry-run.ts";
 import { importWorkouts, MemoryWorkoutStore, type ImportOutcome } from "../../src/import/store.ts";
 import { parseStart, parseStrongCsv } from "../../src/import/strong.ts";
 import { countsTowardRecords } from "../../src/domain/catalogue.ts";
+import { e1rmPoints, loggedExercises, workoutsWith } from "../../src/domain/lift-graph.ts";
 import { previousFor } from "../../src/domain/previous.ts";
+import { exerciseBest, recordsFor } from "../../src/domain/records.ts";
+import { summarize } from "../../src/domain/summaries.ts";
+import { validateWorkout } from "../../src/domain/validate.ts";
+import { lift, sets, workout } from "./helpers.ts";
 import { SYNTHETIC_ROWS, syntheticCsv } from "./fixtures/strong-synthetic.ts";
 
 let n = 0;
@@ -159,6 +164,7 @@ test("§7: assisted dips map -0 to BW and keep assistance negative; Chest Dip st
   assert.ok(Object.is(assisted.sets[0].weight_kg, 0));
   assert.equal(assisted.sets[1].weight_kg, -17.5);
   assert.equal(unqualified.exercise_id, "chest_dip_unconfirmed");
+  assert.equal(unqualified.label, "Chest dip (historical)");
   assert.equal(seated.exercise_id, "seated_db_overhead_press");
   assert.equal(standing.exercise_id, "db_overhead_press");
   assert.equal(lateral.sets[0].weight_kg, 6.25);
@@ -326,4 +332,50 @@ test("S2-N2: a workout the schema would refuse is skipped with the failing field
     { category: "workout note too long", line: 3 },
   ]);
   assert.equal(workouts.length, 1);
+});
+
+test("#24: Strong's Triceps Extension maps to triceps_extension and unifies with live Workout A history", async () => {
+  const rows = [
+    "2025-05-02 08:00:00,+02:00,Example A,1800,,Triceps Extension (Machine),1,25,13,,,,,,",
+    "2025-05-09 08:00:00,+02:00,Example A,1800,,Triceps Extension,1,27.5,12,,,,,,",
+    "2025-05-09 08:00:00,+02:00,Example A,1800,,Triceps Extension,2,27.5,11,,,,,,",
+  ];
+  const csv = syntheticCsv(rows);
+  const { workouts, unmapped, problems } = parseStrongCsv(csv, ids);
+  assert.deepEqual(problems, []);
+  assert.deepEqual([...unmapped], []);
+  assert.equal(workouts.length, 2);
+  for (const imported of workouts) {
+    assert.deepEqual(validateWorkout(imported), []);
+    assert.equal(imported.exercises[0].exercise_id, "triceps_extension");
+    assert.equal(imported.exercises[0].label, "Triceps extension");
+    assert.equal(imported.exercises[0].metric_type, "weight_reps");
+  }
+
+  const report = await dryRun(csv, ids);
+  assert.deepEqual(counts(report.first), { fresh: 2, inserted: 2, unchanged: 0, mismatched: 0 });
+  assert.deepEqual(counts(report.retry), { fresh: 0, inserted: 0, unchanged: 2, mismatched: 0 });
+  assert.ok(isClean(report));
+
+  const liveA = workout("2025-05-16T06:00:00.000Z", [lift("triceps_extension", sets(27.5, 14, 12))], "A");
+  liveA.exercises[0].label = "Triceps extension";
+  const history = [...workouts, liveA];
+
+  // Before the live Workout A, Previous and PR come directly from the imported "Triceps Extension" session.
+  const beforeLive = summarize(workouts, ["triceps_extension"]).triceps_extension;
+  assert.deepEqual(
+    previousFor(history, "triceps_extension", liveA.started_at)?.sets.map((set) => [set.weight_kg, set.reps]),
+    [[27.5, 12], [27.5, 11]],
+  );
+  assert.deepEqual(beforeLive.previous?.sets.map((set) => [set.weight_kg, set.reps]), [[27.5, 12], [27.5, 11]]);
+  assert.equal(exerciseBest(recordsFor(workouts, "triceps_extension"), 25), 13);
+  assert.equal(exerciseBest(beforeLive.records, 27.5), 12);
+
+  // Across full history, there is one unified triceps_extension entry with no duplicate Strong label.
+  assert.deepEqual(
+    loggedExercises(history).map((entry) => [entry.id, entry.label, entry.sessions]),
+    [["triceps_extension", "Triceps extension", 3]],
+  );
+  assert.equal(workoutsWith(history, "triceps_extension").length, 3);
+  assert.equal(e1rmPoints(history, "triceps_extension", "weight_reps", () => null).length, 3);
 });

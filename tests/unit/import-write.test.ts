@@ -20,6 +20,7 @@ import {
 } from "../../src/import/store.ts";
 import { parseStrongCsv } from "../../src/import/strong.ts";
 import { parseImporterEnv } from "../../src/import/supabase-store.ts";
+import { compareFinishPayloads } from "../../src/domain/finish-equality.ts";
 import type { Workout } from "../../src/domain/types.ts";
 import { SYNTHETIC_ROWS, syntheticCsv } from "./fixtures/strong-synthetic.ts";
 
@@ -304,4 +305,65 @@ test("S6-R3: no npm script runs the importer, so npm never echoes or logs its pa
   const manifest = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
   const routes = Object.entries(manifest.scripts).filter(([, command]) => /strong-import/.test(command));
   assert.deepEqual(routes, []);
+});
+
+test("#39: pre-flight accepts legacy Chest dip (unconfirmed) on replay while reporting genuine edits", async () => {
+  const rows = [
+    // Mixed triceps + Chest Dip workout
+    "2025-05-02 08:00:00,+02:00,Mixed,1800,,Triceps Extension,1,27.5,12,,,,,,",
+    "2025-05-02 08:00:00,+02:00,Mixed,1800,,Chest Dip,1,70,10,,,,,,",
+    // Chest Dip-only workout
+    "2025-05-05 08:00:00,+02:00,Dip Only,1200,,Chest Dip,1,75,12,,,,,,",
+    "2025-05-05 08:00:00,+02:00,Dip Only,1200,,Chest Dip,2,75,11,,,,,,",
+  ];
+  const incoming = parseStrongCsv(syntheticCsv(rows), ids).workouts;
+  assert.equal(incoming.length, 2);
+
+  // Stored rows keep the legacy pre-#39 display label (no hosted Chest Dip backfill).
+  const stored = structuredClone(incoming);
+  stored[0].exercises[1].label = "Chest dip (unconfirmed)";
+  stored[1].exercises[0].label = "Chest dip (unconfirmed)";
+
+  // Full replay is clean: both mixed and Chest Dip-only workouts are unchanged.
+  assert.deepEqual(preflight(incoming, stored), { fresh: [], unchanged: 2, findings: [] });
+  const store = new MemoryWorkoutStore();
+  await store.insert(stored);
+  const replay = await importWorkouts(store, incoming, { write: false });
+  assert.deepEqual([replay.fresh, replay.unchanged, replay.mismatched], [0, 2, 0]);
+  assert.deepEqual(replay.findings, []);
+
+  // Genuine set edits on either workout still report mismatches by exact path.
+  const editedMixed = parseStrongCsv(
+    syntheticCsv(rows.map((r) => r.replace("Chest Dip,1,70,10", "Chest Dip,1,72.5,10"))),
+    ids,
+  ).workouts;
+  assert.deepEqual(preflight(editedMixed, stored).findings, [
+    { index: 0, kind: "mismatch", path: "exercises[1].sets[0].weight_kg" },
+  ]);
+
+  const editedDipOnly = parseStrongCsv(
+    syntheticCsv(rows.map((r) => r.replace("Chest Dip,2,75,11", "Chest Dip,2,75,12"))),
+    ids,
+  ).workouts;
+  assert.deepEqual(preflight(editedDipOnly, stored).findings, [
+    { index: 1, kind: "mismatch", path: "exercises[0].sets[1].reps" },
+  ]);
+
+  // Unexpected labels (not the known legacy Chest Dip label) still mismatch.
+  const oddLabel = structuredClone(stored);
+  oddLabel[1].exercises[0].label = "Chest dip (other)";
+  assert.deepEqual(preflight(incoming, oddLabel).findings, [
+    { index: 1, kind: "mismatch", path: "exercises[0].label" },
+  ]);
+  const unbackfilledTriceps = structuredClone(stored);
+  unbackfilledTriceps[0].exercises[0].label = "Triceps Extension";
+  assert.deepEqual(preflight(incoming, unbackfilledTriceps).findings, [
+    { index: 0, kind: "mismatch", path: "exercises[0].label" },
+  ]);
+
+  // Finish-recovery equality stays strict and untouched.
+  assert.deepEqual(compareFinishPayloads(incoming[1], stored[1], { ignoreId: true }), {
+    equal: false,
+    path: "exercises[0].label",
+  });
 });
