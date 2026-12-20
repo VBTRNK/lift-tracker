@@ -1422,3 +1422,702 @@ test("#25: workoutElapsed derives from started_at, freezes only on draft.submiss
   assert.equal(unlocked.submission, null);
   assert.equal(formatElapsed(workoutElapsed(unlocked, finishAt + 12 * 60 * 1000)), "60:33");
 });
+
+test("#29: set-1 load cascade updates blank working rows live on valid loads, holds on partial tokens, and never overwrites reps", () => {
+  let draft = start();
+  const press = entry(draft, "incline_db_press");
+  const pull = entry(draft, "pull_up");
+  const plank = entry(draft, "copenhagen_plank");
+  const [p1, p2, p3] = press.sets;
+  const [u1, u2, u3] = pull.sets;
+
+  // Editing reps on a follower never detaches load linkage or gets overwritten by cascade.
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p2.key, field: "reps", text: "9" });
+
+  // Multi-digit live entry on weight_reps updates twice ("2" -> "20").
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "2" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.weight, s.reps]), [
+    ["2", ""],
+    ["2", "9"],
+    ["2", ""],
+  ]);
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "20" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.weight, s.reps]), [
+    ["20", ""],
+    ["20", "9"],
+    ["20", ""],
+  ]);
+
+  // Partial decimal ("7" -> "7," -> "7,5"): followers hold "7" during "7,", then update to "7,5".
+  draft = run(
+    draft,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "7" },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "7," },
+  );
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["7,", "7", "7"]);
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "7,5" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["7,5", "7,5", "7,5"]);
+
+  // Dot decimals keep raw typed text on set 1 and format followers with a comma; real zero cascades.
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "7.25" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["7.25", "7,25", "7,25"]);
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "0" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["0", "0", "0"]);
+
+  // Blank, negative on weight_reps, over-limit, and non-numeric text never mirror down the column.
+  for (const invalid of ["", "-5", "1001", "7,555", "abc"]) {
+    draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: invalid });
+    assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), [invalid, "0", "0"]);
+  }
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "22,5" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.weight, s.reps]), [
+    ["22,5", ""],
+    ["22,5", "9"],
+    ["22,5", ""],
+  ]);
+
+  // bw_plus: real 0, negative assisted loads, partial "-", partial "-10,", "+2,5", "-0", and over-limit guard.
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "0" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["0", "0", "0"]);
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["-", "0", "0"]);
+  draft = run(
+    draft,
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-10" },
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-10," },
+  );
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["-10,", "-10", "-10"]);
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-10,5" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["-10,5", "-10,5", "-10,5"]);
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-1001" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["-1001", "-10,5", "-10,5"]);
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "+2,5" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["+2,5", "2,5", "2,5"]);
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "-0" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["-0", "0", "0"]);
+
+  // Timed holds never carry cascade linkage or mirror duration across added rows.
+  draft = run(draft, { type: "add_set", exercise: plank.key });
+  const plankEntry = entry(draft, "copenhagen_plank");
+  assert.equal(plankEntry.load_source, undefined);
+  assert.equal(plankEntry.load_followers, undefined);
+  draft = run(draft, { type: "set_value", exercise: plank.key, set: plankEntry.sets[0].key, field: "duration", text: "25" });
+  assert.deepEqual(entry(draft, "copenhagen_plank").sets.map((s) => s.duration), ["25", ""]);
+  assert.equal(p3.key.length > 0 && u2.key.length > 0 && u3.key.length > 0, true);
+});
+
+test("#29: uniform prefills cascade, mixed sequences stay unlinked as a group without accidental equality, and repeats respect warm-ups", () => {
+  const prior = workout(
+    "2026-01-07T18:00:00Z",
+    [
+      // Mixed sequence 20 / 20 / 15: must stay unlinked as a group.
+      lift("incline_db_press", [...sets(20, 10, 9), ...sets(15, 8)]),
+      // Uniform prefill (padded from 2 sets to 3): 0 / 0 / 0 must link.
+      lift("pull_up", sets(0, 8, 7), "bw_plus"),
+      // Uniform prefill: 40 / 40 must link.
+      lift(legCurl, sets(40, 12, 11)),
+      // Mixed descending 22,5 / 20 / 20: must stay unlinked.
+      lift("db_lateral_raise", [...sets(12.5, 14), ...sets(10, 13)]),
+    ],
+    "A",
+  );
+  let draft = start([prior]);
+
+  // 1. Mixed 20 / 20 / 15 stays preserved as a group (set 2 does not cascade either).
+  const press = entry(draft, "incline_db_press");
+  assert.equal(press.load_followers, undefined);
+  draft = run(draft, { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "22,5" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.weight, s.reps]), [
+    ["22,5", "10"],
+    ["20", "9"],
+    ["15", "8"],
+  ]);
+
+  // Accidental equality after edits never infers linkage: changing set 1 & set 3 to "20" keeps the group unlinked.
+  draft = run(
+    draft,
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: press.sets[2].key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "25" },
+  );
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["25", "20", "20"]);
+
+  // 2. Uniform 0 / 0 / 0 (padded 3rd row) and 40 / 40 cascade while preserving prefilled reps.
+  const pull = entry(draft, "pull_up");
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: pull.sets[0].key, field: "weight", text: "2,5" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => [s.weight, s.reps]), [
+    ["2,5", "8"],
+    ["2,5", "7"],
+    ["2,5", ""],
+  ]);
+  const curl = entry(draft, legCurl);
+  draft = run(draft, { type: "set_value", exercise: curl.key, set: curl.sets[0].key, field: "weight", text: "42,5" });
+  assert.deepEqual(entry(draft, legCurl).sets.map((s) => [s.weight, s.reps]), [
+    ["42,5", "12"],
+    ["42,5", "11"],
+  ]);
+
+  // 3. Imported bw_plus trailing blank (0 / "" / "") links; leading blank ("" / 0 / 0) preserves prefilled rows.
+  const importedTrailing = workout(
+    "2026-01-08T18:00:00Z",
+    [
+      lift(
+        "pull_up",
+        [
+          { weight_kg: 0, reps: 8, duration_sec: null, is_warmup: false },
+          { weight_kg: null, reps: 7, duration_sec: null, is_warmup: false },
+          { weight_kg: null, reps: 6, duration_sec: null, is_warmup: false },
+        ],
+        "bw_plus",
+      ),
+    ],
+    "import",
+  );
+  let trailingDraft = start([prior, importedTrailing]);
+  const trailingPull = entry(trailingDraft, "pull_up");
+  assert.deepEqual(trailingPull.sets.map((s) => s.weight), ["0", "", ""]);
+  trailingDraft = run(trailingDraft, {
+    type: "set_value",
+    exercise: trailingPull.key,
+    set: trailingPull.sets[0].key,
+    field: "weight",
+    text: "5",
+  });
+  assert.deepEqual(entry(trailingDraft, "pull_up").sets.map((s) => s.weight), ["5", "5", "5"]);
+
+  const importedLeadingBlank = workout(
+    "2026-01-08T18:00:00Z",
+    [
+      lift(
+        "pull_up",
+        [
+          { weight_kg: null, reps: 8, duration_sec: null, is_warmup: false },
+          { weight_kg: 0, reps: 7, duration_sec: null, is_warmup: false },
+          { weight_kg: 0, reps: 6, duration_sec: null, is_warmup: false },
+        ],
+        "bw_plus",
+      ),
+    ],
+    "import",
+  );
+  let leadingDraft = start([prior, importedLeadingBlank]);
+  const leadingPull = entry(leadingDraft, "pull_up");
+  assert.deepEqual(leadingPull.sets.map((s) => s.weight), ["", "0", "0"]);
+  leadingDraft = run(leadingDraft, {
+    type: "set_value",
+    exercise: leadingPull.key,
+    set: leadingPull.sets[0].key,
+    field: "weight",
+    text: "5",
+  });
+  assert.deepEqual(entry(leadingDraft, "pull_up").sets.map((s) => s.weight), ["5", "0", "0"]);
+
+  // 4. Repeated custom workouts: leading warm-up does not block uniform working sets, and unmarking it does not hijack them.
+  const customUniform = workout(
+    "2026-02-01T17:00:00Z",
+    [
+      lift("incline_db_press", [
+        { weight_kg: 10, reps: 8, duration_sec: null, is_warmup: true },
+        ...sets(20, 10, 9, 8),
+      ]),
+      lift("pull_up", [
+        { weight_kg: -10, reps: 5, duration_sec: null, is_warmup: true },
+        ...sets(0, 8, 7),
+        ...sets(-5, 6),
+      ], "bw_plus"),
+    ],
+    "custom",
+  );
+  let repeated = createDraft(
+    repeatTemplate(customUniform),
+    "44444444-4444-4444-8444-444444444444",
+    new Date(T0).toISOString(),
+  );
+  const repPress = entry(repeated, "incline_db_press");
+  const [rw, r1, r2, r3] = repPress.sets;
+  // Editing the leading warm-up never cascades.
+  repeated = run(repeated, { type: "set_value", exercise: repPress.key, set: rw.key, field: "weight", text: "12,5" });
+  assert.deepEqual(entry(repeated, "incline_db_press").sets.map((s) => s.weight), ["12,5", "20", "20", "20"]);
+  // Editing working set 1 cascades to working sets 2 and 3, keeping warm-up and reps intact.
+  repeated = run(repeated, { type: "set_value", exercise: repPress.key, set: r1.key, field: "weight", text: "22,5" });
+  assert.deepEqual(entry(repeated, "incline_db_press").sets.map((s) => [s.weight, s.reps]), [
+    ["12,5", "8"],
+    ["22,5", "10"],
+    ["22,5", "9"],
+    ["22,5", "8"],
+  ]);
+  // Unmarking the original leading warm-up does not let it hijack r2/r3 behind r1,
+  // and the surviving source r1 continues driving r2/r3 across reload while preserving rw.
+  repeated = run(
+    repeated,
+    { type: "toggle_warmup", exercise: repPress.key, set: rw.key },
+    { type: "set_value", exercise: repPress.key, set: rw.key, field: "weight", text: "15" },
+  );
+  assert.deepEqual(entry(repeated, "incline_db_press").sets.map((s) => s.weight), ["15", "22,5", "22,5", "22,5"]);
+  repeated = parseStoredDraft(JSON.stringify(repeated)) as LocalDraft;
+  repeated = run(repeated, { type: "set_value", exercise: repPress.key, set: r1.key, field: "weight", text: "27" });
+  assert.deepEqual(entry(repeated, "incline_db_press").sets.map((s) => s.weight), ["15", "27", "27", "27"]);
+  // Mixed working sets in a repeated custom workout stay unlinked.
+  const repPull = entry(repeated, "pull_up");
+  assert.equal(repPull.load_followers, undefined);
+  repeated = run(repeated, { type: "set_value", exercise: repPull.key, set: repPull.sets[1].key, field: "weight", text: "2,5" });
+  assert.deepEqual(entry(repeated, "pull_up").sets.map((s) => s.weight), ["-10", "2,5", "0", "-5"]);
+  assert.ok(r2.key && r3.key);
+
+  // 5. One-tap prefill (#22) & rest timer (#23): correcting a checked set 1 cascades to unchecked followers without restarting rest.
+  let oneTap = start([prior]);
+  const oneTapCurl = entry(oneTap, legCurl);
+  oneTap = run(oneTap, [{ type: "toggle_done", exercise: oneTapCurl.key, set: oneTapCurl.sets[0].key }, T0]);
+  assert.equal(oneTap.timer?.ends_at, T0 + oneTapCurl.rest_sec * 1000);
+  oneTap = run(oneTap, [{ type: "set_value", exercise: oneTapCurl.key, set: oneTapCurl.sets[0].key, field: "weight", text: "42,5" }, T0 + 10_000]);
+  assert.equal(oneTap.timer?.ends_at, T0 + oneTapCurl.rest_sec * 1000, "correcting already-complete set 1 leaves timer alone");
+  assert.deepEqual(entry(oneTap, legCurl).sets.map((s) => s.weight), ["42,5", "42,5"]);
+});
+
+test("#29: detachment, checked/warm-up exclusion, row-key reload/Undo, and frozen finish boundaries", () => {
+  let draft = start();
+  const press = entry(draft, "incline_db_press");
+  const curl = entry(draft, legCurl);
+  const [p1, p2, p3] = press.sets;
+
+  // Fill set 1 -> all 3 rows become "20". Manually edit set 2 to "15" (and clearing a follower also detaches it).
+  draft = run(
+    draft,
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "15" },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "22,5" },
+  );
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["22,5", "15", "22,5"]);
+
+  // Even if detached set 2 is later edited to match set 1, it stays detached.
+  draft = run(
+    draft,
+    { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "22,5" },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "25" },
+  );
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["25", "22,5", "25"]);
+
+  // Clearing a follower to blank or typing a partial token in it detaches it permanently.
+  draft = run(
+    draft,
+    { type: "set_value", exercise: curl.key, set: curl.sets[0].key, field: "weight", text: "40" },
+    { type: "set_value", exercise: curl.key, set: curl.sets[1].key, field: "weight", text: "" },
+    { type: "set_value", exercise: curl.key, set: curl.sets[0].key, field: "weight", text: "45" },
+  );
+  assert.deepEqual(entry(draft, legCurl).sets.map((s) => s.weight), ["45", ""]);
+  const latDetach = entry(draft, "db_lateral_raise");
+  draft = run(
+    draft,
+    { type: "set_value", exercise: latDetach.key, set: latDetach.sets[0].key, field: "weight", text: "10" },
+    { type: "set_value", exercise: latDetach.key, set: latDetach.sets[1].key, field: "weight", text: "7," },
+    { type: "set_value", exercise: latDetach.key, set: latDetach.sets[0].key, field: "weight", text: "12,5" },
+  );
+  assert.deepEqual(entry(draft, "db_lateral_raise").sets.map((s) => s.weight), ["12,5", "7,"]);
+
+  // Row-key tracking across index shifts, reload, and Undo: remove detached p2 so p3 shifts to index 1.
+  draft = run(
+    draft,
+    { type: "remove_set", exercise: press.key, set: p2.key },
+    { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "27,5" },
+  );
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.key, s.weight]), [
+    [p1.key, "27,5"],
+    [p3.key, "27,5"],
+  ]);
+  draft = parseStoredDraft(JSON.stringify(draft)) as LocalDraft;
+  draft = run(draft, { type: "undo" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => [s.key, s.weight]), [
+    [p1.key, "27,5"],
+    [p2.key, "22,5"],
+    [p3.key, "27,5"],
+  ]);
+  draft = parseStoredDraft(JSON.stringify(draft)) as LocalDraft;
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "30" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["30", "22,5", "30"]);
+
+  // Removing a linked follower (including the last follower), reloading, and tapping Undo restores linkage identically.
+  const beforeRemoveFollower = entry(draft, "incline_db_press");
+  draft = run(draft, { type: "remove_set", exercise: press.key, set: p3.key });
+  assert.equal(entry(draft, "incline_db_press").load_source, undefined);
+  assert.equal(entry(draft, "incline_db_press").load_followers, undefined);
+  draft = parseStoredDraft(JSON.stringify(draft)) as LocalDraft;
+  draft = run(draft, { type: "undo" });
+  assert.deepEqual(entry(draft, "incline_db_press"), beforeRemoveFollower);
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "32,5" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["32,5", "22,5", "32,5"]);
+
+  // Removing an entire exercise, reloading, and tapping Undo restores exact linked/detached state.
+  draft = run(draft, { type: "remove_exercise", exercise: press.key });
+  draft = parseStoredDraft(JSON.stringify(draft)) as LocalDraft;
+  draft = run(draft, { type: "undo" });
+  draft = run(draft, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "35" });
+  assert.deepEqual(entry(draft, "incline_db_press").sets.map((s) => s.weight), ["35", "22,5", "35"]);
+
+  // Checked sets and warm-up sets are excluded from cascade; warm-ups never cascade.
+  const pull = entry(draft, "pull_up");
+  const [u1, u2, u3] = pull.sets;
+  draft = run(
+    draft,
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "0" },
+    { type: "set_value", exercise: pull.key, set: u2.key, field: "reps", text: "8" },
+    { type: "toggle_done", exercise: pull.key, set: u2.key },
+    { type: "toggle_warmup", exercise: pull.key, set: u3.key },
+    { type: "set_value", exercise: pull.key, set: u1.key, field: "weight", text: "5" },
+  );
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["5", "0", "0"]);
+  // Editing a warm-up never cascades.
+  draft = run(draft, { type: "set_value", exercise: pull.key, set: u3.key, field: "weight", text: "-15" });
+  assert.deepEqual(entry(draft, "pull_up").sets.map((s) => s.weight), ["5", "0", "-15"]);
+
+  // Frozen finish never leaks load_source or load_followers into Workout, and unlock preserves linkage.
+  const built = buildSubmission(draft, T0 + 60_000);
+  assert.ok(built.ok);
+  assert.equal("load_source" in built.workout.exercises[0], false);
+  assert.equal("load_followers" in built.workout.exercises[0], false);
+  const frozen = parseStoredDraft(JSON.stringify(run(draft, { type: "submit", workout: built.workout }))) as LocalDraft;
+  const unlocked = run(frozen, { type: "unlock" });
+  const afterUnlock = run(unlocked, { type: "set_value", exercise: press.key, set: p1.key, field: "weight", text: "37,5" });
+  assert.deepEqual(entry(afterUnlock, "incline_db_press").sets.map((s) => s.weight), ["37,5", "22,5", "37,5"]);
+});
+
+test("#29: removed or warm-up source row recovery and newly added row linkage", () => {
+  // 1. Removed source row: next working set claims cascade on edit (including after partial token).
+  let removedClaim = start();
+  const pressA = entry(removedClaim, "incline_db_press");
+  const [a1, a2, a3] = pressA.sets;
+  removedClaim = run(
+    removedClaim,
+    { type: "remove_set", exercise: pressA.key, set: a1.key },
+    { type: "set_value", exercise: pressA.key, set: a2.key, field: "weight", text: "7," },
+  );
+  assert.deepEqual(entry(removedClaim, "incline_db_press").sets.map((s) => s.weight), ["7,", ""]);
+  removedClaim = run(removedClaim, { type: "set_value", exercise: pressA.key, set: a2.key, field: "weight", text: "7,5" });
+  assert.deepEqual(entry(removedClaim, "incline_db_press").sets.map((s) => s.weight), ["7,5", "7,5"]);
+
+  // If original source is restored via Undo after a2 already claimed cascade, a1 does not clobber a2 or hijack a3,
+  // and surviving source a2 continues driving a3 across reloads (including partial tokens and Finish submission).
+  const afterClaimReload = parseStoredDraft(JSON.stringify(removedClaim)) as LocalDraft;
+  let undoneAfterClaim = run(
+    afterClaimReload,
+    { type: "undo" },
+    { type: "set_value", exercise: pressA.key, set: a1.key, field: "weight", text: "25" },
+  );
+  assert.deepEqual(entry(undoneAfterClaim, "incline_db_press").sets.map((s) => s.weight), ["25", "7,5", "7,5"]);
+  undoneAfterClaim = parseStoredDraft(JSON.stringify(undoneAfterClaim)) as LocalDraft;
+  undoneAfterClaim = run(
+    undoneAfterClaim,
+    { type: "set_value", exercise: pressA.key, set: a2.key, field: "weight", text: "27," },
+  );
+  assert.deepEqual(entry(undoneAfterClaim, "incline_db_press").sets.map((s) => s.weight), ["25", "27,", "7,5"]);
+  undoneAfterClaim = run(
+    undoneAfterClaim,
+    { type: "set_value", exercise: pressA.key, set: a2.key, field: "weight", text: "27" },
+    { type: "set_value", exercise: pressA.key, set: a2.key, field: "reps", text: "10" },
+    { type: "toggle_done", exercise: pressA.key, set: a2.key },
+    { type: "set_value", exercise: pressA.key, set: a3.key, field: "reps", text: "9" },
+    { type: "toggle_done", exercise: pressA.key, set: a3.key },
+  );
+  assert.deepEqual(entry(undoneAfterClaim, "incline_db_press").sets.map((s) => s.weight), ["25", "27", "27"]);
+  const builtRecovered = buildSubmission(undoneAfterClaim, T0 + 30_000);
+  assert.ok(builtRecovered.ok);
+  assert.deepEqual(
+    builtRecovered.workout.exercises[0].sets.map((s) => s.weight_kg),
+    [27, 27],
+  );
+
+  // 2. Removed source row + immediate Undo (surviving reload): original source cascades to all untouched followers.
+  let removedUndo = start();
+  const pressB = entry(removedUndo, "incline_db_press");
+  const [b1, b2, b3] = pressB.sets;
+  const beforeRemoveSource = entry(removedUndo, "incline_db_press");
+  removedUndo = run(removedUndo, { type: "remove_set", exercise: pressB.key, set: b1.key });
+  removedUndo = parseStoredDraft(JSON.stringify(removedUndo)) as LocalDraft;
+  removedUndo = run(removedUndo, { type: "undo" });
+  assert.deepEqual(entry(removedUndo, "incline_db_press"), beforeRemoveSource);
+  removedUndo = run(removedUndo, { type: "set_value", exercise: pressB.key, set: b1.key, field: "weight", text: "20" });
+  assert.deepEqual(entry(removedUndo, "incline_db_press").sets.map((s) => s.weight), ["20", "20", "20"]);
+
+  // Removing source, detaching set 3, then Undo of source keeps set 2 linked and set 3 detached.
+  let removedDetach = start();
+  const pressC = entry(removedDetach, "incline_db_press");
+  removedDetach = run(
+    removedDetach,
+    { type: "remove_set", exercise: pressC.key, set: pressC.sets[0].key },
+    { type: "set_value", exercise: pressC.key, set: pressC.sets[2].key, field: "weight", text: "15" },
+    { type: "undo" },
+    { type: "set_value", exercise: pressC.key, set: pressC.sets[0].key, field: "weight", text: "20" },
+  );
+  assert.deepEqual(entry(removedDetach, "incline_db_press").sets.map((s) => s.weight), ["20", "20", "15"]);
+
+  // 3. Warm-up source row: warm-up never cascades, new working set 1 claims cascade, unmarking warm-up won't hijack,
+  // and surviving source d2 continues driving its follower across reload while preserving d1.
+  let warmupSource = start();
+  const pressD = entry(warmupSource, "incline_db_press");
+  const [d1, d2] = pressD.sets;
+  warmupSource = run(
+    warmupSource,
+    { type: "toggle_warmup", exercise: pressD.key, set: d1.key },
+    { type: "set_value", exercise: pressD.key, set: d1.key, field: "weight", text: "10" },
+  );
+  assert.deepEqual(entry(warmupSource, "incline_db_press").sets.map((s) => s.weight), ["10", "", ""]);
+  warmupSource = run(warmupSource, { type: "set_value", exercise: pressD.key, set: d2.key, field: "weight", text: "22,5" });
+  assert.deepEqual(entry(warmupSource, "incline_db_press").sets.map((s) => s.weight), ["10", "22,5", "22,5"]);
+  warmupSource = run(
+    warmupSource,
+    { type: "toggle_warmup", exercise: pressD.key, set: d1.key },
+    { type: "set_value", exercise: pressD.key, set: d1.key, field: "weight", text: "12,5" },
+  );
+  assert.deepEqual(entry(warmupSource, "incline_db_press").sets.map((s) => s.weight), ["12,5", "22,5", "22,5"]);
+  warmupSource = parseStoredDraft(JSON.stringify(warmupSource)) as LocalDraft;
+  warmupSource = run(warmupSource, { type: "set_value", exercise: pressD.key, set: d2.key, field: "weight", text: "27" });
+  assert.deepEqual(entry(warmupSource, "incline_db_press").sets.map((s) => s.weight), ["12,5", "27", "27"]);
+
+  // Accidental warm-up toggle on source (no edit to set 2) + reload + unmark restores cascade to all rows.
+  let reversibleWarmup = start();
+  const pressE = entry(reversibleWarmup, "incline_db_press");
+  reversibleWarmup = run(reversibleWarmup, { type: "toggle_warmup", exercise: pressE.key, set: pressE.sets[0].key });
+  reversibleWarmup = parseStoredDraft(JSON.stringify(reversibleWarmup)) as LocalDraft;
+  reversibleWarmup = run(
+    reversibleWarmup,
+    { type: "toggle_warmup", exercise: pressE.key, set: pressE.sets[0].key },
+    { type: "set_value", exercise: pressE.key, set: pressE.sets[0].key, field: "weight", text: "24" },
+  );
+  assert.deepEqual(entry(reversibleWarmup, "incline_db_press").sets.map((s) => s.weight), ["24", "24", "24"]);
+
+  // 4. Newly added rows: added exercise (blank & prefilled), 4th set on linked card, mixed/detached/trailing-warmup isolation.
+  let added = start();
+  added = run(added, { type: "add_exercise", exercise: legPress, previous: null });
+  const lpBlank = entry(added, "leg_press");
+  added = run(added, { type: "add_set", exercise: lpBlank.key }, { type: "add_set", exercise: lpBlank.key });
+  added = parseStoredDraft(JSON.stringify(added)) as LocalDraft;
+  added = run(added, { type: "set_value", exercise: lpBlank.key, set: lpBlank.sets[0].key, field: "weight", text: "90" });
+  assert.deepEqual(entry(added, "leg_press").sets.map((s) => s.weight), ["90", "90", "90"]);
+
+  // Prefilled added exercise: add_set copies set 1's load and links the new rows.
+  const priorA = workout("2026-01-07T18:00:00Z", [lift(legCurl, sets(40, 12)), lift("incline_db_press", [...sets(20, 10, 9), ...sets(15, 8)])], "A");
+  let prefilledAdded = start([priorA]);
+  const lpPrev = { workout_id: "p1", started_at: "2026-01-05T18:00:00Z", sets: sets(80, 10) };
+  prefilledAdded = run(
+    prefilledAdded,
+    { type: "add_exercise", exercise: legPress, previous: lpPrev },
+  );
+  const lpPref = entry(prefilledAdded, "leg_press");
+  prefilledAdded = run(
+    prefilledAdded,
+    { type: "add_set", exercise: lpPref.key },
+    { type: "set_value", exercise: lpPref.key, set: lpPref.sets[0].key, field: "weight", text: "85" },
+  );
+  assert.deepEqual(entry(prefilledAdded, "leg_press").sets.map((s) => [s.weight, s.reps]), [
+    ["85", "10"],
+    ["85", "10"],
+  ]);
+
+  // Adding a row to a mixed exercise (20 / 20 / 15) or after a customized last row does not link it.
+  const mixedPress = entry(prefilledAdded, "incline_db_press");
+  prefilledAdded = run(
+    prefilledAdded,
+    { type: "add_set", exercise: mixedPress.key },
+    { type: "set_value", exercise: mixedPress.key, set: mixedPress.sets[0].key, field: "weight", text: "22,5" },
+  );
+  assert.deepEqual(entry(prefilledAdded, "incline_db_press").sets.map((s) => s.weight), ["22,5", "20", "15", "15"]);
+
+  const curlCard = entry(prefilledAdded, legCurl);
+  prefilledAdded = run(
+    prefilledAdded,
+    { type: "set_value", exercise: curlCard.key, set: curlCard.sets[1].key, field: "weight", text: "35" },
+    { type: "add_set", exercise: curlCard.key },
+    { type: "set_value", exercise: curlCard.key, set: curlCard.sets[0].key, field: "weight", text: "45" },
+  );
+  assert.deepEqual(entry(prefilledAdded, legCurl).sets.map((s) => s.weight), ["45", "35", "35"]);
+
+  // Adding a row after a trailing warm-up set does not link it.
+  let trailingWarmup = start();
+  const lat = entry(trailingWarmup, "db_lateral_raise");
+  trailingWarmup = run(
+    trailingWarmup,
+    { type: "set_value", exercise: lat.key, set: lat.sets[0].key, field: "weight", text: "10" },
+    { type: "toggle_warmup", exercise: lat.key, set: lat.sets[1].key },
+    { type: "set_value", exercise: lat.key, set: lat.sets[1].key, field: "weight", text: "5" },
+    { type: "add_set", exercise: lat.key },
+    { type: "set_value", exercise: lat.key, set: lat.sets[0].key, field: "weight", text: "12,5" },
+  );
+  assert.deepEqual(entry(trailingWarmup, "db_lateral_raise").sets.map((s) => s.weight), ["12,5", "5", "5"]);
+
+  // Removing source, adding a row, then either claiming on set 2 or Undo of source keeps the new row linked.
+  let removedAdd = start();
+  const pressF = entry(removedAdd, "incline_db_press");
+  removedAdd = run(
+    removedAdd,
+    { type: "remove_set", exercise: pressF.key, set: pressF.sets[0].key },
+    { type: "add_set", exercise: pressF.key },
+  );
+  const removedAddClaimed = run(removedAdd, {
+    type: "set_value",
+    exercise: pressF.key,
+    set: pressF.sets[1].key,
+    field: "weight",
+    text: "22,5",
+  });
+  assert.deepEqual(entry(removedAddClaimed, "incline_db_press").sets.map((s) => s.weight), ["22,5", "22,5", "22,5"]);
+  const removedAddUndone = run(
+    removedAdd,
+    { type: "undo" },
+    { type: "set_value", exercise: pressF.key, set: pressF.sets[0].key, field: "weight", text: "25" },
+  );
+  assert.deepEqual(entry(removedAddUndone, "incline_db_press").sets.map((s) => s.weight), ["25", "25", "25", "25"]);
+
+  // Removing source then removing next follower leaves load_source_key undefined; reload + Undo still lets it claim cascade.
+  let doubleRemove = start();
+  const pressG = entry(doubleRemove, "incline_db_press");
+  doubleRemove = run(
+    doubleRemove,
+    { type: "remove_set", exercise: pressG.key, set: pressG.sets[0].key },
+    { type: "remove_set", exercise: pressG.key, set: pressG.sets[1].key },
+  );
+  doubleRemove = parseStoredDraft(JSON.stringify(doubleRemove)) as LocalDraft;
+  doubleRemove = run(
+    doubleRemove,
+    { type: "undo" },
+    { type: "set_value", exercise: pressG.key, set: pressG.sets[1].key, field: "weight", text: "18" },
+  );
+  assert.deepEqual(entry(doubleRemove, "incline_db_press").sets.map((s) => s.weight), ["18", "18"]);
+
+  // Warm-up source + remove follower + claim on next set + Undo keeps load_source strictly before load_followers across reload.
+  let warmRemoveClaim = start();
+  const pressH = entry(warmRemoveClaim, "incline_db_press");
+  warmRemoveClaim = run(
+    warmRemoveClaim,
+    { type: "add_set", exercise: pressH.key },
+    { type: "toggle_warmup", exercise: pressH.key, set: pressH.sets[0].key },
+    { type: "remove_set", exercise: pressH.key, set: pressH.sets[1].key },
+    { type: "set_value", exercise: pressH.key, set: pressH.sets[2].key, field: "weight", text: "26" },
+    { type: "undo" },
+  );
+  const reloadedWarmRemove = parseStoredDraft(JSON.stringify(warmRemoveClaim)) as LocalDraft;
+  assert.ok(reloadedWarmRemove);
+  assert.deepEqual(entry(reloadedWarmRemove, "incline_db_press").sets.map((s) => s.weight), ["", "", "26", "26"]);
+
+  // Adding two fresh rows to an emptied exercise links row 2 to row 1.
+  let emptied = start();
+  const tris = entry(emptied, "triceps_extension");
+  emptied = run(
+    emptied,
+    { type: "remove_set", exercise: tris.key, set: tris.sets[1].key },
+    { type: "remove_set", exercise: tris.key, set: tris.sets[0].key },
+    { type: "add_set", exercise: tris.key },
+    { type: "add_set", exercise: tris.key },
+  );
+  const freshTris = entry(emptied, "triceps_extension");
+  emptied = run(emptied, { type: "set_value", exercise: tris.key, set: freshTris.sets[0].key, field: "weight", text: "30" });
+  assert.deepEqual(entry(emptied, "triceps_extension").sets.map((s) => s.weight), ["30", "30"]);
+  assert.ok(a3.key && b2.key && b3.key);
+});
+
+test("#29: legacy v1 drafts preserve ambiguous prefills and parseStoredDraft rejects malformed cascade metadata", () => {
+  const prior = workout(
+    "2026-01-07T18:00:00Z",
+    [lift("incline_db_press", sets(20, 10, 9, 8)), lift(legCurl, sets(40, 12, 11))],
+    "A",
+  );
+  const base = start([prior]);
+
+  // Strip cascade fields to simulate a legacy v1 draft stored before #29 existed.
+  const stripCascade = (draft: LocalDraft): string =>
+    JSON.stringify({
+      ...draft,
+      exercises: draft.exercises.map((ex) => {
+        const copy = { ...ex } as Record<string, unknown>;
+        delete copy.load_source;
+        delete copy.load_followers;
+        return copy;
+      }),
+    });
+
+  const legacy = parseStoredDraft(stripCascade(base)) as LocalDraft;
+  assert.ok(legacy);
+  const legacyPress = entry(legacy, "incline_db_press");
+  assert.equal(legacyPress.load_source, undefined);
+  assert.equal(legacyPress.load_followers, undefined);
+
+  // Ambiguous legacy 20 / 20 / 20 prefills stay preserved (and adding a 4th set stays unlinked).
+  const afterLegacyEdit = run(
+    legacy,
+    { type: "add_set", exercise: legacyPress.key },
+    { type: "set_value", exercise: legacyPress.key, set: legacyPress.sets[0].key, field: "weight", text: "22,5" },
+  );
+  assert.deepEqual(entry(afterLegacyEdit, "incline_db_press").sets.map((s) => s.weight), ["22,5", "20", "20", "20"]);
+
+  // Legacy set Undo without load_role / load_source_key loads cleanly and restores the row.
+  const withRemoved = run(base, { type: "remove_set", exercise: legacyPress.key, set: legacyPress.sets[1].key });
+  const legacyUndoObj = JSON.parse(stripCascade(withRemoved)) as Record<string, unknown>;
+  const undoObj = legacyUndoObj.undo as Record<string, unknown>;
+  delete undoObj.load_role;
+  delete undoObj.load_source_key;
+  const parsedLegacyUndo = parseStoredDraft(JSON.stringify(legacyUndoObj)) as LocalDraft;
+  assert.ok(parsedLegacyUndo);
+  assert.equal(entry(run(parsedLegacyUndo, { type: "undo" }), "incline_db_press").sets.length, 3);
+
+  // Valid removed-source and removed-follower drafts round-trip cleanly.
+  const removedSource = run(base, { type: "remove_set", exercise: legacyPress.key, set: legacyPress.sets[0].key });
+  assert.deepEqual(parseStoredDraft(JSON.stringify(removedSource)), removedSource);
+  assert.deepEqual(parseStoredDraft(JSON.stringify(withRemoved)), withRemoved);
+
+  // Malformed cascade metadata on live exercises, removed exercises, and set Undo is rejected.
+  const press = entry(base, "incline_db_press");
+  const curl = entry(base, legCurl);
+  const plank = entry(base, "copenhagen_plank");
+  const removedPress = run(base, { type: "remove_exercise", exercise: press.key });
+  const removedPlankSet = run(base, { type: "remove_set", exercise: plank.key, set: plank.sets[0].key });
+  assert.equal(removedPress.undo?.kind, "exercise");
+  assert.equal(withRemoved.undo?.kind, "set");
+  assert.equal(removedPlankSet.undo?.kind, "set");
+
+  const badCascadeDrafts: unknown[] = [
+    // Duration exercise cannot carry load_followers or load_source.
+    { ...base, exercises: base.exercises.map((e) => (e.key === plank.key ? { ...e, load_followers: [] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === plank.key ? { ...e, load_followers: [plank.sets[0].key] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === plank.key ? { ...e, load_source: plank.sets[0].key } : e)) },
+    // Invalid load_followers types, empties (incl. standalone [] when load_source is absent), duplicates, dangling or cross-exercise keys.
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: undefined, load_followers: [] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: null } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: "e0s1" } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: [123] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: [""] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: [press.sets[1].key, press.sets[1].key] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: ["missing"] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_followers: [curl.sets[0].key] } : e)) },
+    // Invalid load_source: without followers, empty followers, non-string, missing, self-linked, or after a follower.
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: null } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: 123 } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: press.sets[0].key, load_followers: undefined } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: press.sets[0].key, load_followers: [] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: "" } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: "missing" } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: press.sets[0].key, load_followers: [press.sets[0].key] } : e)) },
+    { ...base, exercises: base.exercises.map((e) => (e.key === press.key ? { ...e, load_source: press.sets[2].key, load_followers: [press.sets[1].key] } : e)) },
+    // Malformed cascade on removed exercise in Undo.
+    {
+      ...removedPress,
+      undo: {
+        ...removedPress.undo,
+        exercise: { ...removedPress.undo.exercise, load_followers: ["missing"] },
+      },
+    },
+    // Malformed load_role / load_source_key on set Undo.
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "other" } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: true } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "source", load_source_key: press.sets[0].key } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: undefined, load_source_key: press.sets[0].key } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "follower", load_source_key: "" } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "follower", load_source_key: "missing" } },
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "follower", load_source_key: curl.sets[0].key } },
+    // load_source_key at index >= undo.index (p3 is at index 1 after p2 was removed from index 1).
+    { ...withRemoved, undo: { ...withRemoved.undo, load_role: "follower", load_source_key: press.sets[2].key } },
+    // Duration set Undo cannot carry load_role or load_source_key.
+    { ...removedPlankSet, undo: { ...removedPlankSet.undo, load_role: "source" } },
+    { ...removedPlankSet, undo: { ...removedPlankSet.undo, load_source_key: plank.sets[0].key } },
+  ];
+  for (const [i, bad] of badCascadeDrafts.entries()) {
+    assert.equal(parseStoredDraft(JSON.stringify(bad)), null, `badCascadeDrafts[${i}] must be rejected`);
+  }
+});
