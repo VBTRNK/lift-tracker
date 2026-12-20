@@ -162,7 +162,8 @@ function Session({
     (action: DraftAction): WriteResult | null => {
       if (staleRef.current) return "stale";
       const previous = stateRef.current;
-      let next = applyDraftAction(previous, action, { now: Date.now(), newKey: () => crypto.randomUUID() });
+      const now = Date.now();
+      let next = applyDraftAction(previous, action, { now, newKey: () => crypto.randomUUID() });
       if (next === previous) return null;
       let result: WriteResult | null = null;
       if (next.draft !== previous.draft) {
@@ -173,7 +174,7 @@ function Session({
       }
       stateRef.current = next;
       setState(next);
-      setNow(Date.now());
+      setNow(now);
       return result;
     },
     [store],
