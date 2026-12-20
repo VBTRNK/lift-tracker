@@ -338,8 +338,8 @@ ADR-003, ADR-005 and ADR-007.
 ## ADR-013 — Home, the logger and the draft on the device
 
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
-S7); rest-timer rules revised 2026-12-20 (#23, #27). Applies ADR-007 and
-ADR-008.
+S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
+2026-12-20 (#56). Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
@@ -376,8 +376,14 @@ ADR-008.
   set of last time stays on the card under the dated Previous: sets no row
   shows are listed with their place. Warm-up, the assisted sign and Remove
   sit behind the set number, away from Done.
-- Removing a set or an exercise needs no confirmation: Undo restores the
-  last removal (one level, in memory), shown where it was removed.
+- Removing a set or an exercise needs no confirmation: a single Undo slot
+  (the last removal, its position and keys) is stored and validated inside
+  the local draft so it survives a reload and a second removal replaces it;
+  older drafts without the field default to no Undo. Dismissing Undo bumps
+  the draft revision so it stays dismissed across reloads, and freezing a
+  finish clears it. Undo restores the item without touching the rest
+  countdown; it renders in place while a card is expanded, or directly
+  below a collapsed completed header (and reopens the card on restore).
 - Every exercise shows its rest, 15 s to 10 min in 15 s steps, and its
   −15 s / +15 s change the next countdown and are remembered on the device
   per exercise (`lift-tracker:rest:v1:<user id>`) for later workouts. The

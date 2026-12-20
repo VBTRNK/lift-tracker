@@ -20,10 +20,13 @@ import {
   clampRest,
   discardedText,
   finishHint,
+  isExerciseComplete,
+  reconcileCollapsed,
   summarizeDraft,
+  toggleCollapsed,
   type DraftAction,
-  type DraftState,
   type LocalDraft,
+  type LocalExercise,
 } from "@/domain/draft";
 import type { ExerciseSummaries } from "@/domain/summaries";
 import type { Workout } from "@/domain/types";
@@ -118,8 +121,8 @@ function Session({
   initialStoredRev,
 }: Props & { initialDraft: LocalDraft; initiallyStored: boolean; initialStoredRev: number | null }) {
   const router = useRouter();
-  const [state, setState] = useState<DraftState>({ draft: initialDraft, undo: null });
-  const stateRef = useRef(state);
+  const [draft, setDraft] = useState<LocalDraft>(initialDraft);
+  const draftRef = useRef(draft);
   const [stored, setStored] = useState(initiallyStored);
   // A frozen finish held only in memory (storage refused it) is never sent
   // by itself: it waits for Try again to store it first (B9).
@@ -134,6 +137,8 @@ function Session({
   const [discarding, setDiscarding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [openSet, setOpenSet] = useState<string | null>(null);
+  // View-local manual collapse for completed exercise cards (#28); never persisted.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   /** The revision storage holds of this draft, as this tab last wrote or read it. */
   const storedRev = useRef(initialStoredRev);
   /** Another tab changed, finished or discarded this workout: this one stops. */
@@ -147,13 +152,13 @@ function Session({
 
   /** Writes over the revision this tab last stored, never over another tab's. */
   const store = useCallback(
-    (draft: LocalDraft): WriteResult => {
-      const result = writeDraft(userId, draft, storedRev.current);
+    (nextDraft: LocalDraft): WriteResult => {
+      const result = writeDraft(userId, nextDraft, storedRev.current);
       if (result === "stale") {
         markStale();
         return result;
       }
-      if (result === "stored") storedRev.current = draft.rev;
+      if (result === "stored") storedRev.current = nextDraft.rev;
       setStored(result === "stored");
       return result;
     },
@@ -164,19 +169,18 @@ function Session({
   const dispatch = useCallback(
     (action: DraftAction): WriteResult | null => {
       if (staleRef.current) return "stale";
-      const previous = stateRef.current;
+      const previous = draftRef.current;
       const now = Date.now();
       let next = applyDraftAction(previous, action, { now, newKey: () => crypto.randomUUID() });
       if (next === previous) return null;
-      let result: WriteResult | null = null;
-      if (next.draft !== previous.draft) {
-        next = { ...next, draft: { ...next.draft, rev: previous.draft.rev + 1 } };
-        result = store(next.draft);
-        // The other tab's copy is newer: this change is dropped, not written over it.
-        if (result === "stale") return result;
-      }
-      stateRef.current = next;
-      setState(next);
+      next = { ...next, rev: previous.rev + 1 };
+      const result = store(next);
+      // The other tab's copy is newer: this change is dropped, not written over it.
+      if (result === "stale") return result;
+      const reopenKey = action.type === "undo" && previous.undo?.kind === "set" ? previous.undo.exercise_key : null;
+      draftRef.current = next;
+      setDraft(next);
+      setCollapsed((current) => reconcileCollapsed(current, next, reopenKey));
       setNow(now);
       return result;
     },
@@ -198,7 +202,7 @@ function Session({
     (result: Awaited<ReturnType<typeof finishWorkout>> | Awaited<ReturnType<typeof checkFinish>>, checking: boolean) => {
       switch (result.status) {
         case "saved":
-          clearDraft(userId, stateRef.current.draft.id, storedRev.current);
+          clearDraft(userId, draftRef.current.id, storedRev.current);
           setPhase("saved");
           router.replace("/?saved=1");
           return;
@@ -245,7 +249,7 @@ function Session({
       .then((result) => settle(result, false));
   }, [initialDraft, initiallyStored, settle]);
 
-  const timer = state.draft.timer;
+  const timer = draft.timer;
   useEffect(() => {
     if (!timer) return;
     const tick = () => setNow(Date.now());
@@ -257,14 +261,14 @@ function Session({
     };
   }, [timer]);
 
-  const { draft, undo } = state;
+  const undo = draft.undo;
   const locked = draft.submission !== null || stale !== null;
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
   const summary = summarizeDraft(draft);
 
   function finish() {
     setServerProblems([]);
-    const built = buildSubmission(stateRef.current.draft, Date.now());
+    const built = buildSubmission(draftRef.current, Date.now());
     if (!built.ok) {
       const hasRowProblems = built.problems.some((problem) => problem.set_key !== null);
       setFinishRowErrorsActive(hasRowProblems);
@@ -289,9 +293,9 @@ function Session({
   }
 
   function storeAgain() {
-    const submission = stateRef.current.draft.submission;
+    const submission = draftRef.current.submission;
     if (!submission) return;
-    const result = store(stateRef.current.draft);
+    const result = store(draftRef.current);
     if (result !== "stored") {
       setStoreRefusals((n) => n + 1);
       return;
@@ -306,14 +310,14 @@ function Session({
   }
 
   function retry() {
-    const submission = stateRef.current.draft.submission;
+    const submission = draftRef.current.submission;
     if (!submission) return;
     setPhase("sending");
     void send(submission);
   }
 
   async function backToEditing() {
-    const submission = stateRef.current.draft.submission;
+    const submission = draftRef.current.submission;
     if (!submission) return;
     setPhase("checking");
     let result: Awaited<ReturnType<typeof checkFinish>>;
@@ -327,17 +331,25 @@ function Session({
 
   function discard() {
     setDiscarding(false);
-    if (!clearDraft(userId, stateRef.current.draft.id, storedRev.current)) {
+    if (!clearDraft(userId, draftRef.current.id, storedRev.current)) {
       markStale();
       return;
     }
     router.replace("/");
   }
 
-  function setRest(entry: LocalDraft["exercises"][number], seconds: number) {
+  function setRest(entry: LocalExercise, seconds: number) {
     const rest = clampRest(seconds);
     const result = dispatch({ type: "set_rest", exercise: entry.key, rest_sec: rest });
     if (result !== null && result !== "stale") writeRestDefault(userId, entry.exercise_id, rest);
+  }
+
+  function toggleCardCollapsed(entry: LocalExercise) {
+    const collapsing = !collapsed.has(entry.key) && isExerciseComplete(entry);
+    setCollapsed((current) => toggleCollapsed(current, entry));
+    if (collapsing && openSet && entry.sets.some((set) => set.key === openSet)) {
+      setOpenSet(null);
+    }
   }
 
   const rowProblems = useMemo(
@@ -381,7 +393,7 @@ function Session({
             phase={phase}
             locked={locked}
             stored={stored}
-            onRetryDevice={() => store(stateRef.current.draft)}
+            onRetryDevice={() => store(draftRef.current)}
           />
         )}
       </header>
@@ -418,11 +430,13 @@ function Session({
               summary={summaries[entry.exercise_id]}
               undo={undo}
               openSet={openSet}
+              collapsed={collapsed.has(entry.key)}
               locked={locked}
               finishAttempt={finishAttempt}
               dispatch={dispatch}
               onRest={(seconds) => setRest(entry, seconds)}
               onToggleActions={(key) => setOpenSet((open) => (open === key ? null : key))}
+              onToggleCollapsed={() => toggleCardCollapsed(entry)}
             />
           </Fragment>
         ))}

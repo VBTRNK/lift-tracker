@@ -2,6 +2,7 @@
 // owner's keyboard types them (ADR-013); input accepts both.
 
 import { toHundredths } from "./decimal.ts";
+import type { Target } from "./routines.ts";
 import type { LoggedSet, MetricType } from "./types.ts";
 
 /** Dates and attendance follow the owner's local calendar (§4). */
@@ -25,6 +26,13 @@ export function formatLoad(metric: MetricType, weightKg: number | null): string 
 export function formatSet(metric: MetricType, set: LoggedSet): string {
   if (metric === "duration") return `${set.duration_sec ?? "–"} s`;
   return `${formatLoad(metric, set.weight_kg)} × ${set.reps ?? "–"}`;
+}
+
+/** A preset exercise's rep or hold range for the expanded title line: "8–10" or "15–20s" (#57). */
+export function formatTarget(target: Target | null): string | null {
+  if (!target) return null;
+  const range = target.min === target.max ? String(target.min) : `${target.min}–${target.max}`;
+  return target.unit === "seconds" ? `${range}s` : range;
 }
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
