@@ -19,6 +19,13 @@ type Denied = { status: "denied"; signedOut: boolean };
 
 const UNIQUE_VIOLATION = "23505";
 
+/** Every route whose server render reads finished workouts (#16, R1-2). */
+function revalidateWorkoutRoutes() {
+  revalidatePath("/");
+  revalidatePath("/history");
+  revalidatePath("/workout");
+}
+
 function storeFor(supabase: ServerSupabaseClient): WorkoutStore {
   const table = () => supabase.schema("lift_tracker").from("workouts");
   return {
@@ -46,7 +53,7 @@ export async function finishWorkout(submission: unknown): Promise<FinishResult |
   const store = await ownerStore();
   if ("status" in store) return store;
   const result = await finishWith(store, submission);
-  if (result.status === "saved") revalidatePath("/");
+  if (result.status === "saved") revalidateWorkoutRoutes();
   return result;
 }
 
@@ -56,7 +63,9 @@ export async function checkFinish(submission: unknown): Promise<CheckResult | De
   if (!parsed.ok) return { status: "invalid" };
   const store = await ownerStore();
   if ("status" in store) return store;
-  return checkWith(store, parsed.row);
+  const result = await checkWith(store, parsed.row);
+  if (result.status === "saved") revalidateWorkoutRoutes();
+  return result;
 }
 
 export type DeleteResult = { status: "deleted" } | { status: "missing" } | { status: "error" } | Denied;
@@ -73,6 +82,6 @@ export async function deleteWorkout(id: unknown): Promise<DeleteResult> {
     .eq("id", id)
     .select("id");
   if (error) return { status: "error" };
-  revalidatePath("/");
+  revalidateWorkoutRoutes();
   return data.length > 0 ? { status: "deleted" } : { status: "missing" };
 }

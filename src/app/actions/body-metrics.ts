@@ -7,6 +7,12 @@ import { getAccess } from "@/lib/access";
 
 type Denied = { status: "denied"; signedOut: boolean };
 
+/** Every route whose server render reads body metrics (#16). */
+function revalidateBodyMetricRoutes() {
+  revalidatePath("/weight");
+  revalidatePath("/history");
+}
+
 export type SaveWeighInResult =
   | { status: "saved"; date: string }
   | { status: "invalid"; errors: WeighInErrors }
@@ -37,7 +43,7 @@ export async function saveWeighIn(input: unknown): Promise<SaveWeighInResult> {
     .from("body_metrics")
     .upsert({ ...parsed.value } as Record<string, unknown>, { onConflict: "owner_id,logged_date" });
   if (error) return { status: "error" };
-  revalidatePath("/");
+  revalidateBodyMetricRoutes();
   return { status: "saved", date: parsed.value.logged_date };
 }
 
@@ -55,6 +61,6 @@ export async function deleteWeighIn(date: unknown): Promise<DeleteWeighInResult>
     .eq("logged_date", date)
     .select("logged_date");
   if (error) return { status: "error" };
-  revalidatePath("/");
+  revalidateBodyMetricRoutes();
   return data.length > 0 ? { status: "deleted" } : { status: "missing" };
 }

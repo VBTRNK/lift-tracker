@@ -32,7 +32,7 @@ export function AttendanceCard({ periods }: { periods: Record<AttendanceUnit, At
           Attendance
         </h2>
         {shown.length === 0 ? null : (
-          <div role="group" aria-label="Count by" className="flex gap-1">
+          <div role="group" aria-label="Count by" className="flex flex-wrap gap-1">
             {UNITS.map((option) => (
               <button
                 key={option}

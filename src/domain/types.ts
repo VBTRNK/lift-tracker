@@ -69,6 +69,16 @@ export type Workout = WorkoutOrigin & {
  */
 export type WorkoutSummary = Pick<Workout, "id" | "started_at" | "exercises">;
 
+/**
+ * The fields of a finished workout Home needs to choose the next preset,
+ * remember variant choices, and prefill from every source (excludes ended_at,
+ * title, note and import_key).
+ */
+export type HomeWorkoutSummary =
+  | (WorkoutSummary & { source: "preset"; routine_key: RoutineKey })
+  | (WorkoutSummary & { source: "custom"; routine_key: null })
+  | (WorkoutSummary & { source: "strong_import"; routine_key: null });
+
 /** A set row while logging: values may be blank (null) until it is done. */
 export interface DraftSet extends LoggedSet {
   /** Checked as completed. Only done sets are saved at finish. */

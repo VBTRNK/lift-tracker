@@ -3,7 +3,7 @@
 
 import { toHundredths } from "./decimal.ts";
 import type { Target } from "./routines.ts";
-import type { LoggedSet, MetricType } from "./types.ts";
+import type { LoggedSet, MetricType, WorkoutSource } from "./types.ts";
 
 /** Dates and attendance follow the owner's local calendar (§4). */
 export const TIME_ZONE = "Europe/Amsterdam";
@@ -87,6 +87,32 @@ export function formatElapsed(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Compact duration for collapsed History rows (F14): floored elapsed time
+ * ("0m", "<1m", "42m", "1h", "1h 15m"). Returns null for zero-length Strong
+ * imports (`ended_at === started_at`), where `src/import/strong.ts` encodes
+ * missing export duration as zero.
+ */
+export function formatDuration(
+  startedAt: string,
+  endedAt: string,
+  source: WorkoutSource,
+): string | null {
+  const start = Date.parse(startedAt);
+  const end = Date.parse(endedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const elapsedMs = end - start;
+  if (source === "strong_import" && elapsedMs === 0) return null;
+  const totalSeconds = Math.floor(elapsedMs / 1000);
+  if (totalSeconds === 0) return "0m";
+  if (totalSeconds < 60) return "<1m";
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
 /** A load with its unit, for labels: "20,25 kg", "BW", "BW +2,5 kg", "BW −10 kg". */

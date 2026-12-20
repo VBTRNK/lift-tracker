@@ -1,0 +1,71 @@
+import type { Metadata } from "next";
+import { DataUnavailable, NotOwner } from "@/components/access-gate";
+import { AttendanceCard } from "@/components/attendance-card";
+import { BodyMetricsCard } from "@/components/body-metrics-card";
+import { HashScroll } from "@/components/hash-scroll";
+import { HistorySection } from "@/components/history-section";
+import { PageShell } from "@/components/page-shell";
+import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
+import { readAsOwner } from "@/lib/access";
+import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
+
+export const metadata: Metadata = { title: "History · Lift Tracker" };
+
+function param(value: string | string[] | undefined): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * History & Trends (#16, ADR-015): Attendance (Week/Month/Year), Body metrics
+ * (trend directly visible + swipe-to-delete list), and Lift progress &
+ * Workouts. `loadHistoryPageData` isolates body-metrics read failures from
+ * workouts and auth.
+ */
+export default async function HistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [read, params] = await Promise.all([
+    readAsOwner((supabase) =>
+      loadHistoryPageData(
+        () => loadHistory(supabase),
+        () => loadBodyMetrics(supabase),
+      ),
+    ),
+    searchParams,
+  ]);
+  if (read.state !== "owner") return <NotOwner access={read} />;
+
+  const { history, metrics } = read.data;
+  if (!history.ok) return <DataUnavailable />;
+
+  const now = new Date();
+  const metricRows = metrics.ok ? metrics.rows : null;
+  const exercise = param(params.exercise);
+  const workout = param(params.workout);
+  const showAll = params.history === "all";
+  const scrollKey = `${exercise ?? ""}|${workout ?? ""}|${showAll ? "1" : "0"}`;
+
+  return (
+    <PageShell signedIn activeTab="history">
+      <AttendanceCard
+        periods={{
+          week: attendance(history.workouts, "week", now).slice(-ATTENDANCE_CHART_PERIODS),
+          month: attendance(history.workouts, "month", now).slice(-ATTENDANCE_CHART_PERIODS),
+          year: attendance(history.workouts, "year", now).slice(-ATTENDANCE_CHART_PERIODS),
+        }}
+      />
+      <BodyMetricsCard today={localDate(now)} metrics={metricRows} />
+      <HistorySection
+        userId={read.userId}
+        workouts={history.workouts}
+        exercise={exercise}
+        workout={workout}
+        metrics={metricRows}
+        showAll={showAll}
+      />
+      <HashScroll scrollKey={scrollKey} />
+    </PageShell>
+  );
+}

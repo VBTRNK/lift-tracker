@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import {
   applyRestDefaults,
@@ -29,14 +29,13 @@ import {
   writeDraft,
   type DraftRead,
 } from "@/lib/draft-storage";
+import { stripSavedParam } from "@/lib/history-navigation";
 
 interface Props {
   userId: string;
   plans: Record<RoutineKey, PresetPlan>;
   /** The opposite of the latest finished preset; null before the first. */
   suggested: RoutineKey | null;
-  /** Arrived from a confirmed finish. */
-  saved: boolean;
 }
 
 /**
@@ -67,8 +66,13 @@ function startedLabel(startedAt: string): string {
 
 type StartTarget = RoutineKey | "custom";
 
-function Primary({ userId, plans, suggested, saved }: Props) {
+function Primary({ userId, plans, suggested }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // Latch one-shot save confirmation only when arriving with ?saved=1 in the
+  // actual URL, then strip only `saved` via replaceState so reload and
+  // Back/Forward do not replay the banner (F14).
+  const [showSaved] = useState(() => searchParams.get("saved") === "1");
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
   /** The draft and stored revision the open discard confirmation is about. */
   const [confirming, setConfirming] = useState<{ id: string; rev: number | null } | null>(null);
@@ -76,6 +80,17 @@ function Primary({ userId, plans, suggested, saved }: Props) {
   const [starting, startNavigation] = useTransition();
   const [startingTarget, setStartingTarget] = useState<StartTarget | null>(null);
   const activeStart = starting ? startingTarget : null;
+
+  useEffect(() => {
+    const nextUrl = stripSavedParam(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash,
+    );
+    if (nextUrl !== null) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+  }, []);
 
   // Prefetch /workout's static loading boundary even when no draft link is on
   // screen so warm Starts can show the destination skeleton immediately (#30).
@@ -185,7 +200,7 @@ function Primary({ userId, plans, suggested, saved }: Props) {
         {suggested ? `Next: ${ROUTINES[suggested].title}` : "Choose a workout"}
       </h2>
       {noticeBlock}
-      {saved ? (
+      {showSaved ? (
         <p role="status" className="rounded-lg bg-emerald-50 p-3 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
           ✓ Workout saved to your history.
         </p>

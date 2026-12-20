@@ -14,6 +14,7 @@ import type { Routine, RoutineSlot, Target } from "./routines.ts";
 import type {
   DraftExercise,
   ExerciseEntry,
+  HomeWorkoutSummary,
   LoggedSet,
   RoutineKey,
   TimingConvention,
@@ -283,8 +284,12 @@ export interface PresetPlan {
 }
 
 /** The variant the latest finished session of `routine` used in this slot. */
-function rememberedVariant(history: readonly Workout[], routine: Routine, slot: RoutineSlot): string | null {
-  let latest: Workout | null = null;
+function rememberedVariant(
+  history: readonly HomeWorkoutSummary[],
+  routine: Routine,
+  slot: RoutineSlot,
+): string | null {
+  let latest: HomeWorkoutSummary | null = null;
   let chosen: string | null = null;
   for (const workout of history) {
     if (workout.source !== "preset" || workout.routine_key !== routine.key) continue;
@@ -298,7 +303,7 @@ function rememberedVariant(history: readonly Workout[], routine: Routine, slot: 
   return chosen;
 }
 
-export function presetPlan(routine: Routine, history: readonly Workout[]): PresetPlan {
+export function presetPlan(routine: Routine, history: readonly HomeWorkoutSummary[]): PresetPlan {
   const prefill = history.some(
     (workout) => workout.source === "preset" && workout.routine_key === routine.key,
   );
@@ -390,7 +395,7 @@ export function templateFromPlan(
 /** `templateFromPlan` from the history; throws while a required choice is missing. */
 export function presetTemplate(
   routine: Routine,
-  history: readonly Workout[],
+  history: readonly HomeWorkoutSummary[],
   picked: Readonly<Record<string, string>> = {},
 ): DraftTemplate {
   const template = templateFromPlan(routine, presetPlan(routine, history), picked);

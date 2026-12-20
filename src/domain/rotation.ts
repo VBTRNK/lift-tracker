@@ -2,15 +2,15 @@
 // action", "Custom").
 
 import { compareByStart } from "./history.ts";
-import type { Draft, RoutineKey, Workout } from "./types.ts";
+import type { Draft, HomeWorkoutSummary, RoutineKey, Workout } from "./types.ts";
 
 /**
  * The preset to suggest: the opposite of the latest finished preset. Imported
  * and custom sessions don't change it. `null` when no preset was finished
  * yet: the owner chooses the first.
  */
-export function nextPreset(history: readonly Workout[]): RoutineKey | null {
-  let latest: Workout | null = null;
+export function nextPreset(history: readonly HomeWorkoutSummary[]): RoutineKey | null {
+  let latest: HomeWorkoutSummary | null = null;
   for (const workout of history) {
     if (workout.source !== "preset") continue;
     if (latest === null || compareByStart(workout, latest) > 0) latest = workout;
