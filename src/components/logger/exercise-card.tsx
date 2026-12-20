@@ -11,11 +11,11 @@ import { formatClock, formatLoadWithUnit, formatSet, formatShortDate } from "@/d
 import type { ExerciseSummary } from "@/domain/summaries";
 
 const restButton =
-  "inline-flex min-h-[44px] min-w-[52px] items-center justify-center rounded-md border border-neutral-400 px-2 text-sm font-semibold tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-50 dark:border-neutral-600";
+  "inline-flex min-h-[44px] min-w-[52px] items-center justify-center rounded-md border border-neutral-400 px-2 text-sm font-semibold tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-50 dark:border-neutral-600 dark:focus-visible:outline-emerald-400";
 
 // Square − and + beside each other, and the trash can opposite them.
 const stepButton =
-  "inline-flex size-11 items-center justify-center rounded-lg border border-neutral-400 text-2xl font-semibold hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 disabled:opacity-50 dark:border-neutral-600 dark:hover:bg-neutral-800";
+  "inline-flex size-11 items-center justify-center rounded-lg border border-neutral-400 text-2xl font-semibold hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400";
 const trashButton =
   "inline-flex size-11 items-center justify-center rounded-lg text-red-700 hover:bg-red-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950";
 
@@ -67,7 +67,7 @@ export function UndoRow({ text, dispatch }: { text: string; dispatch: (action: D
         <button
           type="button"
           aria-label="Dismiss undo"
-          className="min-h-[44px] min-w-[44px] rounded-md text-xl focus-visible:outline-3 focus-visible:outline-emerald-500"
+          className="min-h-[44px] min-w-[44px] rounded-md text-xl focus-visible:outline-3 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400"
           onClick={() => dispatch({ type: "dismiss_undo" })}
         >
           ×
@@ -100,6 +100,7 @@ export function ExerciseCard({
   undo,
   openSet,
   locked,
+  finishAttempt,
   dispatch,
   onRest,
   onToggleActions,
@@ -110,6 +111,7 @@ export function ExerciseCard({
   undo: Removal | null;
   openSet: string | null;
   locked: boolean;
+  finishAttempt: number;
   dispatch: (action: DraftAction) => void;
   onRest: (seconds: number) => void;
   onToggleActions: (setKey: string) => void;
@@ -187,6 +189,7 @@ export function ExerciseCard({
                   row={rows[i] ?? null}
                   open={openSet === set.key}
                   locked={locked}
+                  finishAttempt={finishAttempt}
                   dispatch={dispatch}
                   onToggleActions={() => onToggleActions(set.key)}
                 />

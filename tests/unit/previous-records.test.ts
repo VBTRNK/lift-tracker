@@ -217,3 +217,70 @@ test("live feedback: holds still compare by seconds with no load", () => {
   assert.equal(feedback?.exercise_best, 20);
   assert.equal(feedback?.status, "exercise_record");
 });
+
+test("#55: live feedback excludes over-limit and invalid-load checked sets from PRs and position advancement", () => {
+  // Pull-up with prior best of 9 at +10 kg (from a separate history with +10 kg).
+  const pullHistory = [workout("2025-02-01T17:00:00Z", [lift("pull_up", sets(10, 9), "bw_plus")], "A")];
+  const pullBook = new Map<string, ExerciseRecords>([["pull_up", recordsFor(pullHistory, "pull_up")]]);
+  const [pullFeedback] = liveFeedback(
+    pullUpDraft([draftSet(10, 1001, true), draftSet(10, 10, true)]),
+    pullBook,
+  );
+  assert.deepEqual(
+    [pullFeedback[0]?.position, pullFeedback[0]?.prospective, pullFeedback[0]?.status, pullFeedback[0]?.exercise_best],
+    [1, true, null, 9],
+    "invalid over-limit reps earn no PR and keep historical exercise best intact",
+  );
+  assert.deepEqual(
+    [pullFeedback[1]?.position, pullFeedback[1]?.prospective, pullFeedback[1]?.status],
+    [1, false, "exercise_record"],
+    "valid set immediately below keeps position 1",
+  );
+
+  // Negative load on weight_reps and over-limit load on bw_plus neither compare nor advance position.
+  const [liftFeedback] = liveFeedback(
+    [
+      {
+        exercise_id: "incline_db_press",
+        label: "Incline DB press",
+        metric_type: "weight_reps",
+        sets: [draftSet(-5, 10, true), draftSet(1001, 10, true), draftSet(20, 10, true)],
+      },
+    ],
+    new Map(),
+  );
+  assert.deepEqual(
+    liftFeedback.map((f) => [f?.position, f?.prospective, f?.status]),
+    [
+      [1, true, null],
+      [1, true, null],
+      [1, false, "first_at_load"],
+    ],
+  );
+
+  // Over-limit hold (> 86400 s) earns no PR and does not advance the valid hold below it.
+  const holdHistory = [workout("2025-02-10T17:00:00Z", [timed("copenhagen_plank", [hold(20)])], "A")];
+  const holdBook = new Map([["copenhagen_plank", recordsFor(holdHistory, "copenhagen_plank")]]);
+  const [holdFeedback] = liveFeedback(
+    [
+      {
+        exercise_id: "copenhagen_plank",
+        label: "Copenhagen plank",
+        metric_type: "duration",
+        timing: "per_side",
+        sets: [
+          { weight_kg: null, reps: null, duration_sec: 86401, is_warmup: false, done: true },
+          { weight_kg: null, reps: null, duration_sec: 25, is_warmup: false, done: true },
+        ],
+      },
+    ],
+    holdBook,
+  );
+  assert.deepEqual(
+    holdFeedback.map((f) => [f?.position, f?.prospective, f?.status]),
+    [
+      [1, true, null],
+      [1, false, "exercise_record"],
+    ],
+  );
+});

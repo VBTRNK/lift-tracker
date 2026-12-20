@@ -6,6 +6,7 @@ import { countsTowardRecords } from "./catalogue.ts";
 import { loadKey, toHundredths } from "./decimal.ts";
 import { instant, setValue, workingSets } from "./history.ts";
 import type { DraftExercise, WorkoutSummary } from "./types.ts";
+import { MAX_DURATION_SEC, MAX_LOAD_KG, MAX_REPS } from "./validate.ts";
 
 /** Bests at one exact load: reps, or seconds for holds. */
 export interface LoadRecord {
@@ -116,15 +117,31 @@ export interface SetFeedback {
   status: RecordStatus | null;
 }
 
+function isHundredths(value: number): boolean {
+  return Math.abs(Math.round(value * 100) - value * 100) < 1e-6;
+}
+
+function isValidLoad(metric: DraftExercise["metric_type"], weightKg: number | null): weightKg is number {
+  if (weightKg === null || !Number.isFinite(weightKg) || !isHundredths(weightKg)) return false;
+  if (metric === "weight_reps" && weightKg < 0) return false;
+  return Math.abs(weightKg) <= MAX_LOAD_KG;
+}
+
+function isValidValue(metric: DraftExercise["metric_type"], value: number | null): value is number {
+  if (value === null || !Number.isInteger(value) || value < 1) return false;
+  const max = metric === "duration" ? MAX_DURATION_SEC : MAX_REPS;
+  return value <= max;
+}
+
 /**
  * Feedback for every set of a draft against earlier finished sessions only.
- * Positions follow the completed working sets in display order, continuing
- * across repeated instances of a variant, and are recomputed on every call,
- * so editing, skipping or unchecking a set renumbers the rest. A set is
- * completed when it is done and has a positive value and, on a lift, a load.
- * A blank load on a lift is not compared with anything, not even imported
- * sets with a missing load. Warm-ups and exercises outside the records get
- * `null`.
+ * Positions follow the valid completed working sets in display order,
+ * continuing across repeated instances of a variant, and are recomputed on
+ * every call, so editing, skipping or unchecking a set renumbers the rest. A
+ * set is completed when it is done and has a valid in-range value and, on a
+ * lift, a valid in-range load. A blank or invalid load on a lift is not
+ * compared with anything, not even imported sets with a missing load. Warm-ups
+ * and exercises outside the records get `null`.
  */
 export function liveFeedback(
   exercises: readonly DraftExercise[],
@@ -138,9 +155,9 @@ export function liveFeedback(
     const timed = entry.metric_type === "duration";
     return entry.sets.map((set) => {
       if (set.is_warmup || !counted) return null;
-      const comparable = timed || set.weight_kg !== null;
+      const comparable = timed || isValidLoad(entry.metric_type, set.weight_kg);
       const value = setValue(set);
-      const complete = set.done && comparable && value !== null && value > 0;
+      const complete = set.done && comparable && isValidValue(entry.metric_type, value);
       const done = doneSoFar.get(id) ?? 0;
       const position = done + 1;
       if (complete) doneSoFar.set(id, position);

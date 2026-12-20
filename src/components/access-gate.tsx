@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { PageShell, SignInUnavailable } from "@/components/page-shell";
+import { RetryButton } from "@/components/retry-button";
 import type { Access } from "@/lib/access";
 
 /** What a page shows to anyone but the owner (ADR-005). */
@@ -23,7 +24,10 @@ export function NotOwner({ access }: { access: Exclude<Access, { state: "owner" 
 export function DataUnavailable() {
   return (
     <PageShell signedIn>
-      <p>Lift Tracker can&apos;t reach its data right now. A workout in progress stays on this device. Try again later.</p>
+      <div className="flex flex-col gap-3">
+        <p>Lift Tracker can&apos;t reach its data right now. A workout in progress stays on this device.</p>
+        <RetryButton />
+      </div>
     </PageShell>
   );
 }

@@ -8,6 +8,7 @@ import {
   verifiedClaimsUserId,
   type AccessClient,
 } from "../../src/lib/access-core.ts";
+import { retryButtonProps, startRetry } from "../../src/lib/retry.ts";
 
 function fakeClient(overrides: {
   getUser?: AccessClient["auth"]["getUser"];
@@ -249,4 +250,73 @@ test("resolveOwnerRead discards loaded data when off the allow-list or when is_a
     }),
     { state: "no_access" },
   );
+});
+
+test("#54: resolveOwnerRead rethrows unexpected thrown reads once access succeeds and supports clean retries", async () => {
+  const unexpected = new Error("unexpected load crash");
+  await assert.rejects(
+    resolveOwnerRead(fakeClient({}), async () => {
+      throw unexpected;
+    }),
+    (err) => err === unexpected,
+  );
+
+  // First attempt fails allow-list check ("unavailable"), retry re-runs every check and recovers.
+  let attempt = 0;
+  const counts = { claims: 0, user: 0, allowed: 0, load: 0 };
+  const recoveringClient = fakeClient({
+    getClaims: async () => {
+      counts.claims++;
+      return { data: { claims: { sub: "user-1", role: "authenticated" } }, error: null };
+    },
+    getUser: async () => {
+      counts.user++;
+      return { data: { user: { id: "user-1" } }, error: null };
+    },
+    isAllowed: async () => {
+      counts.allowed++;
+      return attempt === 1 ? { data: null, error: new Error("temporary blip") } : { data: true, error: null };
+    },
+  });
+
+  attempt = 1;
+  assert.deepEqual(
+    await resolveOwnerRead(recoveringClient, async () => {
+      counts.load++;
+      return { history: { ok: true }, metrics: { ok: true } };
+    }),
+    { state: "unavailable" },
+  );
+
+  // Second attempt succeeds with weight-only read failure still returning owner state (distinct from DataUnavailable).
+  attempt = 2;
+  assert.deepEqual(
+    await resolveOwnerRead(recoveringClient, async () => {
+      counts.load++;
+      return { history: { ok: true }, metrics: { ok: false } };
+    }),
+    { state: "owner", userId: "user-1", data: { history: { ok: true }, metrics: { ok: false } } },
+  );
+  assert.deepEqual(counts, { claims: 2, user: 2, allowed: 2, load: 2 });
+
+  // Retry after session revocation routes to signed_out rather than bypassing access.
+  const revokedClient = fakeClient({
+    getUser: async () => ({ data: { user: null }, error: new Error("revoked") }),
+  });
+  assert.deepEqual(await resolveOwnerRead(revokedClient, async () => ({ ok: true })), { state: "signed_out" });
+});
+
+test("#54: RetryButton state reflects pending feedback and ignores double taps while pending", () => {
+  assert.deepEqual(retryButtonProps(false), { label: "Retry", disabled: false, ariaBusy: undefined });
+  assert.deepEqual(retryButtonProps(true), { label: "Retrying…", disabled: true, ariaBusy: true });
+
+  let refreshes = 0;
+  let transitions = 0;
+  const runTransition = (fn: () => void) => {
+    transitions++;
+    fn();
+  };
+  assert.equal(startRetry(false, runTransition, () => refreshes++), true);
+  assert.equal(startRetry(true, runTransition, () => refreshes++), false);
+  assert.deepEqual({ transitions, refreshes }, { transitions: 1, refreshes: 1 });
 });
