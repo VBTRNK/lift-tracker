@@ -377,5 +377,5 @@ test("#24: Strong's Triceps Extension maps to triceps_extension and unifies with
     [["triceps_extension", "Triceps extension", 3]],
   );
   assert.equal(workoutsWith(history, "triceps_extension").length, 3);
-  assert.equal(e1rmPoints(history, "triceps_extension", "weight_reps", () => null).length, 3);
+  assert.equal(e1rmPoints(history, "triceps_extension").length, 3);
 });

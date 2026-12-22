@@ -2,8 +2,11 @@
 // path strings out, so the drawing needs no `style` attribute (B8) and the
 // geometry is unit-tested.
 
-/** Roughly `count` evenly spaced round values that cover `min`..`max`. */
-export function niceTicks(min: number, max: number, count = 4, minStep = 0): number[] {
+/**
+ * Roughly `count` evenly spaced round values that cover `min`..`max`. `whole`
+ * keeps a step of 2.5 from putting ticks between whole numbers.
+ */
+export function niceTicks(min: number, max: number, count = 4, minStep = 0, whole = false): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max)) throw new Error("Ticks need finite bounds");
   let low = Math.min(min, max);
   let high = Math.max(min, max);
@@ -16,7 +19,8 @@ export function niceTicks(min: number, max: number, count = 4, minStep = 0): num
   const rough = (high - low) / Math.max(count, 1);
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const fraction = rough / magnitude;
-  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+  const halves = !whole || magnitude >= 10;
+  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 && halves ? 2.5 : fraction <= 5 ? 5 : 10;
   const step = Math.max(nice * magnitude, minStep);
   const first = Math.floor(low / step + 1e-9) * step;
   const last = Math.ceil(high / step - 1e-9) * step;
@@ -34,6 +38,16 @@ export function linearScale(domain: readonly [number, number], range: readonly [
   const [r0, r1] = range;
   if (d0 === d1) return () => (r0 + r1) / 2;
   return (value) => r0 + ((value - d0) / (d1 - d0)) * (r1 - r0);
+}
+
+/**
+ * Where the plot starts, in SVG units, so the widest y label fits left of it
+ * at the charts' 12-unit text (F12). 7.2 units a character is more than a
+ * digit takes in Roboto; 8 are the gap to the plot and the margin.
+ */
+export function yAxisLeft(labels: readonly string[]): number {
+  const longest = Math.max(0, ...labels.map((label) => label.length));
+  return Math.max(40, Math.ceil(longest * 7.2) + 8);
 }
 
 /** One decimal is enough for a pixel and keeps the HTML small. */

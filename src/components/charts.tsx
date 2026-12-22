@@ -2,7 +2,7 @@
 // classes only: no `style` attribute, so the nonce-only CSP holds (B8,
 // ADR-015). No hooks, so server and client components can both render them.
 
-import { isolatedLinePoints, linearScale, pathWithGaps, px } from "@/domain/chart";
+import { isolatedLinePoints, linearScale, pathWithGaps, px, yAxisLeft } from "@/domain/chart";
 
 const WIDTH = 360;
 const TEXT = "fill-neutral-600 dark:fill-neutral-400";
@@ -42,7 +42,7 @@ export function LineChart({
   dotRadius?: number;
   height?: number;
 }) {
-  const left = 40;
+  const left = yAxisLeft(yTicks.map(formatY));
   const right = WIDTH - 12;
   const top = 22;
   const bottom = height - 24;

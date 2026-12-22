@@ -41,7 +41,6 @@ export default async function HistoryPage({
   if (!history.ok) return <DataUnavailable />;
 
   const now = new Date();
-  const metricRows = metrics.ok ? metrics.rows : null;
   const exercise = param(params.exercise);
   const workout = param(params.workout);
   const showAll = params.history === "all";
@@ -56,13 +55,12 @@ export default async function HistoryPage({
           year: attendance(history.workouts, "year", now).slice(-ATTENDANCE_CHART_PERIODS),
         }}
       />
-      <BodyMetricsCard today={localDate(now)} metrics={metricRows} />
+      <BodyMetricsCard today={localDate(now)} metrics={metrics.ok ? metrics.rows : null} />
       <HistorySection
         userId={read.userId}
         workouts={history.workouts}
         exercise={exercise}
         workout={workout}
-        metrics={metricRows}
         showAll={showAll}
       />
       <HashScroll scrollKey={scrollKey} />
