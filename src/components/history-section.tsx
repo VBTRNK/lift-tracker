@@ -1,11 +1,21 @@
 import Link from "next/link";
 import { LineChart } from "@/components/charts";
+import { ExercisePicker } from "@/components/exercise-picker";
 import { HISTORY_PREVIEW, HistoryList } from "@/components/history-list";
-import { buttonQuiet, buttonSecondary } from "@/components/styles";
+import { NavLink } from "@/components/nav-link";
+import { buttonQuiet } from "@/components/styles";
 import { niceTicks } from "@/domain/chart";
 import { formatDate, formatDecimal, formatLoadWithUnit, formatSet, formatShortDate } from "@/domain/format";
 import { instant } from "@/domain/history";
-import { e1rmPoints, liftPoints, loggedExercises, workoutsWith, type E1rmPoint, type LoggedExercise } from "@/domain/lift-graph";
+import {
+  e1rmPoints,
+  groupLoggedExercises,
+  liftPoints,
+  loggedExercises,
+  workoutsWith,
+  type E1rmPoint,
+  type LoggedExercise,
+} from "@/domain/lift-graph";
 import type { BodyMetric, LoggedSet, Workout } from "@/domain/types";
 import { bodyWeightOn } from "@/domain/weight";
 import { e1rmEmptyMessage, historyHref, workoutHref } from "@/lib/history-navigation";
@@ -35,37 +45,24 @@ export function HistorySection({
 }) {
   const exercises = loggedExercises(workouts);
   const selected = exercise ? exercises.find((entry) => entry.id === exercise) : undefined;
-  const labelCounts = new Map<string, number>();
-  for (const entry of exercises) labelCounts.set(entry.label, (labelCounts.get(entry.label) ?? 0) + 1);
+  // The picker already says "All workouts" here, and choosing the shown option
+  // fires no change event, so these two views need their own way back (#21).
+  const canReset = !selected && (showAll || workout !== null);
 
   return (
     <section id="history" aria-labelledby="history-heading" className="flex scroll-mt-4 flex-col gap-3">
-      <h2 id="history-heading" className="text-lg font-semibold">
-        Workouts
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="history-heading" className="text-lg font-semibold">
+          Workouts
+        </h2>
+        {canReset ? (
+          <NavLink href={historyHref()} pendingLabel="Loading…" className={`${buttonQuiet} -my-2 -mr-3`}>
+            Show recent
+          </NavLink>
+        ) : null}
+      </div>
       {exercises.length > 0 ? (
-        <form method="get" action="/history#history" className="flex items-end gap-2">
-          <label className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-sm font-medium">Exercise</span>
-            <select
-              key={selected?.id ?? ""}
-              name="exercise"
-              defaultValue={selected?.id ?? ""}
-              className="min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900"
-            >
-              <option value="">All workouts</option>
-              {exercises.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.label}
-                  {(labelCounts.get(entry.label) ?? 0) > 1 ? ` (${entry.unit_label})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className={buttonSecondary}>
-            Show
-          </button>
-        </form>
+        <ExercisePicker groups={groupLoggedExercises(exercises)} selectedId={selected?.id ?? ""} />
       ) : null}
       {exercise && !selected ? (
         <p role="status" className="rounded-lg border border-amber-600 p-3">

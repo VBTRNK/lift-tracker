@@ -7,12 +7,17 @@ import { CATALOGUE } from "./catalogue.ts";
 import { loadKey } from "./decimal.ts";
 import { catalogueDefinition, customExercises, type ExerciseDefinition } from "./exercises.ts";
 import { compareByStart, setValue, workingSets } from "./history.ts";
-import type { MetricType, Workout } from "./types.ts";
+import { ROUTINES } from "./routines.ts";
+import type { MetricType, RoutineKey, Workout } from "./types.ts";
 
 export type LoggedExercise = ExerciseDefinition & {
   /** Finished workouts that log this exercise. */
   sessions: number;
 };
+
+function byLabel(a: { id: string; label: string }, b: { id: string; label: string }): number {
+  return a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : 1);
+}
 
 /**
  * Every exercise that appears in finished history, catalogued ones by their
@@ -31,7 +36,55 @@ export function loggedExercises(history: readonly Workout[]): LoggedExercise[] {
   ];
   return definitions
     .map((definition) => ({ ...definition, sessions: sessions.get(definition.id) ?? 0 }))
-    .sort((a, b) => a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : 1));
+    .sort(byLabel);
+}
+
+/** What grouping needs from a routine: the exercise IDs each slot can hold. */
+export type RoutineSlots = Readonly<
+  Record<RoutineKey, { slots: readonly { exercise_ids: readonly string[] }[] }>
+>;
+
+export interface ExerciseGroup {
+  label: string;
+  options: { id: string; label: string }[];
+}
+
+/**
+ * The History picker's groups (#21): the logged exercises of Workout A, of
+ * Workout B and of both, in slot and variant order, then every other one by
+ * name. Each is listed once and empty groups are left out. Exercises that
+ * share a label, in any group, also show their unit.
+ */
+export function groupLoggedExercises(
+  exercises: readonly Pick<LoggedExercise, "id" | "label" | "unit_label">[],
+  routines: RoutineSlots = ROUTINES,
+): ExerciseGroup[] {
+  const logged = new Map(exercises.map((entry) => [entry.id, entry]));
+  const labelCounts = new Map<string, number>();
+  for (const { label } of logged.values()) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+
+  const inRoutine = (key: RoutineKey) => new Set(routines[key].slots.flatMap((slot) => slot.exercise_ids));
+  const a = inRoutine("A");
+  const b = inRoutine("B");
+  const others = [...logged.values()].filter(({ id }) => !a.has(id) && !b.has(id)).sort(byLabel);
+
+  const groups: [label: string, ids: string[]][] = [
+    ["Workout A", [...a].filter((id) => !b.has(id))],
+    ["Workout B", [...b].filter((id) => !a.has(id))],
+    ["Workout A & B", [...a].filter((id) => b.has(id))],
+    ["Other", others.map(({ id }) => id)],
+  ];
+  return groups
+    .map(([label, ids]) => ({
+      label,
+      options: ids.flatMap((id) => {
+        const entry = logged.get(id);
+        if (!entry) return [];
+        const shared = (labelCounts.get(entry.label) ?? 0) > 1;
+        return [{ id, label: shared ? `${entry.label} (${entry.unit_label})` : entry.label }];
+      }),
+    }))
+    .filter((group) => group.options.length > 0);
 }
 
 function valuedWorkingSets(workout: Workout, exerciseId: string) {
