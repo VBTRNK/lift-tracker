@@ -1,14 +1,13 @@
 // Wave 2 Slice 1 (#16 + F14) unit tests: Home slim projection, `/history`
-// metrics error isolation, interim `bw_plus` outage message, canonical URLs &
-// legacy redirects, `?saved=1` stripping, compact duration formatting, and
-// bounded `?workout=` deep-target selection. Invented data only.
+// metrics error isolation, canonical URLs & legacy redirects, `?saved=1`
+// stripping, compact duration formatting, and bounded `?workout=` deep-target
+// selection. Invented data only.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { missingChoices, presetPlan, templateFromPlan } from "../../src/domain/draft.ts";
 import { formatDuration } from "../../src/domain/format.ts";
-import { e1rmPoints, liftPoints } from "../../src/domain/lift-graph.ts";
 import { nextPreset } from "../../src/domain/rotation.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import type { BodyMetric, HomeWorkoutSummary } from "../../src/domain/types.ts";
@@ -21,7 +20,6 @@ import {
   type PagedRead,
 } from "../../src/lib/history.ts";
 import {
-  e1rmEmptyMessage,
   hasSavedParam,
   hashTargetId,
   historyHref,
@@ -30,7 +28,7 @@ import {
   stripSavedParam,
   workoutHref,
 } from "../../src/lib/history-navigation.ts";
-import { hold, lift, sets, timed, workout } from "./helpers.ts";
+import { lift, sets, workout } from "./helpers.ts";
 
 function homeRow(
   id: string,
@@ -260,44 +258,6 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
       ),
   );
   assert.deepEqual(denied, { state: "no_access" });
-});
-
-test("#16 (R1-1): metrics === null shows unavailable notice on bw_plus while weight_reps and duration charts still plot", () => {
-  const bwExercise = { label: "Pull-up", metric_type: "bw_plus" as const };
-  assert.equal(
-    e1rmEmptyMessage(bwExercise, null),
-    "Weigh-ins couldn't be loaded, so this estimate isn't available right now.",
-  );
-  assert.equal(
-    e1rmEmptyMessage(bwExercise, []),
-    "Save a weigh-in to estimate this lift: its 1RM counts body weight.",
-  );
-  assert.equal(
-    e1rmEmptyMessage(bwExercise, [{ logged_date: "2026-02-01", weight_kg: null, waist_cm: 84 }]),
-    "Save a weigh-in to estimate this lift: its 1RM counts body weight.",
-  );
-  assert.equal(
-    e1rmEmptyMessage(bwExercise, [{ logged_date: "2026-02-01", weight_kg: 80, waist_cm: null }]),
-    "No set of Pull-up has both a load and reps yet.",
-  );
-  assert.equal(
-    e1rmEmptyMessage({ label: "Incline DB press", metric_type: "weight_reps" }, null),
-    "No set of Incline DB press has both a load and reps yet.",
-  );
-
-  const history = [
-    workout("2026-02-01T10:00:00Z", [
-      lift("incline_db_press", sets(22.5, 8)),
-      lift("pull_up", sets(0, 9), "bw_plus"),
-      timed("copenhagen_plank", [hold(24)]),
-    ], "A"),
-  ];
-  assert.equal(e1rmPoints(history, "incline_db_press", "weight_reps", () => null).length, 1);
-  assert.equal(e1rmPoints(history, "pull_up", "bw_plus", () => null).length, 0);
-  assert.deepEqual(
-    liftPoints(history, "copenhagen_plank", "none").map((p) => p.best),
-    [24],
-  );
 });
 
 test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redirects preserve encoded punctuation", () => {

@@ -515,7 +515,8 @@ Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
 revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
-(#21). Applies ADR-007, ADR-009 and ADR-013.
+(#21); bodyweight lift graphs 2026-12-22 (#20, F12). Applies ADR-007,
+ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -587,18 +588,27 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
   directly (`dots` + `line`, never inventing zero for missing days),
   aligned to the range domain and centred when `All` collapses to one day,
   with a dated latest summary (`Latest 84,5 cm on 19 Dec`).
-- The lift graph (#15): one point per finished workout, the highest
-  estimated one-rep max among its working sets, by Epley (load × (1 + reps
-  / 30); one rep is the load) for every set alike, so load and rep changes
-  stay on one trend. A set needs reps and a load above zero. A bodyweight
-  lift counts the body weight on the workout's local date (the latest
-  weigh-in on or before it, else the first after) plus the load added,
-  and has no points without a weigh-in. Holds plot best seconds. It is
-  computed from history on the server, with no stored column. The header
-  names the latest and best estimates with their sets, and the log below
-  bolds each workout's set behind its point and states its estimate. The
-  exercise lives in the URL (`/history?exercise=…#history`). The logger's
-  PR and records stay per load (ADR-013).
+- The lift graph has at most one point per finished workout, from its
+  eligible working sets, over repeated instances of the exercise; the first
+  of equal sets wins. It is computed from history on the server, with no
+  stored column. The exercise lives in the URL
+  (`/history?exercise=…#history`). The logger's PR and records stay per load
+  (ADR-013).
+  - Load and reps (#15): the highest estimated one-rep max, by Epley (load ×
+    (1 + reps / 30); one rep is the load) for every set alike, so load and
+    rep changes stay on one trend. A set needs reps and a load above zero.
+  - Bodyweight lifts (#20) chart the work at the bar, never body weight, so
+    weigh-ins don't move or remove a point. A set needs reps. Sets at BW (0)
+    plot `Best reps (BW)`; sets with load added plot `Best added load`, reps
+    breaking ties, so more reps at a lighter load don't raise that line.
+    With both, a `BW reps | Weighted` toggle opens on BW reps; with one, that
+    one opens and there is no toggle. Assisted sets and imported sets without
+    a load (`BW ?`) stay in the log only.
+  - Holds plot best seconds, with no header line or bold set. A set needs
+    seconds.
+  - The header names the shown graph's latest and best points with their
+    sets, and the log bolds each workout's set behind its point, adding the
+    estimate for a load-and-reps lift.
 - The exercise picker (#21) is a native select that opens a choice at once,
   with no submit button. `All workouts` comes first, then the logged
   exercises once each under `Workout A`, `Workout B`, `Workout A & B` (slot
@@ -612,9 +622,9 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 - Charts are SVG built from geometry, presentation attributes and classes
   (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
   attribute (B8), each with a text label that states its range and values.
+  The space left of a line chart grows with its widest y label
+  (`yAxisLeft`, F12).
 - Weigh-ins are read in pages like workouts (`readAllPages`). On `/history`,
   `Promise.allSettled` isolates weigh-in read failures (returned `{ ok: false }`
   or rejected) from workouts and access: Body metrics shows an unavailable
-  notice and bodyweight lift charts show an unavailable estimate message
-  instead of prompting for a weigh-in, while Attendance, non-bodyweight
-  charts and dated logs keep working.
+  notice, and everything else on the page keeps working.

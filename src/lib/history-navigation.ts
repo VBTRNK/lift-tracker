@@ -1,9 +1,6 @@
-// Pure URL, history-list visibility, and interim chart-message helpers for
-// the `/`, `/history`, and `/weight` routes (#16, F14). Free of Next.js
-// imports so unit tests drive every branch directly (ADR-011).
-
-import type { LoggedExercise } from "../domain/lift-graph.ts";
-import type { BodyMetric } from "../domain/types.ts";
+// Pure URL and history-list visibility helpers for the `/`, `/history`, and
+// `/weight` routes (#16, F14). Free of Next.js imports so unit tests drive
+// every branch directly (ADR-011).
 
 /** How many finished workouts History lists before "Show all". */
 export const HISTORY_PREVIEW = 20;
@@ -132,24 +129,4 @@ export function selectVisibleWorkouts<T extends { id: string }>(
     missingTarget: false,
     expandedId: expandedWorkoutId,
   };
-}
-
-/**
- * Interim empty-state message for `bw_plus` Epley charts before #20 removes
- * body-weight dependence (R1-1): distinguishes an unavailable metrics read
- * (`metrics === null`) from an empty weigh-in history (`[]`).
- */
-export function e1rmEmptyMessage(
-  exercise: Pick<LoggedExercise, "label" | "metric_type">,
-  metrics: readonly BodyMetric[] | null,
-): string {
-  if (exercise.metric_type === "bw_plus") {
-    if (metrics === null) {
-      return "Weigh-ins couldn't be loaded, so this estimate isn't available right now.";
-    }
-    if (metrics.every((metric) => metric.weight_kg === null)) {
-      return "Save a weigh-in to estimate this lift: its 1RM counts body weight.";
-    }
-  }
-  return `No set of ${exercise.label} has both a load and reps yet.`;
 }

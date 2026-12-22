@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { deleteWeighIn } from "@/app/actions/body-metrics";
 import { LineChart } from "@/components/charts";
 import { NavLink } from "@/components/nav-link";
-import { buttonQuiet } from "@/components/styles";
+import { buttonQuiet, toggleButton } from "@/components/styles";
 import {
   BODY_METRIC_KINDS,
   WEIGHT_RANGES,
@@ -18,8 +18,6 @@ import { roundWeight } from "@/domain/weight";
 
 const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 const errorText = "text-sm font-medium text-red-700 dark:text-red-400";
-const toggleButton =
-  "min-h-[44px] rounded-lg border border-neutral-400 px-3 font-medium aria-pressed:border-2 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:aria-pressed:border-emerald-400 dark:aria-pressed:bg-emerald-950";
 
 /** How many readings the list shows before "Show all". */
 const READINGS_PREVIEW = 10;

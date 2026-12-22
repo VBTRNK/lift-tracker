@@ -1,14 +1,13 @@
 // Exercise history and the lift graph (private plan §4 "Lift graph",
-// ADR-015, #15). Like every function in this folder, these take the whole
+// ADR-015, #15, #20). Like every function in this folder, these take the whole
 // finished history (ADR-007).
 
-import { localDate } from "./attendance.ts";
 import { CATALOGUE } from "./catalogue.ts";
-import { loadKey } from "./decimal.ts";
+import { loadKey, toHundredths } from "./decimal.ts";
 import { catalogueDefinition, customExercises, type ExerciseDefinition } from "./exercises.ts";
 import { compareByStart, setValue, workingSets } from "./history.ts";
 import { ROUTINES } from "./routines.ts";
-import type { MetricType, RoutineKey, Workout } from "./types.ts";
+import type { LoggedSet, RoutineKey, Workout } from "./types.ts";
 
 export type LoggedExercise = ExerciseDefinition & {
   /** Finished workouts that log this exercise. */
@@ -96,49 +95,80 @@ export function estimatedOneRepMax(loadKg: number, reps: number): number {
   return reps === 1 ? loadKg : loadKg * (1 + reps / 30);
 }
 
-export interface E1rmPoint {
+/** The working set behind a workout's point. */
+export interface SetPoint {
   workout_id: string;
   started_at: string;
-  /** The highest estimate among the workout's working sets, in kg. */
-  e1rm: number;
-  /** The set behind it, as logged: for a bodyweight lift, the load added. */
+  /** Its load at hundredths; for a bodyweight lift, the load added. */
   weight_kg: number;
   reps: number;
-  /** Body weight counted in for a bodyweight lift; null otherwise. */
-  body_kg: number | null;
+  /** The set itself, so the dated log marks exactly this one. */
+  set: LoggedSet;
 }
 
 /**
- * One point per finished workout, oldest first: its working set with the
- * highest estimated one-rep max (#15). A set needs reps and a load above
- * zero; a bodyweight lift counts the body weight on the workout's local date
- * plus the load added, and has no points without a weigh-in. A workout
- * without such a set gives no point. Holds have no estimate: see `liftPoints`.
+ * One point per finished workout, oldest first: the best of its working sets
+ * with reps and an `eligible` load, over repeated instances of the exercise.
+ * The first of equal sets wins. A workout without such a set gives no point.
  */
-export function e1rmPoints(
+function bestSets(
   history: readonly Workout[],
   exerciseId: string,
-  metric: MetricType,
-  bodyWeight: (date: string) => number | null,
-): E1rmPoint[] {
-  if (metric === "duration") return [];
-  const points: E1rmPoint[] = [];
+  eligible: (weightKg: number) => boolean,
+  beats: (a: SetPoint, b: SetPoint) => boolean,
+): SetPoint[] {
+  const points: SetPoint[] = [];
   for (const workout of [...history].sort(compareByStart)) {
-    const body = metric === "bw_plus" ? bodyWeight(localDate(workout.started_at)) : null;
-    if (metric === "bw_plus" && body === null) continue;
-    let best: E1rmPoint | null = null;
+    let best: SetPoint | null = null;
     for (const set of workingSets(workout, exerciseId)) {
       if (set.weight_kg === null || set.reps === null || set.reps < 1) continue;
-      const load = metric === "bw_plus" ? body! + set.weight_kg : set.weight_kg;
-      if (load <= 0) continue;
-      const e1rm = estimatedOneRepMax(load, set.reps);
-      if (best === null || e1rm > best.e1rm) {
-        best = { workout_id: workout.id, started_at: workout.started_at, e1rm, weight_kg: set.weight_kg, reps: set.reps, body_kg: body };
-      }
+      const weight_kg = toHundredths(set.weight_kg);
+      if (!eligible(weight_kg)) continue;
+      const point = { workout_id: workout.id, started_at: workout.started_at, weight_kg, reps: set.reps, set };
+      if (best === null || beats(point, best)) best = point;
     }
     if (best !== null) points.push(best);
   }
   return points;
+}
+
+export interface E1rmPoint extends SetPoint {
+  /** The highest estimate among the workout's working sets, in kg. */
+  e1rm: number;
+}
+
+/**
+ * For a lift logged as load and reps: each workout's working set with the
+ * highest estimated one-rep max (#15). A set needs reps and a load above zero.
+ */
+export function e1rmPoints(history: readonly Workout[], exerciseId: string): E1rmPoint[] {
+  const e1rm = (point: SetPoint) => estimatedOneRepMax(point.weight_kg, point.reps);
+  return bestSets(history, exerciseId, (kg) => kg > 0, (a, b) => e1rm(a) > e1rm(b)).map((point) => ({
+    ...point,
+    e1rm: e1rm(point),
+  }));
+}
+
+/** A bodyweight lift's two graphs: sets at BW exactly, and sets with load added. */
+export type BodyweightSeries = "bw" | "weighted";
+
+/** More load added wins, then more reps. At BW the load is always 0, so reps decide. */
+export function beatsBodyweightSet(a: SetPoint, b: SetPoint): boolean {
+  return a.weight_kg > b.weight_kg || (a.weight_kg === b.weight_kg && a.reps > b.reps);
+}
+
+/**
+ * For a bodyweight lift: each workout's best working set at BW, or with load
+ * added (#20). Body weight plays no part. Assisted sets and sets without a
+ * recorded load are in neither.
+ */
+export function bodyweightPoints(
+  history: readonly Workout[],
+  exerciseId: string,
+  series: BodyweightSeries,
+): SetPoint[] {
+  const eligible = (kg: number) => (series === "bw" ? kg === 0 : kg > 0);
+  return bestSets(history, exerciseId, eligible, beatsBodyweightSet);
 }
 
 export interface LiftPoint {
