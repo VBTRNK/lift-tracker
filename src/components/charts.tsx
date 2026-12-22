@@ -2,7 +2,7 @@
 // classes only: no `style` attribute, so the nonce-only CSP holds (B8,
 // ADR-015). No hooks, so server and client components can both render them.
 
-import { linearScale, pathWithGaps, px } from "@/domain/chart";
+import { isolatedLinePoints, linearScale, pathWithGaps, px } from "@/domain/chart";
 
 const WIDTH = 360;
 const TEXT = "fill-neutral-600 dark:fill-neutral-400";
@@ -48,6 +48,10 @@ export function LineChart({
   const bottom = height - 24;
   const x = linearScale(xDomain, [left, right]);
   const y = linearScale([yTicks[0], yTicks[yTicks.length - 1]], [bottom, top]);
+  const pathD = line
+    ? pathWithGaps(line.map((point) => ({ x: x(point.x), y: point.y === null ? null : y(point.y) })))
+    : "";
+  const isolated = line ? isolatedLinePoints(line, dots) : [];
   return (
     <svg viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={label} className="h-auto w-full" fontSize={12}>
       <text x={4} y={12} className={TEXT}>
@@ -72,9 +76,9 @@ export function LineChart({
           {tick.text}
         </text>
       ))}
-      {line ? (
+      {pathD !== "" ? (
         <path
-          d={pathWithGaps(line.map((point) => ({ x: x(point.x), y: point.y === null ? null : y(point.y) })))}
+          d={pathD}
           fill="none"
           strokeWidth={2.5}
           strokeLinejoin="round"
@@ -82,6 +86,17 @@ export function LineChart({
           className={INK}
         />
       ) : null}
+      {isolated.map((point, i) => (
+        <circle
+          key={i}
+          cx={px(x(point.x))}
+          cy={px(y(point.y))}
+          r={dotRadius + 0.5}
+          fill="none"
+          strokeWidth={2}
+          className={INK}
+        />
+      ))}
       {dots.map((dot, i) => (
         <circle key={i} cx={px(x(dot.x))} cy={px(y(dot.y))} r={dotRadius} className={DOT} />
       ))}

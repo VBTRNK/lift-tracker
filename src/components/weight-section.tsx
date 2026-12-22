@@ -1,13 +1,19 @@
 "use client";
 
-import { useId, useState, useTransition, type FormEvent } from "react";
-import { saveWeighIn } from "@/app/actions/body-metrics";
+import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { clearWeighInMetric, saveWeighIn } from "@/app/actions/body-metrics";
 import { NavLink } from "@/components/nav-link";
 import { buttonPrimary, buttonQuiet } from "@/components/styles";
-import type { WeighInErrors } from "@/domain/body-metrics";
+import type { BodyMetricKind, WeighInErrors } from "@/domain/body-metrics";
 import { formatCalendarDate, formatDay, formatDecimal } from "@/domain/format";
 import type { BodyMetric } from "@/domain/types";
 import { rollingAverage, roundWeight } from "@/domain/weight";
+import {
+  canClearStoredMetric,
+  clearMetricFeedback,
+  isWeighInFormLocked,
+  type PendingWeighInAction,
+} from "@/lib/body-metrics-actions";
 
 // focus-within: a date input passes focus to an inner field, so neither
 // :focus nor :focus-visible matches it in Chromium.
@@ -24,9 +30,10 @@ function describe(metric: BodyMetric): string {
 }
 
 /**
- * Fast weigh-in check-in on `/weight` (#16, Decisions 1b-A & 1c-B, ADR-015):
- * latest summary, quick blank-means-keep form staying on `/weight` after save,
- * and a direct link to `/history#body-metrics` for trend & readings review.
+ * Fast weigh-in check-in on `/weight` (#16, F6, Decisions 1b-A & 1c-B,
+ * ADR-015): latest summary, quick blank-means-keep form staying on `/weight`
+ * after save, race-safe clear-one-metric buttons when both metrics are stored
+ * on the selected date, and a direct link to `/history#body-metrics`.
  */
 export function WeightCheckIn({ today, metrics }: { today: string; metrics: BodyMetric[] }) {
   const [date, setDate] = useState(today);
@@ -34,38 +41,74 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
   const [waist, setWaist] = useState("");
   const [errors, setErrors] = useState<WeighInErrors>({});
   const [message, setMessage] = useState<string | null>(null);
-  const [saving, startSaving] = useTransition();
+  const [pendingAction, setPendingAction] = useState<PendingWeighInAction>(null);
+  const [transitionPending, startTransition] = useTransition();
+  const inFlightRef = useRef(false);
   const ids = useId();
 
+  const busy = isWeighInFormLocked(pendingAction, transitionPending);
   const stored = metrics.find((metric) => metric.logged_date === date);
+  const canClearBoth = canClearStoredMetric(stored);
   const latest = [...metrics].reverse().find((metric) => metric.weight_kg !== null);
   const [todayTrend] = rollingAverage(metrics, today, today);
 
-  // The form is locked while a save is pending (S5-R2). Clearing
-  // after success still only empties a field that holds what was sent.
+  // Date, value inputs, Save, and Clear buttons stay locked while either a
+  // save or a clear is in flight so responses always match the shown date (R1-4).
   function save(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (inFlightRef.current || busy) return;
+    inFlightRef.current = true;
     const sent = { date, weight, waist };
     setMessage(null);
-    startSaving(async () => {
-      let result: Awaited<ReturnType<typeof saveWeighIn>>;
+    setPendingAction("save");
+    startTransition(async () => {
       try {
-        result = await saveWeighIn(sent);
-      } catch {
-        result = { status: "error" };
+        let result: Awaited<ReturnType<typeof saveWeighIn>>;
+        try {
+          result = await saveWeighIn(sent);
+        } catch {
+          result = { status: "error" };
+        }
+        if (result.status === "saved") {
+          setErrors({});
+          setWeight((current) => (current === sent.weight ? "" : current));
+          setWaist((current) => (current === sent.waist ? "" : current));
+          setMessage(`Saved for ${formatCalendarDate(result.date)}.`);
+        } else if (result.status === "invalid") {
+          setErrors(result.errors);
+        } else if (result.status === "denied") {
+          setErrors({ form: "Sign in again to save this weigh-in." });
+        } else {
+          setErrors({ form: "Couldn't save it. Check the connection and try again." });
+        }
+      } finally {
+        inFlightRef.current = false;
+        setPendingAction(null);
       }
-      if (result.status === "saved") {
-        setErrors({});
-        setWeight((current) => (current === sent.weight ? "" : current));
-        setWaist((current) => (current === sent.waist ? "" : current));
-        setMessage(`Saved for ${formatCalendarDate(result.date)}.`);
-      } else if (result.status === "invalid") {
-        setErrors(result.errors);
-      } else if (result.status === "denied") {
-        setErrors({ form: "Sign in again to save this weigh-in." });
-      } else {
-        setErrors({ form: "Couldn't save it. Check the connection and try again." });
+    });
+  }
+
+  function clear(metric: BodyMetricKind, expectedValue: number) {
+    if (inFlightRef.current || busy) return;
+    inFlightRef.current = true;
+    const sentDate = date;
+    setMessage(null);
+    setPendingAction(metric === "weight" ? "clear-weight" : "clear-waist");
+    startTransition(async () => {
+      try {
+        let result: Awaited<ReturnType<typeof clearWeighInMetric>>;
+        try {
+          result = await clearWeighInMetric(sentDate, metric, expectedValue);
+        } catch {
+          result = { status: "error" };
+        }
+        const feedback = clearMetricFeedback(result);
+        if (feedback.clearErrors) setErrors({});
+        else if (feedback.formError) setErrors({ form: feedback.formError });
+        setMessage(feedback.message);
+      } finally {
+        inFlightRef.current = false;
+        setPendingAction(null);
       }
     });
   }
@@ -82,7 +125,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
         </p>
       ) : null}
       <form onSubmit={save} noValidate className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700">
-        <fieldset disabled={saving} className="m-0 grid min-w-0 grid-cols-[1.4fr_1fr_1fr] gap-2 border-0 p-0">
+        <fieldset disabled={busy} className="m-0 grid min-w-0 grid-cols-[1.4fr_1fr_1fr] gap-2 border-0 p-0">
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium">Date</span>
             <input
@@ -96,6 +139,9 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
               onChange={(event) => {
                 setDate(event.target.value);
                 setMessage(null);
+                setErrors((current) =>
+                  current.date || current.form ? { ...current, date: undefined, form: undefined } : current,
+                );
               }}
             />
           </label>
@@ -137,9 +183,31 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
         )}
         {/* A save names only the fields typed, so a blank one keeps that day's value (B7). */}
         {stored ? (
-          <p id={`${ids}-stored`} className={muted}>
-            {formatCalendarDate(date)} has {describe(stored)}. A blank field keeps it.
-          </p>
+          <div className="flex flex-col gap-1">
+            <p id={`${ids}-stored`} className={muted}>
+              {formatCalendarDate(date)} has {describe(stored)}. A blank field keeps it.
+            </p>
+            {canClearBoth ? (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={`${buttonQuiet} text-sm`}
+                  disabled={busy}
+                  onClick={() => clear("weight", stored.weight_kg!)}
+                >
+                  {pendingAction === "clear-weight" ? "Clearing weight…" : "Clear weight"}
+                </button>
+                <button
+                  type="button"
+                  className={`${buttonQuiet} text-sm`}
+                  disabled={busy}
+                  onClick={() => clear("waist", stored.waist_cm!)}
+                >
+                  {pendingAction === "clear-waist" ? "Clearing waist…" : "Clear waist"}
+                </button>
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {errors.form ? (
           <p role="alert" className={errorText}>
@@ -151,8 +219,8 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
             {message}
           </p>
         ) : null}
-        <button type="submit" className={`${buttonPrimary} self-start`} disabled={saving}>
-          {saving ? "Saving…" : "Save weigh-in"}
+        <button type="submit" className={`${buttonPrimary} self-start`} disabled={busy}>
+          {pendingAction === "save" ? "Saving…" : "Save weigh-in"}
         </button>
       </form>
       <NavLink href="/history#body-metrics" className={`${buttonQuiet} self-start`} pendingLabel="Opening History…">

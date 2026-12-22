@@ -513,8 +513,8 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
 
 Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
 revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
-and history links revised 2026-12-20 (#16, F14). Applies ADR-007, ADR-009
-and ADR-013.
+and history links revised 2026-12-20 (#16, F14); waist trend and clearing
+one metric added 2026-12-21 (#40, F6). Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -527,23 +527,26 @@ and ADR-013.
     `saved` via `history.replaceState` (preserving hash and other params) so
     reloads and Back/Forward do not replay it.
   - `/history`: Attendance (Week, Month, Year), Body metrics (`#body-metrics`,
-    with the weight trend visible directly above the swipe-to-delete list),
-    and Lift progress & Workouts (`#history`). Collapsed workout rows show
-    floored duration (`<1m`, `42m`, `1h 15m`) beside set count, omitting
-    duration for zero-length Strong imports (`ended_at === started_at`,
-    `src/import/strong.ts`). Filtered exercise rows link directly to their
-    full session (`/history?workout=<id>#workout-<id>`), which opens
-    bounded beside the 20-workout preview (or shows a fallback notice if
-    missing) when `exercise` is absent; blocked Repeat offers a direct
-    `Resume workout` link to `/workout`.
+    with the `Weight | Waist` trend visible directly above the
+    swipe-to-delete list), and Lift progress & Workouts (`#history`).
+    Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
+    beside set count, omitting duration for zero-length Strong imports
+    (`ended_at === started_at`, `src/import/strong.ts`). Filtered exercise
+    rows link directly to their full session
+    (`/history?workout=<id>#workout-<id>`), which opens bounded beside the
+    20-workout preview (or shows a fallback notice if missing) when
+    `exercise` is absent; blocked Repeat offers a direct `Resume workout`
+    link to `/workout`.
   - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
-    blank-means-keep form staying on `/weight` after save, and a link to
-    `/history#body-metrics`; reads only `body_metrics` with no workout reads.
+    blank-means-keep form staying on `/weight` after save, clear-one-metric
+    buttons when both weight and waist are stored on the selected date, and
+    a link to `/history#body-metrics`; reads only `body_metrics` with no
+    workout reads.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` (when `saved`), `checkFinish` (when `saved`, still
   zero DB writes) and `deleteWorkout` revalidate `/`, `/history` and
-  `/workout`; `saveWeighIn` and `deleteWeighIn` revalidate `/weight` and
-  `/history`.
+  `/workout`; `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when
+  `cleared` or `stale`) revalidate `/weight` and `/history`.
 - Attendance counts every source (ADR-007's function) by Week, Month or
   Year, switched on the device. Only the chart shows: the last 12 periods,
   empty ones read 0, and the current one is a dashed bar (its text label
@@ -556,16 +559,33 @@ and ADR-013.
   (older two-decimal weights show rounded to one); a date after today in
   Europe/Amsterdam is refused. There is no Edit: picking a date that has a
   reading shows it as placeholders, and a save names only what is typed,
-  so it never writes back a value another tab has changed since. While a
-  save is pending the fields are locked. To clear one field, delete the
-  day and enter it again. A weigh-in row on `/history` swipes left to show
-  Delete, and tapping it deletes (the swipe is the confirmation, D3 as
-  revised): the row is a horizontal scroll-snap strip, so the gesture needs
-  no script or inline style, and Tab reaches Delete and scrolls it into view.
-- The weight trend shows daily dots and the 7-calendar-day rolling average
-  over 30D, 90D, 6M or All, ending today. Readings before the range feed
-  its first days; a day without one in its window is a break in the line,
-  never zero. Waist is listed, not drawn.
+  so it never writes back a value another tab has changed since. When a
+  selected date has both weight and waist stored, `/weight` offers `Clear
+  weight` and `Clear waist` (`clearWeighInMetric`): an atomic conditional
+  `UPDATE` matches the raw stored numeric value (including two-decimal
+  legacy weights) and requires the sibling column to stay non-null so
+  concurrent clears or replacement saves never breach
+  `body_metrics_one_value` (ADR-007) or erase a newer reading; stale clears
+  revalidate and show the refreshed day. Date, value inputs, Save and Clear
+  buttons stay locked together while any save or clear is in flight. When
+  only one metric is stored, Clear buttons stay hidden and deleting the day
+  happens on `/history`: a weigh-in row swipes left to show Delete, and
+  tapping it deletes (the swipe is the confirmation, D3 as revised) via a
+  horizontal scroll-snap strip with no script or inline style, while Tab
+  reaches Delete and scrolls it into view.
+- Body metrics toggles between `Weight` and `Waist` in the card header,
+  sharing `30D`, `90D`, `6M` or `All` ending today (Europe/Amsterdam), with
+  `All` starting at the earliest reading for the selected metric (or today
+  when none exists) and concise empty states (`No weight data.` / `No waist
+  data.`). `Weight` shows daily dots and the 7-calendar-day rolling average
+  (readings up to six days before the range feed its first days; an
+  isolated single-day carried-in average with no observed dot renders as a
+  hollow SVG ring marker and is named separately from observed weigh-ins in
+  the SVG `aria-label`; a day without a reading in its window is a break in
+  the line, never zero). `Waist` plots actual logged `cm` readings connected
+  directly (`dots` + `line`, never inventing zero for missing days),
+  aligned to the range domain and centred when `All` collapses to one day,
+  with a dated latest summary (`Latest 84,5 cm on 19 Dec`).
 - The lift graph (#15): one point per finished workout, the highest
   estimated one-rep max among its working sets, by Epley (load × (1 + reps
   / 30); one rep is the load) for every set alike, so load and rep changes
