@@ -514,7 +514,8 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
 Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
 revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
-one metric added 2026-12-21 (#40, F6). Applies ADR-007, ADR-009 and ADR-013.
+one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
+(#21). Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -598,6 +599,16 @@ one metric added 2026-12-21 (#40, F6). Applies ADR-007, ADR-009 and ADR-013.
   bolds each workout's set behind its point and states its estimate. The
   exercise lives in the URL (`/history?exercise=…#history`). The logger's
   PR and records stay per load (ADR-013).
+- The exercise picker (#21) is a native select that opens a choice at once,
+  with no submit button. `All workouts` comes first, then the logged
+  exercises once each under `Workout A`, `Workout B`, `Workout A & B` (slot
+  and variant order, every variant and the optional slot included) and
+  `Other` (by name); empty groups are left out and labels shared across
+  groups show their unit (`groupLoggedExercises`). The URL owns the choice,
+  so Back and Forward move the select too; a new choice drops `workout` and
+  `history=all`. A full-session link and the expanded list already show
+  `All workouts`, which can't be chosen again, so both offer `Show recent`
+  (`/history#history`) beside the heading.
 - Charts are SVG built from geometry, presentation attributes and classes
   (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
   attribute (B8), each with a text label that states its range and values.

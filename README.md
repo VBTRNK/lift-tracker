@@ -17,9 +17,10 @@ year, shows Weight (7-day rolling average) and Waist trends (30 days, 90
 days, 6 months or everything) above the swipe-to-delete weigh-ins list, and
 lists finished workouts with duration (omitted on zero-length Strong
 imports) and set count: each can be deleted, custom sessions
-can be repeated, and choosing an exercise charts its estimated one-rep max
-per workout (best seconds for holds) above a dated log linking back to each
-full session. Weight (`/weight`) takes a quick weigh-in (weight, waist or
+can be repeated, and choosing an exercise (grouped by Workout A, B, both
+or other) charts its estimated one-rep max per workout (best seconds for
+holds) above a dated log linking back to each full session. Weight
+(`/weight`) takes a quick weigh-in (weight, waist or
 both, one per day, blank fields kept, or clear one field when both are
 stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
