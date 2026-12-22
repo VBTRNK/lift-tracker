@@ -72,6 +72,44 @@ export function parseWeighIn(input: WeighInInput, today: string): WeighInParse {
   return { ok: true, value };
 }
 
+export type BodyMetricKind = "weight" | "waist";
+
+export const BODY_METRIC_KINDS: readonly { id: BodyMetricKind; label: string }[] = [
+  { id: "weight", label: "Weight" },
+  { id: "waist", label: "Waist" },
+];
+
+export function isBodyMetricKind(value: unknown): value is BodyMetricKind {
+  return value === "weight" || value === "waist";
+}
+
+export interface ClearMetricRequest {
+  date: string;
+  metric: BodyMetricKind;
+  expectedValue: number;
+}
+
+/**
+ * Validates the arguments for clearing one metric on a two-metric day (F6,
+ * R1-4). `expectedValue` must match the raw stored numeric precision: up to 2
+ * decimals for weight (legacy `numeric(5, 2)`) and up to 1 decimal for waist
+ * (`numeric(5, 1)`).
+ */
+export function parseClearMetricRequest(
+  date: unknown,
+  metric: unknown,
+  expectedValue: unknown,
+): ClearMetricRequest | null {
+  if (typeof date !== "string" || !isCalendarDate(date)) return null;
+  if (!isBodyMetricKind(metric)) return null;
+  if (typeof expectedValue !== "number" || !Number.isFinite(expectedValue)) return null;
+  const max = metric === "weight" ? MAX_WEIGHT_KG : MAX_WAIST_CM;
+  if (expectedValue <= 0 || expectedValue > max) return null;
+  const decimals = metric === "weight" ? 2 : 1;
+  if (Number(expectedValue.toFixed(decimals)) !== expectedValue) return null;
+  return { date, metric, expectedValue };
+}
+
 export type WeightRange = "30d" | "90d" | "6m" | "all";
 
 export const WEIGHT_RANGES: readonly { id: WeightRange; label: string }[] = [
@@ -91,11 +129,17 @@ function monthsBack(date: string, months: number): string {
 }
 
 /**
- * The first date a range shows, ending today: 30D and 90D count today as one
- * of their days, 6M starts the day after the same date six months ago, and
- * All starts at the first weight reading (today when there is none).
+ * The first inclusive calendar date (Europe/Amsterdam) a range shows, ending
+ * today: 30D and 90D count today as one of their days, 6M starts the day after
+ * the same date six months ago, and All starts at the first reading for the
+ * selected metric (falling back to today when none exists).
  */
-export function rangeStart(range: WeightRange, today: string, metrics: readonly BodyMetric[]): string {
+export function rangeStart(
+  range: WeightRange,
+  today: string,
+  metrics: readonly BodyMetric[],
+  metric: BodyMetricKind = "weight",
+): string {
   switch (range) {
     case "30d":
       return addDays(today, -29);
@@ -104,9 +148,11 @@ export function rangeStart(range: WeightRange, today: string, metrics: readonly 
     case "6m":
       return monthsBack(today, 6);
     case "all": {
+      const hasValue = (row: BodyMetric) =>
+        metric === "waist" ? row.waist_cm !== null : row.weight_kg !== null;
       const first = metrics
-        .filter((metric) => metric.weight_kg !== null)
-        .reduce<string | null>((min, metric) => (min === null || metric.logged_date < min ? metric.logged_date : min), null);
+        .filter(hasValue)
+        .reduce<string | null>((min, row) => (min === null || row.logged_date < min ? row.logged_date : min), null);
       return first === null || first > today ? today : first;
     }
   }

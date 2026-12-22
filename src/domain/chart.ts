@@ -44,18 +44,51 @@ export function px(value: number): number {
 /**
  * An SVG path through the points in order. A `null` y breaks the line: the
  * next point starts a new segment, so a gap is drawn as a gap, never as zero.
- * A segment of one point draws nothing; draw dots for single readings.
+ * A segment of one point draws nothing; draw dots (or hollow markers for
+ * isolated carried-in averages) for single points.
  */
 export function pathWithGaps(points: readonly { x: number; y: number | null }[]): string {
   const parts: string[] = [];
+  let start: { x: number; y: number } | null = null;
   let open = false;
   for (const point of points) {
     if (point.y === null) {
+      start = null;
       open = false;
       continue;
     }
-    parts.push(`${open ? "L" : "M"}${px(point.x)} ${px(point.y)}`);
-    open = true;
+    if (start === null) {
+      start = { x: point.x, y: point.y };
+      continue;
+    }
+    if (!open) {
+      parts.push(`M${px(start.x)} ${px(start.y)}`);
+      open = true;
+    }
+    parts.push(`L${px(point.x)} ${px(point.y)}`);
   }
   return parts.join(" ");
+}
+
+/**
+ * Non-null points in `line` whose immediate neighbors are `null` or out of
+ * bounds (so `pathWithGaps` draws no stroke) and that have no observed dot at
+ * the same `x` (R2-2).
+ */
+export function isolatedLinePoints(
+  line: readonly { x: number; y: number | null }[],
+  dots: readonly { x: number; y: number }[],
+): { x: number; y: number }[] {
+  const dotXs = new Set(dots.map((dot) => dot.x));
+  const isolated: { x: number; y: number }[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const point = line[i];
+    if (point.y === null) continue;
+    const prevNull = i === 0 || line[i - 1].y === null;
+    const nextNull = i === line.length - 1 || line[i + 1].y === null;
+    if (prevNull && nextNull && !dotXs.has(point.x)) {
+      isolated.push({ x: point.x, y: point.y });
+    }
+  }
+  return isolated;
 }

@@ -13,14 +13,15 @@ resumes a workout in progress on this device first; otherwise it suggests
 Workout A or B, whichever didn't come last, offers the other one and a
 custom workout, and remembers each preset's variant choices (such as the
 dip) from history. History (`/history`) counts attendance by week, month or
-year, shows the 7-day rolling weight trend (30 days, 90 days, 6 months or
-everything) above the swipe-to-delete weigh-ins list, and lists finished
-workouts with duration (omitted on zero-length Strong imports) and set count:
-each can be deleted, custom sessions
+year, shows Weight (7-day rolling average) and Waist trends (30 days, 90
+days, 6 months or everything) above the swipe-to-delete weigh-ins list, and
+lists finished workouts with duration (omitted on zero-length Strong
+imports) and set count: each can be deleted, custom sessions
 can be repeated, and choosing an exercise charts its estimated one-rep max
 per workout (best seconds for holds) above a dated log linking back to each
 full session. Weight (`/weight`) takes a quick weigh-in (weight, waist or
-both, one per day, blank fields kept) with the latest reading and 7-day
+both, one per day, blank fields kept, or clear one field when both are
+stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
 prefills loads from the last time (the first A and the first B start
 blank), adds catalogue or custom exercises, keeps every edit on the device
