@@ -14,6 +14,15 @@ import { clampRest, parseStoredDraft, type LocalDraft } from "../domain/draft.ts
 
 /** Per user, the newest copy storage refused, and the revision it was to replace (null: none). */
 const memory = new Map<string, { draft: LocalDraft; base: number | null }>();
+const listeners = new Set<() => void>();
+
+/** Calls back after every write or removal that may change `hasUnstoredDraft()`. */
+export function subscribeUnstoredDraft(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 /** Whether a workout's newest copy is only in this tab, so a full page load would lose it. */
 export function hasUnstoredDraft(): boolean {
@@ -40,8 +49,10 @@ function onBeforeUnload(event: Event): void {
 
 /** Keeps the browser's "Leave site?" prompt on only while there may be something to lose. */
 function setMemory(userId: string, kept: { draft: LocalDraft; base: number | null } | null): void {
+  const before = memory.size;
   if (kept) memory.set(userId, kept);
   else memory.delete(userId);
+  if (kept || memory.size !== before) for (const listener of [...listeners]) listener();
   // Node, in the unit tests, has no global event target.
   if (typeof globalThis.addEventListener !== "function") return;
   if (memory.size > 0) globalThis.addEventListener("beforeunload", onBeforeUnload);

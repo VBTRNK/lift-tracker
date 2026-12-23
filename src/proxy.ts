@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { buildContentSecurityPolicy, createNonce } from "@/lib/csp";
 import { updateSession } from "@/lib/supabase/proxy";
 
@@ -16,7 +16,12 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", contentSecurityPolicy);
 
-  const response = await updateSession(request, requestHeaders);
+  // The browser checks the worker's script beside a page load: only one of the
+  // two may refresh the session.
+  const response =
+    request.nextUrl.pathname === "/sw.js"
+      ? NextResponse.next({ request: { headers: requestHeaders } })
+      : await updateSession(request, requestHeaders);
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
   // Personal data must never be cached by browsers or intermediaries (ADR-003).
   response.headers.set("Cache-Control", "private, no-store");

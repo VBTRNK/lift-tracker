@@ -27,7 +27,8 @@ Date: 2026-12-18
 
 ## ADR-002 — Stack and where the CSP lives
 
-Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30)
+Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30); the
+offline copy and its worker added 2026-12-23 (#38)
 
 - Stack: Next.js 16.5 (App Router), React 19.3, TypeScript strict, Tailwind
   CSS 4, ESLint (`eslint-config-next`), Node 24, set up as in
@@ -48,12 +49,45 @@ Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30)
 - The root layout renders per request so Next.js can put the nonce on its
   scripts; the app has its own 404 page because the built-in one uses inline
   styles. Every response is `Cache-Control: private, no-store`.
+- One page is kept on the phone (#38): `/offline`, whose HTML is the same for
+  everyone and holds no data. After each verified render of `/`,
+  `src/lib/offline.ts` fetches it without credentials and puts it, with its
+  build files, in a cache named `lt-shell-<build>-<time>`: the files first,
+  the page last, so a cache without the page is incomplete and never used.
+  When a file fails, the refresh stops the others, waits until none can write
+  any more and removes its cache. Two builds are kept, so a page still open on
+  the older one keeps its files. One browser lock covers all of it, failure
+  included.
+- `public/sw.js`, hand-written, handles two things: build files (a complete
+  copy, else the network) and page loads except `/login` (the network, and
+  after a failure or 5 seconds without headers a redirect to
+  `/offline#<path>`). It caches nothing itself. A stream that has started is
+  never cut off, and without a complete copy there is no limit. The proxy
+  leaves the session alone on `/sw.js`, which the browser checks beside a
+  page load.
+- The policy is unchanged. The cached page keeps the header it came with, so
+  its nonce repeats across offline loads: acceptable for fixed, anonymous
+  HTML without user input.
+- Undoing it takes more than a revert, because the worker stays installed and
+  old windows keep writing. The rollback PR keeps ADR-009's list and
+  ADR-013's draft rules, and does two things. `/` first sets
+  `lift-tracker:offline:off` to `1`, which every snapshot write and refresh
+  checks, then inside the lock `lift-tracker:offline` removes every
+  `lift-tracker:offline:v1:*` key and every `lt-shell-*` cache.
+  `public/sw.js` becomes the two lines below. A later return uses version 2
+  of the keys.
+
+  ```js
+  self.addEventListener("install", () => self.skipWaiting());
+  self.addEventListener("activate", (event) => event.waitUntil(self.registration.unregister()));
+  ```
 - `agentRules: false` in `next.config.ts`: otherwise `next dev` appends a
   managed block to `AGENTS.md`.
 
 ## ADR-003 — Owner-only data, no secret key
 
-Date: 2026-12-18 (scaffold; owner's Decision 1: A)
+Date: 2026-12-18 (scaffold; owner's Decision 1: A); the copy on the phone
+added 2026-12-23 (#38)
 
 - App data is private to its owner: every table in `lift_tracker` has a user
   column tied to `auth.uid()`, and RLS lets only that user select, insert,
@@ -63,6 +97,17 @@ Date: 2026-12-18 (scaffold; owner's Decision 1: A)
   ownership, and a key that bypasses RLS would only add risk.
 - Personal data never enters this public repo; real imports are handled
   outside it, later.
+- Personal data on the phone: the draft, and one snapshot for use without
+  signal (`lift-tracker:offline:v1:<session id>`,
+  `src/lib/offline-snapshot.ts`). It holds the user id, the session id and
+  what Home and the logger show (past sets, records, exercise names), and no
+  notes, workout titles or weigh-ins. Only a verified render of `/` writes
+  it, and the end of its session removes it (ADR-009). It is not encrypted:
+  the phone's own lock protects it, as it does the draft.
+- The snapshot carries the time its history read began. A read that began
+  after a save contains it, so the later start wins, whichever answer arrives
+  last. Two servers' clocks can disagree by a little; the next Home corrects
+  that.
 - Consequence: `.env.example` lists only the URL and publishable key. Who
   may use the app: ADR-005.
 
@@ -166,10 +211,14 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
 ## ADR-008 — Finish, recovery and deleting finished data
 
 Date: 2026-12-18 (#7, owner's D3); weigh-in deletion revised 2026-12-19 (#7,
-S7, ADR-015); when a finish unlocks revised 2026-12-23 (#38)
+S7, ADR-015); when a finish unlocks, and drafts without signal, revised
+2026-12-23 (#38)
 
 - A draft lives in owner-scoped localStorage, keyed by the server-verified
-  user id, and is restored only after that check.
+  user id, and is restored only after that check. Without signal, `/offline`
+  takes the id from the snapshot (ADR-003), which only a verified render
+  wrote; once its session has ended here there is no snapshot, and no draft
+  opens.
 - On Finish the client freezes the submission (`id`, `started_at`,
   `ended_at`, payload) and stores it before sending. A retry, also after a
   reload, sends exactly that submission; the draft is locked meanwhile.
@@ -193,6 +242,10 @@ S7, ADR-015); when a finish unlocks revised 2026-12-23 (#38)
   answer, `Try again` loads the page again, which ends a hung request (Next.js
   would queue a second one behind it) and sends the same finish once. A late
   "saved" still counts, and nothing reloads by itself.
+- `/offline` sends nothing, because its code can be older than the live app.
+  There, Finish, `Try again` and a storage retry only load `/workout` once
+  the finish is stored, and the live page sends it. One workout waits at a
+  time: the single draft slot.
 - Finished workouts are never edited (no `UPDATE` policy). A wrong one is
   deleted behind one confirmation that states the effect on Previous,
   records and attendance, with Cancel beside Delete (D3). Swipe a weigh-in to
@@ -218,7 +271,16 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   `src/lib/signed-out.ts`) and never removes an entry, so signing out B can't
   let A back in. `Sign out` adds its session before the request is sent;
   `/login`, `No access` and a Server Action's "signed out" or "no access" add
-  the one they are about.
+  the one they are about. Once listed, a session's snapshot (ADR-003) is
+  removed at once, without the lock: it has its own key, so another session's
+  is never touched, and a write that crosses it finds the session listed and
+  removes its own. On a full phone the removal makes the room to list it, and
+  is repeated if a late write takes that room first. A write removes other
+  sessions' snapshots only once its own is stored and its session still live.
+- `/login` can find nobody signed in without knowing whose session that was.
+  If the phone still has a snapshot, it asks again with `/login?was=<its
+  session>`: nobody signed in now means that session is over too, and anyone
+  signed in goes on to Home.
 - `SessionGate` wraps every owner page. It shows nothing until its script has
   read the list, then watches it: a listed session's page, open or arriving
   late, is replaced by "Signed out." and `Sign in`. The draft writers check
@@ -247,6 +309,7 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   memory can't be stored once its session has ended elsewhere, in another tab
   included. A session refreshed by a request that
   answers after a newer sign-in can still replace that one's cookies.
+  Without signal, `Sign in` shows the browser's own error page.
 - The proxy refreshes claims and never redirects; pages and actions enforce
   auth themselves.
 - Production `style-src` is nonce-only (ADR-002), which blocks `style`
@@ -393,7 +456,8 @@ ADR-003, ADR-005 and ADR-007.
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
 S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
-unstored drafts revised 2026-12-23 (#38). Applies ADR-007 and ADR-008.
+unstored drafts revised, and use without signal added, 2026-12-23 (#38).
+Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
@@ -419,6 +483,27 @@ unstored drafts revised 2026-12-23 (#38). Applies ADR-007 and ADR-008.
 - The in-memory copy counts only while storage still holds what it was to
   replace, so a move never stores over, or brings back, a workout another
   tab changed, finished or discarded.
+- Without signal (#38), `/offline` shows the same Home and logger from the
+  snapshot (ADR-003): start, resume, log and finish. `#/` is Home and
+  `#/workout` the logger; moves between them change only the hash. Any other
+  page says "No connection." with `Retry`, and `src/lib/offline-path.ts`
+  accepts only the app's own paths. It calls no Server Action, never goes
+  back to a live page by itself, and offers no Sign out. A draft it can't
+  read gets `Retry` only, because the live version may read it.
+- A refused connection gets there by itself: Next.js falls back to a full
+  page load, which the worker answers. `src/app/error.tsx` does the same when
+  the connection drops while the next page's build files are being
+  preloaded, but only after a move inside the app, so it can't loop. For one
+  that hangs, `Open offline`
+  appears after 5 seconds on the loading screens of `/` and `/workout`, and
+  beside Start, Resume, Repeat and `← Home` while they are pending; the move
+  itself keeps going. It shows only while `offlineReady()` holds: a snapshot,
+  a complete cached page, and no workout that is only in this tab's memory.
+  The check runs in the root layout and marks `<html>`, and the stylesheet
+  does the timing, because a stalled page's loading screen runs no effects.
+- `SNAPSHOT_VERSION` goes up with any change to the props of Home or the
+  logger that an older cached page can't show. The page then has no snapshot
+  until it is refreshed too.
 - Several tabs may hold the draft. Each stored write carries a revision
   and lands only over the revision that tab last stored; a new draft never
   replaces one that exists, and a clear (discard, or the end of a saved

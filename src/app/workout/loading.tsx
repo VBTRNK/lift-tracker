@@ -1,4 +1,5 @@
 import { NavLink } from "@/components/nav-link";
+import { OpenOffline } from "@/components/offline-mode";
 import { buttonQuiet } from "@/components/styles";
 
 /**
@@ -19,6 +20,7 @@ export default function WorkoutLoading() {
           Opening workout…
         </p>
       </header>
+      <OpenOffline to="/workout" />
       <div
         aria-hidden="true"
         className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"

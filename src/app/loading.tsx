@@ -1,3 +1,4 @@
+import { OpenOffline } from "@/components/offline-mode";
 import { PageShell } from "@/components/page-shell";
 
 /**
@@ -11,6 +12,7 @@ export default function Loading() {
         <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">
           Loading…
         </p>
+        <OpenOffline to="/" />
         <div
           aria-hidden="true"
           className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"

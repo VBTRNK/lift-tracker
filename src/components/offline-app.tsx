@@ -1,0 +1,112 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { HomePrimary } from "@/components/home-primary";
+import { Logger } from "@/components/logger/logger";
+import { useMayMove } from "@/components/move-guard";
+import { OfflineContext, OfflineRetry } from "@/components/offline-mode";
+import { shellFrame, tabClass, TABS } from "@/components/page-frame";
+import { SessionGate } from "@/components/session-gate";
+import { useIsClient } from "@/components/ui";
+import { offlineView, type OfflineView } from "@/lib/offline-path";
+import { readSnapshot } from "@/lib/offline-snapshot";
+
+function subscribeHash(listener: () => void): () => void {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
+/**
+ * The app without signal (ADR-013): Home and the logger, on what the phone
+ * kept. Its code can be older than the live app, so it calls no Server
+ * Action, and it never goes back to a live page by itself.
+ */
+export function OfflineApp() {
+  // The cached page is the same for everyone: what it shows is read here.
+  if (!useIsClient()) return <Frame />;
+  return <Loaded />;
+}
+
+function Loaded() {
+  const [snapshot] = useState(readSnapshot);
+  const shows = offlineView(useSyncExternalStore(subscribeHash, () => window.location.hash));
+  const { view } = shows;
+
+  // Moves between the two views keep the scroll position otherwise.
+  const shown = useRef(view);
+  useEffect(() => {
+    if (shown.current !== view) window.scrollTo(0, 0);
+    shown.current = view;
+  }, [view]);
+
+  if (!snapshot) {
+    return (
+      <Frame>
+        <NoConnection />
+      </Frame>
+    );
+  }
+  return (
+    <OfflineContext value={true}>
+      <SessionGate sessionId={snapshot.sessionId} frame={shellFrame}>
+        {view === "workout" ? (
+          <Logger userId={snapshot.userId} summaries={snapshot.summaries} customs={snapshot.customs} />
+        ) : (
+          <Frame shows={shows}>
+            <NoConnection />
+            {view === "home" ? (
+              <HomePrimary userId={snapshot.userId} plans={snapshot.plans} suggested={snapshot.suggested} />
+            ) : null}
+          </Frame>
+        )}
+      </SessionGate>
+    </OfflineContext>
+  );
+}
+
+function NoConnection() {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p>No connection.</p>
+      <OfflineRetry />
+    </div>
+  );
+}
+
+/** `shows` adds the tabs; there are none before the snapshot is read, or without one. */
+function Frame({ shows, children }: { shows?: OfflineView; children?: ReactNode }) {
+  return (
+    <main className={shellFrame}>
+      <header className="flex flex-col gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Lift Tracker</h1>
+        {shows ? <OfflineTabs shows={shows} /> : null}
+      </header>
+      {children}
+    </main>
+  );
+}
+
+/** Home is here; the others need signal, so they load the live page. */
+function OfflineTabs({ shows }: { shows: OfflineView }) {
+  const mayMove = useMayMove();
+  return (
+    <nav aria-label="Primary" className="grid grid-cols-3 gap-2">
+      {TABS.map((tab) => {
+        const active = tab.id === "home" ? shows.view === "home" : shows.path.startsWith(tab.href);
+        return (
+          <a
+            key={tab.id}
+            href={tab.id === "home" ? "#/" : tab.href}
+            aria-current={active ? "page" : undefined}
+            className={tabClass(active)}
+            onClick={(event) => {
+              if (tab.id !== "home" && !mayMove()) event.preventDefault();
+            }}
+          >
+            {tab.label}
+          </a>
+        );
+      })}
+    </nav>
+  );
+}

@@ -20,6 +20,7 @@ import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
+import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
@@ -70,12 +71,17 @@ type StartTarget = RoutineKey | "custom";
 
 function Primary({ userId, plans, suggested }: Props) {
   const router = useRouter();
+  const go = useGo();
+  const offline = useOffline();
   const session = useSession();
   const searchParams = useSearchParams();
   // Latch one-shot save confirmation only when arriving with ?saved=1 in the
   // actual URL, then strip only `saved` via replaceState so reload and
-  // Back/Forward do not replay the banner (F14).
-  const [showSaved] = useState(() => searchParams.get("saved") === "1");
+  // Back/Forward do not replay the banner (F14). On `/offline` it is in the
+  // hash: the save was confirmed, and then Home didn't load.
+  const [showSaved] = useState(
+    () => (offline ? new URLSearchParams(window.location.hash.split("?")[1]) : searchParams).get("saved") === "1",
+  );
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
   /** The draft and stored revision the open discard confirmation is about. */
   const [confirming, setConfirming] = useState<{ id: string; rev: number | null } | null>(null);
@@ -85,6 +91,10 @@ function Primary({ userId, plans, suggested }: Props) {
   const activeStart = starting ? startingTarget : null;
 
   useEffect(() => {
+    if (offline) {
+      if (window.location.hash.includes("?")) go.replace("/");
+      return;
+    }
     const nextUrl = stripSavedParam(
       window.location.pathname,
       window.location.search,
@@ -93,13 +103,13 @@ function Primary({ userId, plans, suggested }: Props) {
     if (nextUrl !== null) {
       window.history.replaceState(window.history.state, "", nextUrl);
     }
-  }, []);
+  }, [go, offline]);
 
   // Prefetch /workout's static loading boundary even when no draft link is on
   // screen so warm Starts can show the destination skeleton immediately (#30).
   useEffect(() => {
-    router.prefetch("/workout");
-  }, [router]);
+    if (!offline) router.prefetch("/workout");
+  }, [offline, router]);
 
   // Another tab started, changed, finished or discarded a workout: an open
   // discard confirmation was about what this tab showed, so it closes.
@@ -120,7 +130,7 @@ function Primary({ userId, plans, suggested }: Props) {
   /** Only once the phone has the latest version: a move may become a full page load (ADR-013). */
   function open() {
     startNavigation(() => {
-      router.push("/workout");
+      go.push("/workout");
     });
   }
 
@@ -193,7 +203,12 @@ function Primary({ userId, plans, suggested }: Props) {
             : `${summary.title}, ${startedLabel(summary.started_at)}, ${checked}.`}
         </p>
         {read.stored ? (
-          <NavLink href="/workout" className={buttonPrimary} pendingLabel="Opening workout…">
+          <NavLink
+            href="/workout"
+            className={buttonPrimary}
+            pendingLabel="Opening workout…"
+            offline={{ to: "/workout" }}
+          >
             {summary.pending ? "Open to retry the save" : "Resume workout"}
           </NavLink>
         ) : (
@@ -247,9 +262,12 @@ function Primary({ userId, plans, suggested }: Props) {
         </p>
       ) : null}
       {starting ? (
-        <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">
-          Opening workout…
-        </p>
+        <>
+          <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">
+            Opening workout…
+          </p>
+          <OpenOffline to="/workout" />
+        </>
       ) : null}
       <StartOptions
         plans={plans}
