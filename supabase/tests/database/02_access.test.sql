@@ -8,7 +8,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to extensions, public;
 
-select plan(48);
+select plan(62);
 
 -- Rows changed by a statement, so a policy that silently filters everything
 -- out reads as 0. Created in this transaction only, then rolled back.
@@ -77,6 +77,19 @@ values
     '[{"exercise_id":"made_up_press","label":"Made-up press","metric_type":"weight_reps","sets":[{"weight_kg":30,"reps":5,"duration_sec":null,"is_warmup":false}]}]'
   );
 
+-- An import of the owner's.
+insert into lift_tracker.workouts (id, owner_id, started_at, ended_at, title, source, import_key, exercises)
+values (
+  'a0000000-0000-4000-8000-000000000009',
+  '11111111-1111-4111-8111-111111111111',
+  '2025-12-01 17:00+00',
+  '2025-12-01 18:00+00',
+  'Imported',
+  'strong_import',
+  'strong:2025-12-01T17:00:00Z',
+  '[{"exercise_id":"made_up_press","label":"Made-up press","metric_type":"weight_reps","sets":[{"weight_kg":15,"reps":8,"duration_sec":null,"is_warmup":false}]}]'
+);
+
 insert into lift_tracker.body_metrics (id, owner_id, logged_date, weight_kg, waist_cm)
 values
   ('c0000000-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', '2026-01-05', 70.00, null),
@@ -91,8 +104,8 @@ select is(lift_tracker.is_allowed(), true, 'T8 owner: is_allowed() is true');
 
 select is(
   (select array_agg(id::text order by id) from lift_tracker.workouts),
-  array['a0000000-0000-4000-8000-000000000001'],
-  'T8 owner: reads their own workout and not the second account''s'
+  array['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000009'],
+  'T8 owner: reads their own workouts and not the second account''s'
 );
 select is(
   (select array_agg(id::text order by id) from lift_tracker.body_metrics),
@@ -119,11 +132,43 @@ select throws_ok(
   null,
   'T8 owner: cannot insert a workout owned by another account'
 );
+-- Editing (#34): four columns of the owner's own workouts, imports excluded.
+select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts
+    set title = 'Edited', note = 'Note', revision = revision + 1,
+      exercises = '[{"exercise_id":"made_up_press","label":"Made-up press","metric_type":"weight_reps","sets":[{"weight_kg":22.5,"reps":8,"duration_sec":null,"is_warmup":false}]}]'
+    where id = 'a0000000-0000-4000-8000-000000000001' and revision = 1$$),
+  1,
+  '#34 owner: edits the title, note and exercises of their own workout'
+);
+select is(
+  (select title || '|' || note || '|' || revision || '|' || (exercises #>> '{0,sets,0,weight_kg}')
+    from lift_tracker.workouts where id = 'a0000000-0000-4000-8000-000000000001'),
+  'Edited|Note|2|22.5',
+  '#34 owner: reads the edited workout back'
+);
+select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts set title = 'Late', revision = 2
+    where id = 'a0000000-0000-4000-8000-000000000001' and revision = 1$$),
+  0,
+  '#34 owner: a second save from the same revision changes nothing'
+);
 select throws_ok(
-  $$update lift_tracker.workouts set title = 'Edited' where id = 'a0000000-0000-4000-8000-000000000001'$$,
+  format('update lift_tracker.workouts set %1$I = %1$I where id = %2$L', c.name, 'a0000000-0000-4000-8000-000000000001'),
   '42501',
   null,
-  'T8 owner: cannot update a finished workout (no UPDATE grant)'
+  '#34 owner: cannot update ' || c.name
+)
+from (values ('id'), ('owner_id'), ('started_at'), ('ended_at'), ('routine_key'), ('source'), ('import_key')) as c(name);
+select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts set title = 'Edited' where id = 'a0000000-0000-4000-8000-000000000009'$$),
+  0,
+  '#34 owner: editing an import changes nothing'
+);
+select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts set title = 'Edited' where id = 'b0000000-0000-4000-8000-000000000002'$$),
+  0,
+  '#34 owner: editing the second account''s workout changes nothing'
 );
 select is(
   public.lift_tracker_test_affected($$delete from lift_tracker.workouts where id = 'b0000000-0000-4000-8000-000000000002'$$),
@@ -254,6 +299,11 @@ select is(
   'T8 second account: updating weigh-ins changes nothing, its own included'
 );
 select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts set title = 'x'$$),
+  0,
+  '#34 second account: editing workouts changes nothing, its own included'
+);
+select is(
   public.lift_tracker_test_affected($$delete from lift_tracker.workouts$$),
   0,
   'T8 second account: deleting workouts changes nothing, its own included'
@@ -298,8 +348,13 @@ reset role;
 
 select is(
   (select array_agg(id::text order by id) from lift_tracker.workouts),
-  array['a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000002'],
-  'T8: exactly the two seeded workouts remain'
+  array['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000009', 'b0000000-0000-4000-8000-000000000002'],
+  'T8: exactly the three seeded workouts remain'
+);
+select is(
+  (select array_agg(title || ':' || revision order by id) from lift_tracker.workouts),
+  array['Edited:2', 'Imported:1', 'Other:1'],
+  '#34: only the owner''s own edit landed'
 );
 select is(
   (select (weight_kg, waist_cm)::text from lift_tracker.body_metrics where id = 'd0000000-0000-4000-8000-000000000002'),
@@ -325,6 +380,11 @@ select throws_ok(
   '42501',
   null,
   'T8 removed owner: cannot insert'
+);
+select is(
+  public.lift_tracker_test_affected($$update lift_tracker.workouts set title = 'x'$$),
+  0,
+  '#34 removed owner: editing changes nothing'
 );
 select is(
   public.lift_tracker_test_affected($$delete from lift_tracker.workouts$$),

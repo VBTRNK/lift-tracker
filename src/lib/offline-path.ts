@@ -8,7 +8,7 @@ export interface OfflineView {
   path: string;
 }
 
-const LIVE_ONLY: ReadonlySet<string> = new Set(["/history", "/weight"]);
+const LIVE_ONLY: ReadonlySet<string> = new Set(["/history", "/history/edit", "/weight"]);
 
 export function offlineView(hash: string): OfflineView {
   const wanted = hash.replace(/^#/, "") || "/";

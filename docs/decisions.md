@@ -178,7 +178,8 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 
 ## ADR-007 — Workout data and records
 
-Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
+Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
+`revision` added 2026-12-23 (#34)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -189,6 +190,8 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
 - `source` fixes the rest: `preset` has `routine_key` A or B and no
   `import_key`; `custom` has neither; `strong_import` has an `import_key` and
   no `routine_key`.
+- `revision` counts a row's edits (ADR-008), from 1. Only editing reads or
+  writes it: finish, the importer and their comparison leave it out.
 - `bw_plus` covers BW (0), added load (positive) and assistance (negative),
   so assisted dips are negative loads on the BW dip, not their own ID. A
   missing load is allowed on imported rows only.
@@ -212,7 +215,7 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
 
 Date: 2026-12-18 (#7, owner's D3); weigh-in deletion revised 2026-12-19 (#7,
 S7, ADR-015); when a finish unlocks, and drafts without signal, revised
-2026-12-23 (#38)
+2026-12-23 (#38); editing finished workouts added 2026-12-23 (#34)
 
 - A draft lives in owner-scoped localStorage, keyed by the server-verified
   user id, and is restored only after that check. Without signal, `/offline`
@@ -246,10 +249,26 @@ S7, ADR-015); when a finish unlocks, and drafts without signal, revised
   There, Finish, `Try again` and a storage retry only load `/workout` once
   the finish is stored, and the live page sends it. One workout waits at a
   time: the single draft slot.
-- Finished workouts are never edited (no `UPDATE` policy). A wrong one is
-  deleted behind one confirmation that states the effect on Previous,
-  records and attendance, with Cancel beside Delete (D3). Swipe a weigh-in to
-  reveal Delete, then tap Delete (ADR-015).
+- A workout logged in the app can be edited afterwards (#34): its title, note
+  and exercises. Its times, source and ID can't change, nor can a Strong
+  import, in the database itself (ADR-012). Previous, records and graphs
+  follow, because they are derived on read.
+- `editWorkout` (`src/lib/edit.ts`) checks the whole workout with
+  `validateWorkout`, then writes over the `revision` the edit started from
+  and raises it, in one statement. When that revision is gone it reads the
+  row: equal content means an earlier answer was lost, so it is saved;
+  different content is refused as changed, and nothing is overwritten.
+  Any answer the page can't read counts as unclear: "Save not confirmed.",
+  with the edit intact and `Save` ready to send it again.
+- `/history/edit` holds the edit in memory only and never writes the device's
+  draft; a reload drops it. It uses the draft's own reducer with every row
+  kept checked (`applyEditAction`), so no row is skipped, a blank one blocks
+  Save, and no load cascades (ADR-013). While this device still holds the
+  workout's own finish, it offers `Resume workout` instead: that retry must
+  find the row as it sent it.
+- A workout that shouldn't exist is deleted behind one confirmation that
+  states the effect on Previous, records and attendance, with Cancel beside
+  Delete (D3). Swipe a weigh-in to reveal Delete, then tap Delete (ADR-015).
 
 ## ADR-009 — Sign-in and the no-inline-style rule
 
@@ -405,7 +424,8 @@ Date: 2026-12-18 (#7)
 
 ## ADR-012 — The `lift_tracker` schema and its access rules
 
-Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30). Applies
+Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30);
+`UPDATE` on workouts added 2026-12-23 (#34). Applies
 ADR-003, ADR-005 and ADR-007.
 
 - `supabase/migrations/20261218120000_lift_tracker_init.sql` creates the
@@ -418,20 +438,26 @@ ADR-003, ADR-005 and ADR-007.
   `is_allowed()` (security definer, empty `search_path`) tells the caller
   whether they are on it, on every call.
 - `authenticated` gets schema usage, `SELECT`/`INSERT`/`DELETE` on
-  `workouts` (no `UPDATE`: finished workouts are immutable, ADR-008),
-  `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `body_metrics` (a same-day upsert
-  needs `UPDATE`) and `EXECUTE` on `is_allowed()`. `anon` and
+  `workouts`, `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `body_metrics` (a
+  same-day upsert needs `UPDATE`) and `EXECUTE` on `is_allowed()`. `anon` and
   `service_role` get nothing. Every policy requires
   `owner_id = auth.uid()` and `is_allowed()`.
+- `workouts` has no table-level `UPDATE`
+  (`20261223120000_lift_tracker_edit_workouts.sql`, #34). Column grants on
+  `title`, `note`, `exercises` and `revision` make the rest of a finished row
+  unchangeable, and the policy also excludes `strong_import`. Column grants
+  were rejected here at first, because RLS already pins `owner_id`; that still
+  holds for `body_metrics`, but on `workouts` they protect the ID, times,
+  source and keys too, which RLS can't compare with the old row.
 - `owner_id` defaults to `auth.uid()` and references `auth.users` with
   `on delete cascade`: deleting the account deletes its data. Titles hold at
   most 200 characters and notes 5,000, checked in `src/domain/validate.ts`
   too, so the server refuses first.
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
-  pages (`/`, `/history`, `/weight` and `/workout`) pre-check verified JWT
-  claims with `getClaims()`
-  (ADR-009) so rejected or missing claims never reach the parallel
+  pages (`/`, `/history`, `/history/edit`, `/weight` and `/workout`)
+  pre-check verified JWT claims with `getClaims()` (ADR-009) so rejected or
+  missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
   session, or fall back to `getUser()` on symmetric tokens). For verified
@@ -448,8 +474,7 @@ ADR-003, ADR-005 and ADR-007.
   schema, access by the owner, a second account and `anon` on both tables,
   and every constraint, including the upsert that keeps unsubmitted fields.
   `npm run verify` starts a lean local stack on ports 5452x and runs them.
-- Rejected: a privileged server client (it bypasses RLS, ADR-003), and
-  column-level `UPDATE` grants (RLS `with check` already pins `owner_id`).
+- Rejected: a privileged server client (it bypasses RLS, ADR-003).
 
 ## ADR-013 — Home, the logger and the draft on the device
 
@@ -666,7 +691,8 @@ Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
 revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
-(#21); bodyweight lift graphs 2026-12-22 (#20, F12). Applies ADR-007,
+(#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` 2026-12-23
+(#34). Applies ADR-007,
 ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -689,16 +715,19 @@ ADR-009 and ADR-013.
     (`/history?workout=<id>#workout-<id>`), which opens bounded beside the
     20-workout preview (or shows a fallback notice if missing) when
     `exercise` is absent; blocked Repeat offers a direct `Resume workout`
-    link to `/workout`.
+    link to `/workout`. Expanded workouts logged in the app offer `Edit`
+    (`/history/edit?workout=<id>`, ADR-008); `Save` and `Cancel` return to
+    that session, replacing the edit screen in the browser's history.
   - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
     blank-means-keep form staying on `/weight` after save, clear-one-metric
     buttons when both weight and waist are stored on the selected date, and
     a link to `/history#body-metrics`; reads only `body_metrics` with no
     workout reads.
 - Server Action revalidation covers every route that reads the changed
-  table: `finishWorkout` (when `saved`) and `deleteWorkout` revalidate `/`,
-  `/history` and `/workout`; `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when
-  `cleared` or `stale`) revalidate `/weight` and `/history`.
+  table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
+  revalidate `/`, `/history` and `/workout`; `saveWeighIn`, `deleteWeighIn`
+  and `clearWeighInMetric` (when `cleared` or `stale`) revalidate `/weight`
+  and `/history`.
 - Attendance counts every source (ADR-007's function) by Week, Month or
   Year, switched on the device. Only the chart shows: the last 12 periods,
   empty ones read 0, and the current one is a dashed bar (its text label

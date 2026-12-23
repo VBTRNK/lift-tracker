@@ -20,6 +20,11 @@ export function workoutHref(workoutId: string): string {
   return `/history?${query.toString()}#workout-${encodeURIComponent(workoutId)}`;
 }
 
+/** The edit screen of one finished workout (#34). */
+export function editHref(workoutId: string): string {
+  return `/history/edit?${new URLSearchParams({ workout: workoutId }).toString()}`;
+}
+
 /**
  * Extracts the DOM element ID from a URL hash fragment (`#history` -> `"history"`,
  * `#workout-abc` -> `"workout-abc"`). Safely decodes percent-encoding and

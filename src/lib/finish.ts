@@ -43,7 +43,7 @@ export type FinishResult =
   /** Unknown outcome: it may be stored, so the submission stays frozen for a retry. */
   | { status: "error" };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The logger's submission as a row, with nothing the client added on top. */
 export function parseSubmission(input: unknown): { ok: true; row: Workout } | { ok: false; problems: string[] } {

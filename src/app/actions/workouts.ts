@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { Workout } from "@/domain/types";
 import { getAccess } from "@/lib/access";
+import { editStore, editWith, type EditResult } from "@/lib/edit";
 import { finishWith, insertOutcome, type FinishResult, type WorkoutStore } from "@/lib/finish";
 import { WORKOUT_COLUMNS } from "@/lib/history";
 import type { ServerSupabaseClient } from "@/lib/supabase/server";
@@ -35,6 +36,23 @@ export async function finishWorkout(submission: unknown, sessionId: unknown): Pr
   const access = await getAccess(sessionId);
   if (access.state !== "owner") return writeRefusal(access.state);
   const result = await finishWith(storeFor(access.supabase), submission);
+  if (result.status === "saved") revalidateWorkoutRoutes();
+  return result;
+}
+
+/**
+ * Saves an edit of a finished workout (#34): its title, note and exercises,
+ * over the revision the edit started from. Safe to send again (ADR-008).
+ */
+export async function editWorkout(
+  id: unknown,
+  revision: unknown,
+  edit: unknown,
+  sessionId: unknown,
+): Promise<EditResult | Denied> {
+  const access = await getAccess(sessionId);
+  if (access.state !== "owner") return writeRefusal(access.state);
+  const result = await editWith(editStore(access.supabase), id, revision, edit);
   if (result.status === "saved") revalidateWorkoutRoutes();
   return result;
 }

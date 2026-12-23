@@ -11,7 +11,7 @@ set local search_path to extensions, public;
 -- project (for example another tool's backup role). Rolled back at the end.
 create role lift_tracker_audit_standin nologin noinherit;
 
-select plan(17);
+select plan(18);
 
 select has_schema('lift_tracker', 'T8: schema lift_tracker exists');
 
@@ -122,6 +122,20 @@ select is(
   'T8: authenticated has exactly these table privileges: none on allowed_users, no UPDATE on workouts'
 );
 
+-- Column UPDATE without the table's: exactly what an edit may change (ADR-012).
+select is(
+  (
+    select coalesce(array_agg(a.attname::text order by a.attname), '{}'::text[])
+    from pg_catalog.pg_attribute as a
+    where a.attrelid = 'lift_tracker.workouts'::regclass
+      and a.attnum > 0
+      and not a.attisdropped
+      and pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+  ),
+  array['exercises', 'note', 'revision', 'title'],
+  'T8: authenticated can update exactly these columns of workouts'
+);
+
 select is(
   (
     select count(*)::integer
@@ -221,7 +235,8 @@ select is(
     'body_metrics:body_metrics_owner_update:UPDATE:PERMISSIVE:authenticated',
     'workouts:workouts_owner_delete:DELETE:PERMISSIVE:authenticated',
     'workouts:workouts_owner_insert:INSERT:PERMISSIVE:authenticated',
-    'workouts:workouts_owner_select:SELECT:PERMISSIVE:authenticated'
+    'workouts:workouts_owner_select:SELECT:PERMISSIVE:authenticated',
+    'workouts:workouts_owner_update:UPDATE:PERMISSIVE:authenticated'
   ],
   'T8: the policy inventory matches the checked-in list (none on allowed_users)'
 );

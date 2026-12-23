@@ -1,11 +1,13 @@
 import { DeleteWorkout } from "@/components/delete-workout";
 import { SafeLink } from "@/components/move-guard";
+import { NavLink } from "@/components/nav-link";
 import { RepeatWorkout } from "@/components/repeat-workout";
-import { buttonQuiet } from "@/components/styles";
+import { buttonQuiet, buttonSecondary } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
 import { formatDate, formatDuration, formatSet } from "@/domain/format";
 import type { Workout } from "@/domain/types";
 import {
+  editHref,
   HISTORY_PREVIEW,
   historyHref,
   selectVisibleWorkouts,
@@ -83,6 +85,15 @@ export function HistoryList({
                       ))}
                     </ul>
                     {workout.note ? <p className="whitespace-pre-wrap">{workout.note}</p> : null}
+                    {workout.source === "strong_import" ? null : (
+                      <NavLink
+                        href={editHref(workout.id)}
+                        className={`${buttonSecondary} self-start`}
+                        pendingLabel="Opening workout…"
+                      >
+                        Edit
+                      </NavLink>
+                    )}
                     {workout.source === "custom" ? <RepeatWorkout userId={userId} workout={workout} /> : null}
                     <DeleteWorkout id={workout.id} title={workout.title} date={date} />
                   </div>
