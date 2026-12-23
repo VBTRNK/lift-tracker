@@ -237,8 +237,9 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   the user) shows no data, lists nothing, and a save counts as failed.
   auth-js itself trusts any successful refresh or signing-key answer, so
   `authFetch` (`src/lib/supabase/auth-fetch.ts`) turns an unusable one into a
-  server error before auth-js stores it. When the token can't be checked
-  here at all, Auth is asked. `No access` likewise needs a clear `false`
+  server error before auth-js stores it, and leaves out single signing keys
+  that auth-js can't import. When the token can't be checked here at all, Auth
+  is asked. `No access` likewise needs a clear `false`
   from `is_allowed()`.
 - Limits: a session ended elsewhere takes effect here at the next clear
   answer from the server, and when storage refuses the list, only the tab

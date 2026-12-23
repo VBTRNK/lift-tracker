@@ -203,9 +203,21 @@ test("a refresh that succeeds without a session is an outage, asked once; a refu
   const exp = Math.floor(Date.now() / 1000) - 60;
   const token = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: "user-1", role: "authenticated", session_id: SESSION, exp })}.c2ln`;
   const stored = JSON.stringify({ access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: exp, user: { id: "user-1" } });
+  const now = Math.floor(Date.now() / 1000);
+  const good = { sub: "user-1", role: "authenticated", session_id: SESSION, exp: now + 3600 };
+  const answer = (claims: unknown, { header = { alg: "HS256" } as unknown, signature = "c2ln", expires_in = 3600 as unknown } = {}) =>
+    [200, { access_token: `${b64(header)}.${b64(claims)}.${signature}`, refresh_token: "r2", expires_in }, "unavailable"] as const;
   const original = globalThis.fetch;
   try {
     for (const [status, body, state] of [
+      // What auth-js or verifiedClaims would refuse only after the cookie is overwritten (R4-1).
+      ...[0, -1, null, "3600"].map((expires_in) => answer(good, { expires_in })),
+      ...["", "a", "bad!", "c2ln="].map((signature) => answer(good, { signature })),
+      ...[{ alg: "" }, {}, [], null].map((header) => answer(good, { header })),
+      ...[{ exp: undefined }, { exp: now - 1 }, { exp: "soon" }, { sub: "" }, { role: undefined }, { role: "anon" }, { session_id: "x" }].map((claim) =>
+        answer({ ...good, ...claim }),
+      ),
+      ...[null, [], "x"].map((claims) => answer(claims)),
       [200, { message: "ok" }, "unavailable"],
       [200, { access_token: "x" }, "unavailable"],
       [200, { access_token: "not-a-token", refresh_token: "placeholder", expires_in: 3600 }, "unavailable"],
@@ -231,34 +243,98 @@ test("a refresh that succeeds without a session is an outage, asked once; a refu
   }
 });
 
-test("a key answer that can't be read is an outage and isn't remembered (R3-2)", async () => {
+test("a usable refresh answer is stored and trusted (R4-1)", async () => {
   const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const key = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "ES256", use: "sig" };
-  const exp = Math.floor(Date.now() / 1000) + 3600;
-  const body = `${b64({ alg: "ES256", typ: "JWT", kid: "k1" })}.${b64({ sub: "user-1", role: "authenticated", session_id: SESSION, exp })}`;
-  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, Buffer.from(body));
-  const token = `${body}.${Buffer.from(signature).toString("base64url")}`;
-  const stored = JSON.stringify({ access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: exp, user: { id: "user-1" } });
-  let keys: unknown;
+  const now = Math.floor(Date.now() / 1000);
+  const token = (exp: number) =>
+    `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: "user-1", role: "authenticated", session_id: SESSION, exp })}.c2ln`;
+  const session = (exp: number) => ({ access_token: token(exp), refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: exp, user: { id: "user-1" } });
+  let stored = JSON.stringify(session(now - 60));
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async (input) =>
-      Response.json(String(input).endsWith("jwks.json") ? { keys } : String(input).includes("/rpc/") ? true : { id: "user-1" });
-    // A new client per request, sharing the process's key cache, as on the server.
-    const state = async () =>
-      (
-        await resolveAccess(
-          createClient("http://keys.test", "key", {
-            auth: { storageKey: "keys-test", storage: { getItem: () => stored, setItem: () => {}, removeItem: () => {} }, autoRefreshToken: false, detectSessionInUrl: false },
-            global: { fetch: authFetch },
-          }) as unknown as AccessClient,
-          SESSION,
-        )
-      ).state;
-    for (keys of [{}, "x", [null], ["k1"]]) assert.equal(await state(), "unavailable", JSON.stringify(keys));
-    keys = [key];
-    assert.equal(await state(), "owner", "the same process recovers");
+      Response.json(String(input).includes("/token?") ? session(now + 3600) : String(input).includes("/rpc/") ? true : { id: "user-1" });
+    const client = createClient("http://auth.test", "key", {
+      auth: { storage: { getItem: () => stored, setItem: (_, value) => void (stored = value), removeItem: () => {} }, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: authFetch },
+    }) as unknown as AccessClient;
+    assert.equal((await resolveAccess(client, SESSION)).state, "owner");
+    assert.equal(JSON.parse(stored).access_token, token(now + 3600));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("an unusable key or key set isn't remembered, and the same process recovers (R3-2, R4-2)", async () => {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const ec = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+  const rsa = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const signed = async (alg: string, algorithm: typeof ec | typeof rsa) => {
+    const pair = (await crypto.subtle.generateKey(algorithm, true, ["sign", "verify"])) as CryptoKeyPair;
+    const key = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg, use: "sig" };
+    const body = `${b64({ alg, typ: "JWT", kid: "k1" })}.${b64({ sub: "user-1", role: "authenticated", session_id: SESSION, exp })}`;
+    const signature = await crypto.subtle.sign(algorithm, pair.privateKey, Buffer.from(body));
+    return { key, token: `${body}.${Buffer.from(signature).toString("base64url")}` };
+  };
+  const [es, rs] = await Promise.all([signed("ES256", ec), signed("RS256", rsa)]);
+  const other = { kid: "k2", kty: "OKP", crv: "Ed25519", x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" };
+
+  let processes = 0;
+  const original = globalThis.fetch;
+  try {
+    /** What each answer in turn gives on one server process, and how often its keys were asked for. */
+    const run = async (token: string, answers: unknown[], userAnswer: () => Response = () => Response.json({ id: "user-1" })) => {
+      const stored = JSON.stringify({ access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: exp, user: { id: "user-1" } });
+      const storageKey = `keys-test-${++processes}`; // names auth-js's process-wide key cache
+      const states: string[] = [];
+      let asked = 0;
+      for (const keys of answers) {
+        globalThis.fetch = async (input) => {
+          if (String(input).endsWith("jwks.json")) {
+            asked++;
+            return Response.json({ keys });
+          }
+          return String(input).includes("/rpc/") ? Response.json(true) : userAnswer();
+        };
+        // A new client per request, as on the server.
+        const client = createClient("http://keys.test", "key", {
+          auth: { storageKey, storage: { getItem: () => stored, setItem: () => {}, removeItem: () => {} }, autoRefreshToken: false, detectSessionInUrl: false },
+          global: { fetch: authFetch },
+        }) as unknown as AccessClient;
+        states.push((await resolveAccess(client, SESSION)).state);
+      }
+      return [states, asked];
+    };
+
+    for (const keys of [undefined, null, {}, "x"]) {
+      assert.deepEqual(await run(es.token, [keys, [es.key], [es.key]]), [["unavailable", "owner", "owner"], 2], JSON.stringify(keys));
+    }
+    // A key auth-js couldn't import is dropped, so Auth itself is asked about the token.
+    const broken: unknown[] = [
+      null,
+      "k1",
+      { kid: "k1" },
+      { kid: "k1", kty: "EC" },
+      { kid: "k1", kty: "EC", crv: "P-256", x: "bad", y: "bad" },
+      { ...es.key, x: es.key.x?.slice(0, -4) },
+      { ...es.key, y: es.key.x },
+      { ...es.key, key_ops: ["sign"] },
+      { kid: "k1", kty: "RSA", e: "AQAB" },
+      { kid: "k1", kty: "unknown" },
+      { ...other, kid: "k1" },
+    ];
+    for (const key of broken) {
+      assert.deepEqual(await run(es.token, [[key], [es.key], [es.key]]), [["owner", "owner", "owner"], 2], JSON.stringify(key));
+    }
+    const down = () => Response.json({ message: "down" }, { status: 503 });
+    const refused = () => Response.json({ code: "bad_jwt", message: "bad" }, { status: 403, headers: { "x-supabase-api-version": "2024-01-01" } });
+    assert.deepEqual(await run(es.token, [[{ kid: "k1" }]], down), [["unavailable"], 1]);
+    assert.deepEqual(await run(es.token, [[{ kid: "k1" }]], refused), [["signed_out"], 1]);
+    // Usable sets are kept, also beside a key of a kind auth-js doesn't know.
+    assert.deepEqual(await run(rs.token, [[rs.key], [rs.key]]), [["owner", "owner"], 1]);
+    assert.deepEqual(await run(es.token, [[other, es.key], [es.key]]), [["owner", "owner"], 1]);
+    assert.deepEqual(await run(es.token, [[]]), [["owner"], 1], "a project without such keys");
   } finally {
     globalThis.fetch = original;
   }
