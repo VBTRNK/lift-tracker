@@ -12,9 +12,8 @@ import { useGo, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
-import { CATALOGUE } from "@/domain/catalogue";
 import { rowComparisons } from "@/domain/comparisons";
-import { catalogueDefinition, type ExerciseDefinition } from "@/domain/exercises";
+import { LOGGABLE_CATALOGUE, withOpenExercises, type ExerciseDefinition } from "@/domain/exercises";
 import {
   applyDraftAction,
   buildSubmission,
@@ -418,29 +417,8 @@ function Session({
     [draft, finishRowErrorsActive],
   );
   const discarded = discardedText(summary.done_sets);
-  const catalogue = useMemo(
-    () =>
-      [...CATALOGUE.values()].flatMap((entry) => {
-        const definition = entry.historical ? undefined : catalogueDefinition(entry.id);
-        return definition ? [definition] : [];
-      }),
-    [],
-  );
   // New custom exercises in this draft join the ones from finished workouts.
-  const pickable = useMemo(() => {
-    const byId = new Map(customs.map((entry) => [entry.id, entry]));
-    for (const entry of draft.exercises) {
-      if (CATALOGUE.has(entry.exercise_id) || byId.has(entry.exercise_id)) continue;
-      const base = { id: entry.exercise_id, label: entry.label, unit_label: entry.unit_label };
-      byId.set(
-        entry.exercise_id,
-        entry.metric_type === "duration"
-          ? { ...base, metric_type: "duration", timing: entry.timing }
-          : { ...base, metric_type: entry.metric_type },
-      );
-    }
-    return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, "en"));
-  }, [customs, draft.exercises]);
+  const pickable = useMemo(() => withOpenExercises(customs, draft.exercises), [customs, draft.exercises]);
 
   return (
     <Frame>
@@ -519,7 +497,7 @@ function Session({
           <p className="text-neutral-700 dark:text-neutral-300">No exercises yet. Add the first one below.</p>
         ) : null}
         <ExercisePicker
-          catalogue={catalogue}
+          catalogue={LOGGABLE_CATALOGUE}
           customs={pickable}
           onAdd={(exercise) =>
             dispatch({

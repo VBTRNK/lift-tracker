@@ -453,6 +453,7 @@ test("only the app's own pages are accepted from the address", () => {
     ["#/workout?x=1", "workout", "/workout"],
     ["#/history", "none", "/history"],
     ["#/history?exercise=custom%3Areps%3Ahipthrust", "none", "/history?exercise=custom%3Areps%3Ahipthrust"],
+    ["#/history/edit?workout=x", "none", "/history/edit?workout=x"],
     ["#/weight", "none", "/weight"],
     ["#/login", "none", "/"],
     ["#/nowhere", "none", "/"],

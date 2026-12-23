@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to extensions, public;
 
-select plan(36);
+select plan(38);
 
 insert into auth.users (id, instance_id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values
@@ -132,6 +132,17 @@ select throws_ok(
   $$insert into lift_tracker.workouts (id, started_at, ended_at, title, source, exercises)
     values ('a0000000-0000-4000-8000-000000000038', '2026-01-05 17:00+00', '2026-01-05 18:00+00', 'No owner', 'custom', '[{}]')$$,
   '23502', null, 'B7: a row without a signed-in user has no owner_id'
+);
+
+-- Revisions (#34).
+select is(
+  (select array_agg(distinct revision) from lift_tracker.workouts),
+  array[1],
+  '#34: a new workout starts at revision 1'
+);
+select throws_ok(
+  $$update lift_tracker.workouts set revision = 0 where id = 'a0000000-0000-4000-8000-000000000001'$$,
+  '23514', null, '#34: the revision is at least 1'
 );
 
 -- body_metrics (D4).

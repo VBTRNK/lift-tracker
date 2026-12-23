@@ -4,6 +4,7 @@
 // rebuilt from the catalogue plus those workouts on any device.
 
 import { CATALOGUE, catalogueExercise, type CatalogueExercise } from "./catalogue.ts";
+import type { LocalExercise } from "./draft.ts";
 import { compareByStart } from "./history.ts";
 import { STRONG_LABELS } from "./strong-labels.ts";
 import type { MetricType, TimingConvention, WorkoutSummary } from "./types.ts";
@@ -62,6 +63,28 @@ export function customExercises(history: readonly WorkoutSummary[]): ExerciseDef
   return [...latest.values()]
     .map(({ definition }) => definition)
     .sort((a, b) => a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : 1));
+}
+
+/** Every catalogue exercise the owner can still log. */
+export const LOGGABLE_CATALOGUE: readonly ExerciseDefinition[] = [...CATALOGUE.values()].flatMap((entry) => {
+  const definition = entry.historical ? undefined : catalogueDefinition(entry.id);
+  return definition ? [definition] : [];
+});
+
+/** `customs` plus the exercises outside the catalogue that the open workout adds to them, by name. */
+export function withOpenExercises(
+  customs: readonly ExerciseDefinition[],
+  open: readonly LocalExercise[],
+): ExerciseDefinition[] {
+  const byId = new Map(customs.map((entry) => [entry.id, entry]));
+  for (const entry of open) {
+    if (CATALOGUE.has(entry.exercise_id) || byId.has(entry.exercise_id)) continue;
+    byId.set(
+      entry.exercise_id,
+      make(entry.exercise_id, entry.label, entry.metric_type, entry.metric_type === "duration" ? entry.timing : undefined, entry.unit_label),
+    );
+  }
+  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, "en"));
 }
 
 /**

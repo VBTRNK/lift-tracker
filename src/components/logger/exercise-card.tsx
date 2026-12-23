@@ -24,7 +24,7 @@ const restButton =
 // Square − and + beside each other, and the trash can opposite them.
 const stepButton =
   "inline-flex size-11 items-center justify-center rounded-lg border border-neutral-400 text-2xl font-semibold hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400";
-const trashButton =
+export const trashButton =
   "inline-flex size-11 items-center justify-center rounded-lg text-red-700 hover:bg-red-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950";
 
 /**
@@ -39,7 +39,7 @@ function prText(entry: LocalExercise, rows: readonly (RowComparison | null)[]): 
   return `PR: ${formatLoadWithUnit(entry.metric_type, row.load_kg)} × ${row.exercise_best}`;
 }
 
-function TrashIcon() {
+export function TrashIcon() {
   return (
     <svg
       viewBox="0 0 24 24"

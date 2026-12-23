@@ -420,6 +420,39 @@ export function customTemplate(title: string): DraftTemplate {
   };
 }
 
+/** Logged exercises as draft rows, their values as typed text, all checked or all unchecked. */
+function rowsFromLogged(exercises: readonly ExerciseEntry[], done: boolean): LocalExercise[] {
+  return exercises.map((entry, i): LocalExercise => {
+    const key = `e${i}`;
+    const timing = entry.metric_type === "duration" ? entry.timing : undefined;
+    const sets: LocalSet[] = entry.sets.map((set, j) => ({
+      key: `${key}s${j}`,
+      is_warmup: set.is_warmup,
+      done,
+      weight: set.weight_kg === null ? "" : formatDecimal(set.weight_kg),
+      reps: set.reps === null ? "" : String(set.reps),
+      duration: set.duration_sec === null ? "" : String(set.duration_sec),
+    }));
+    const base = {
+      key,
+      exercise_id: entry.exercise_id,
+      label: entry.label,
+      unit_label: catalogueDefinition(entry.exercise_id)?.unit_label ?? unitLabelFor(entry.metric_type, timing),
+      target: null,
+      rest_sec: DEFAULT_REST_SEC,
+      sets,
+    };
+    if (entry.metric_type === "duration") {
+      return { ...base, metric_type: "duration", timing: entry.timing };
+    }
+    return {
+      ...base,
+      metric_type: entry.metric_type,
+      ...initialLoadCascade(entry.metric_type, sets),
+    };
+  });
+}
+
 /**
  * A finished custom session again (§4 "Custom", S1's `repeatCustom`): its
  * title, exercise order, set counts, warm-up flags and values, every row
@@ -428,38 +461,28 @@ export function customTemplate(title: string): DraftTemplate {
  */
 export function repeatTemplate(original: Workout): DraftTemplate {
   const copy = repeatCustom(original, original.id, original.started_at);
+  return { ...customTemplate(copy.title), exercises: rowsFromLogged(copy.exercises, false) };
+}
+
+/**
+ * A finished workout on the edit screen (#34): held in memory only, never
+ * stored as this device's draft. Its rows are checked, see `applyEditAction`.
+ */
+export function editDraft(workout: Workout): LocalDraft {
   return {
-    ...customTemplate(copy.title),
-    exercises: copy.exercises.map((entry, i): LocalExercise => {
-      const key = `e${i}`;
-      const timing = entry.metric_type === "duration" ? entry.timing : undefined;
-      const sets: LocalSet[] = entry.sets.map((set, j) => ({
-        key: `${key}s${j}`,
-        is_warmup: set.is_warmup,
-        done: false,
-        weight: set.weight_kg === null ? "" : formatDecimal(set.weight_kg),
-        reps: set.reps === null ? "" : String(set.reps),
-        duration: set.duration_sec === null ? "" : String(set.duration_sec),
-      }));
-      const base = {
-        key,
-        exercise_id: entry.exercise_id,
-        label: entry.label,
-        unit_label: catalogueDefinition(entry.exercise_id)?.unit_label ?? unitLabelFor(entry.metric_type, timing),
-        target: null,
-        rest_sec: DEFAULT_REST_SEC,
-        sets,
-      };
-      if (entry.metric_type === "duration") {
-        return { ...base, metric_type: "duration", timing: entry.timing };
-      }
-      return {
-        ...base,
-        metric_type: entry.metric_type,
-        ...initialLoadCascade(entry.metric_type, sets),
-      };
-    }),
-  };
+    ...customTemplate(workout.title),
+    source: workout.source,
+    routine_key: workout.routine_key,
+    import_key: workout.import_key,
+    // Added exercises start blank: Previous belongs to the logger.
+    prefill: false,
+    note: workout.note ?? "",
+    exercises: rowsFromLogged(workout.exercises, true),
+    id: workout.id,
+    started_at: workout.started_at,
+    rev: 0,
+    undo: null,
+  } as LocalDraft;
 }
 
 export function createDraft(template: DraftTemplate, id: string, startedAt: string): LocalDraft {
@@ -1269,6 +1292,48 @@ export function applyDraftAction(
     case "unlock":
       return draft;
   }
+}
+
+/**
+ * Applies one change on the edit screen (#34). Every row stays checked, so
+ * the save skips none, a blank one blocks it, and no load cascades into
+ * another row. An exercise keeps at least one row: removing it whole is its
+ * own action.
+ */
+export function applyEditAction(draft: LocalDraft, action: DraftAction, ctx: ActionContext): LocalDraft {
+  if (action.type === "remove_set" && draft.exercises.find((e) => e.key === action.exercise)?.sets.length === 1) {
+    return draft;
+  }
+  const next = applyDraftAction(draft, action, ctx);
+  if (next === draft) return draft;
+  return {
+    ...next,
+    timer: null,
+    exercises: next.exercises.map((entry) =>
+      entry.sets.every((set) => set.done)
+        ? entry
+        : { ...entry, sets: entry.sets.map((set) => (set.done ? set : { ...set, done: true })) },
+    ),
+  };
+}
+
+/** What an edit may change; the rest of the row stays as finished (ADR-012). */
+export type WorkoutEdit = Pick<Workout, "title" | "note" | "exercises">;
+
+/** The edit screen's rows as a save, or what is wrong with them. */
+export function buildEdit(draft: LocalDraft): { ok: true; edit: WorkoutEdit } | { ok: false; problems: FinishProblem[] } {
+  const general = (message: string) => ({
+    ok: false as const,
+    problems: [{ exercise_key: null, set_key: null, message }],
+  });
+  const title = draft.title.trim();
+  if (title === "") return general("Enter a title.");
+  if (draft.exercises.length === 0) return general("Add an exercise.");
+  // The end time is only there to pass the shared checks; it isn't sent.
+  const built = buildSubmission({ ...draft, title }, Date.parse(draft.started_at));
+  if (!built.ok) return built;
+  const { note, exercises } = built.workout;
+  return { ok: true, edit: { title, note, exercises } };
 }
 
 // ---------------------------------------------------------------------------
