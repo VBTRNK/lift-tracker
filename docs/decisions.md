@@ -179,7 +179,7 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 ## ADR-007 — Workout data and records
 
 Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
-`revision` added 2026-12-23 (#34)
+`revision` added 2026-12-23 (#34); `substitute_for` added 2026-12-23 (#45)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -187,6 +187,8 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
   `duration`) and, for `duration`, a timing convention (`per_side`,
   `single`); ordered sets with `weight_kg`, `reps`, `duration_sec` and
   `is_warmup`, inapplicable values null. Only completed sets are stored.
+  In a preset, an exercise may carry `substitute_for`, the ID it stood in
+  for once (ADR-014).
 - `source` fixes the rest: `preset` has `routine_key` A or B and no
   `import_key`; `custom` has neither; `strong_import` has an `import_key` and
   no `routine_key`.
@@ -481,7 +483,8 @@ ADR-003, ADR-005 and ADR-007.
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
 S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
-unstored drafts revised, and use without signal added, 2026-12-23 (#38).
+unstored drafts revised, and use without signal added, 2026-12-23 (#38);
+move and Replace added 2026-12-23 (#35, #45).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -537,6 +540,32 @@ Applies ADR-007 and ADR-008.
   when another tab changes either. A tab whose write is refused, or that
   hears another tab write, stops editing and offers Reload: the newer copy
   always wins.
+- One logger edits at a time (`src/lib/draft-editor.ts`), because
+  localStorage has no compare-and-write: two tabs changing the same revision
+  at the same moment both pass the check above, and the later write would drop
+  the other's, a checked set included. The logger opened last gets a browser
+  lock, and only then reads the draft. The lock is never taken by force: a tab
+  that hangs may be halfway through a write, which would land over the next
+  tab's. The older tab lets go when asked, between two of its own changes and
+  only once the phone has its latest version. It then shows "This workout is
+  open in another tab." with `Use this tab`, which asks for it back. While the
+  phone refuses to store that version, or the older tab hangs, it stays the
+  editor, also from Home, and the new one waits with the same sentence and
+  opens by itself as soon as it can. Closing the older tab always frees it.
+  Only a tab in view asks. Chrome freezes tabs in the background, and a frozen
+  tab can't answer: it lets go in the same way just before, and asks again
+  when it wakes. A page whose session has ended (ADR-009) lets go without
+  writing. If it was frozen before that with a version the phone had refused,
+  the next sign-in waits until the owner goes back to that tab or closes it;
+  the stored version stays.
+- Home's Discard gets the same lock before it reads what it asks about, and
+  gives it back on Cancel. So it never discards a version only another tab
+  has.
+- A confirmed finish removes its draft only under that lock too, because the
+  check and the removal are two steps, between which another tab could discard
+  the draft and start the next one. If its tab no longer edits, it waits until
+  nobody does, without asking, and only then goes to Home. If that tab closes
+  first, the draft stays frozen, and the next logger sends it again.
 - Prefill (`presetTemplate`): the first prescribed session of a routine
   starts blank (D2). Later ones take each variant's Previous position by
   position; a row past it takes the last load and leaves reps blank. Added
@@ -588,6 +617,24 @@ Applies ADR-007 and ADR-008.
   finish clears it. Undo restores the item without touching the rest
   countdown; it renders in place while a card is expanded, or directly
   below a collapsed completed header (and reopens the card on restore).
+- `↑` and `↓` move an exercise one place (#35), and Finish stores that order.
+  No drag: it would fight scrolling, and drag libraries write inline styles
+  (ADR-009). The pressed button stays where it is on the screen, by
+  scrolling, and keeps the focus; at an end the other arrow gets it.
+- `⇄` puts another exercise in the same place (#45), only while none of the
+  card's sets is checked, so logged work can't be lost. The substitute gets as
+  many working rows, filled in by the prefill rule from its own history; its
+  own remembered rest, or else the replaced card's; and the target only when
+  both count reps or both are holds timed alike.
+- Undo of Replace is its own optional draft field, `replaced`: the
+  substitute's key, the whole original card and the draft revision. It never
+  stands beside `undo`: a Replace clears that, and removing anything, checking
+  a set of the substitute, Dismiss and Finish clear `replaced`. Undo puts the
+  original where the substitute now stands. Each write moves its revision
+  along (`nextRevision`). A version of the app without the field, such as a
+  cached offline page, doesn't, so nothing it changed can be undone away. On
+  load a `replaced` that is broken or no longer fits is dropped by itself; the
+  draft always opens.
 - Every exercise shows its rest, 15 s to 10 min in 15 s steps, and its
   −15 s / +15 s change the next countdown and are remembered on the device
   per exercise (`lift-tracker:rest:v1:<user id>`) for later workouts. The
@@ -644,7 +691,8 @@ Applies ADR-007 and ADR-008.
 
 ## ADR-014 — Presets, variant choices and custom workouts
 
-Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
+Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45). Applies
+ADR-007 and ADR-013.
 
 - Without a draft, Home suggests the opposite of the latest finished preset
   (`nextPreset`) and offers the other one and a custom workout. Before any
@@ -656,8 +704,21 @@ Date: 2026-12-18 (#7, S4). Applies ADR-007 and ADR-013.
   nothing stored; a B that skipped the dip leaves the dip before it in
   effect. The dip has no default until the first B: Start asks for it. The
   choice is made before the draft exists, so the draft and finish state
-  machines are unchanged. Swapping later is a manual edit: Remove exercise,
-  then Add, which gives one row, no target and the general rest.
+  machines are unchanged.
+- Replace in an open preset (ADR-013) is a one-off: the substitute stores
+  `substitute_for`, the ID the slot started with, and Home's choice reads the
+  substitute as that exercise, so the next session preselects the usual
+  variant, without "last time" beside it. Everything else (History,
+  Previous, records) uses the exercise done. Replacing twice keeps the
+  first ID, and going back to it removes the field. Removing an exercise and
+  adding another by hand stores nothing, so that does change the choice. The
+  server accepts the field in presets only, a retried finish compares it, and
+  editing keeps it.
+- To undo move and Replace, put back only `src/components/logger/` from
+  before them. The rest stays, `src/domain/` above all: stored workouts and
+  waiting finishes have `substitute_for`, and without the code that reads,
+  checks and writes it a finish is refused, or an edit of just the note
+  erases it.
 - The first B starts blank like the first A (D2). B's optional exercise is
   a slot of B, skipped by leaving it unchecked.
 - One exercise ID has one metric. A catalogue ID is saved only with the

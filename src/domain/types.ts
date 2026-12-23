@@ -32,6 +32,11 @@ interface ExerciseEntryBase<S> {
   exercise_id: string;
   /** Display label at the time the workout was logged. */
   label: string;
+  /**
+   * The exercise this one stood in for, once, in a preset (#45, ADR-014).
+   * Only the next preset's variant choice reads it.
+   */
+  substitute_for?: string;
   sets: S[];
 }
 

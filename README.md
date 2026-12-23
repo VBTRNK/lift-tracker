@@ -26,7 +26,8 @@ both, one per day, blank fields kept, or clear one field when both are
 stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
 prefills loads from the last time (the first A and the first B start
-blank), adds catalogue or custom exercises, keeps every edit on the device
+blank), adds catalogue or custom exercises, moves them up or down, replaces
+one in place for that day only, keeps every edit on the device
 through a reload, runs a rest timer and finishes idempotently, so a retried
 save is never stored twice and an unconfirmed one stays locked until the
 server answers. A local script imports a Strong export (dry run

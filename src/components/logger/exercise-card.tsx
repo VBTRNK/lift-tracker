@@ -1,13 +1,15 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { countWidth, doneWidth, fieldsLine, loadWidth, rowGrid, SetRow } from "@/components/logger/set-row";
+import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { ExerciseIcon } from "@/components/exercise-icon";
 import { buttonQuiet } from "@/components/styles";
 import { unshownPrevious, type RowComparison } from "@/domain/comparisons";
 import { exerciseIcon } from "@/domain/exercise-icons";
 import {
   isExerciseComplete,
+  isReplaceable,
   MAX_REST_SEC,
   MIN_REST_SEC,
   REST_STEP_SEC,
@@ -16,6 +18,7 @@ import {
   type Removal,
 } from "@/domain/draft";
 import { formatClock, formatLoadWithUnit, formatSet, formatShortDate, formatTarget } from "@/domain/format";
+import { LOGGABLE_CATALOGUE, type ExerciseDefinition } from "@/domain/exercises";
 import type { ExerciseSummary } from "@/domain/summaries";
 
 const restButton =
@@ -60,7 +63,68 @@ export function TrashIcon() {
   );
 }
 
-/** Undo for the last removal, in the place it was removed from. */
+/**
+ * One place up or down. The pressed button stays under the finger and keeps
+ * the focus; at an end, where it switches off, the other one gets it.
+ */
+function MoveButtons({
+  label,
+  first,
+  last,
+  locked,
+  onMove,
+}: {
+  label: string;
+  first: boolean;
+  last: boolean;
+  locked: boolean;
+  onMove: (by: -1 | 1) => void;
+}) {
+  const up = useRef<HTMLButtonElement>(null);
+  const down = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<{ button: HTMLButtonElement; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pressed.current) return;
+    const { button, top } = pressed.current;
+    pressed.current = null;
+    window.scrollBy({ top: button.getBoundingClientRect().top - top, behavior: "instant" });
+    const target = !button.disabled ? button : button === up.current ? down.current : up.current;
+    target?.focus({ preventScroll: true });
+  });
+
+  function move(button: HTMLButtonElement, by: -1 | 1) {
+    pressed.current = { button, top: button.getBoundingClientRect().top };
+    onMove(by);
+  }
+
+  return (
+    <>
+      <button
+        ref={up}
+        type="button"
+        className={stepButton}
+        aria-label={`Move ${label} up`}
+        onClick={(event) => move(event.currentTarget, -1)}
+        disabled={locked || first}
+      >
+        ↑
+      </button>
+      <button
+        ref={down}
+        type="button"
+        className={stepButton}
+        aria-label={`Move ${label} down`}
+        onClick={(event) => move(event.currentTarget, 1)}
+        disabled={locked || last}
+      >
+        ↓
+      </button>
+    </>
+  );
+}
+
+/** Undo for the last removal or Replace, in the place it was done. */
 export function UndoRow({ text, dispatch }: { text: string; dispatch: (action: DraftAction) => void }) {
   return (
     <div
@@ -108,9 +172,13 @@ export function ExerciseCard({
   undo,
   openSet,
   collapsed,
+  first,
+  last,
+  customs,
   locked,
   finishAttempt,
   dispatch,
+  onReplace,
   onRest,
   onToggleActions,
   onToggleCollapsed,
@@ -121,13 +189,21 @@ export function ExerciseCard({
   undo: Removal | null;
   openSet: string | null;
   collapsed: boolean;
+  /** Its place in the workout, where moving stops. */
+  first: boolean;
+  last: boolean;
+  /** Exercises outside the catalogue, for Replace. */
+  customs: readonly ExerciseDefinition[];
   locked: boolean;
   finishAttempt: number;
   dispatch: (action: DraftAction) => void;
+  onReplace: (substitute: ExerciseDefinition) => void;
   onRest: (seconds: number) => void;
   onToggleActions: (setKey: string) => void;
   onToggleCollapsed: () => void;
 }) {
+  const [picking, setPicking] = useState(false);
+  const replaceable = isReplaceable(entry);
   const previous = summary?.previous ?? null;
   const headingId = `${entry.key}-heading`;
   const complete = isExerciseComplete(entry);
@@ -310,17 +386,51 @@ export function ExerciseCard({
               >
                 +
               </button>
+              <MoveButtons
+                label={entry.label}
+                first={first}
+                last={last}
+                locked={locked}
+                onMove={(by) => dispatch({ type: "move_exercise", exercise: entry.key, by })}
+              />
             </span>
-            <button
-              type="button"
-              className={trashButton}
-              aria-label={`Remove ${entry.label}`}
-              onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
-              disabled={locked}
-            >
-              <TrashIcon />
-            </button>
+            <span className="flex gap-2">
+              {replaceable ? (
+                <button
+                  type="button"
+                  className={stepButton}
+                  aria-label={`Replace ${entry.label}`}
+                  aria-expanded={picking}
+                  onClick={() => setPicking(!picking)}
+                  disabled={locked}
+                >
+                  ⇄
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={trashButton}
+                aria-label={`Remove ${entry.label}`}
+                onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
+                disabled={locked}
+              >
+                <TrashIcon />
+              </button>
+            </span>
           </div>
+          {replaceable && picking ? (
+            <div className="px-1 pt-1">
+              <ExercisePicker
+                catalogue={LOGGABLE_CATALOGUE}
+                customs={customs}
+                replacing
+                onAdd={(substitute) => {
+                  setPicking(false);
+                  onReplace(substitute);
+                }}
+              />
+            </div>
+          ) : null}
         </>
       )}
     </section>

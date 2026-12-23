@@ -200,7 +200,7 @@ export function newCustomExercise(
   if (id === "") return { ok: false, matches: [], message: "Use at least one letter or digit in the name." };
   const matches = [...new Map([...exercisesNamed(label, known), ...known.filter((entry) => entry.id === id)].map((entry) => [entry.id, entry])).values()];
   if (matches.length === 1) {
-    return { ok: false, matches, message: `${matches[0].label} is already in the list. Add that one, or use another name.` };
+    return { ok: false, matches, message: `${matches[0].label} is already in the list. Use that one, or another name.` };
   }
   if (matches.length > 1) {
     return {

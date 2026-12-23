@@ -75,7 +75,9 @@ export function compareFinishPayloads(
     for (const field of ["exercise_id", "label", "metric_type"]) {
       if (x[field] !== y[field]) return differ(`${at}.${field}`);
     }
-    if ((x.timing ?? null) !== (y.timing ?? null)) return differ(`${at}.timing`);
+    for (const field of ["timing", "substitute_for"]) {
+      if ((x[field] ?? null) !== (y[field] ?? null)) return differ(`${at}.${field}`);
+    }
     const sa = x.sets;
     const sb = y.sets;
     if (!Array.isArray(sa) || !Array.isArray(sb)) return differ(`${at}.sets`);
