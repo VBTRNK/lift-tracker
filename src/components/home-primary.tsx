@@ -18,7 +18,9 @@ import { formatShortDate, formatTime } from "@/domain/format";
 import { ROUTINES } from "@/domain/routines";
 import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
+import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
+import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import {
@@ -68,6 +70,7 @@ type StartTarget = RoutineKey | "custom";
 
 function Primary({ userId, plans, suggested }: Props) {
   const router = useRouter();
+  const session = useSession();
   const searchParams = useSearchParams();
   // Latch one-shot save confirmation only when arriving with ?saved=1 in the
   // actual URL, then strip only `saved` via replaceState so reload and
@@ -114,27 +117,50 @@ function Primary({ userId, plans, suggested }: Props) {
     return () => window.removeEventListener("storage", onStorage);
   }, [userId]);
 
-  function start(template: DraftTemplate, target: StartTarget) {
-    if (starting) return;
-    const withRests = applyRestDefaults(template, readRestDefaults(userId));
-    const draft = createDraft(withRests, crypto.randomUUID(), new Date().toISOString());
-    // Never over a draft that exists, such as one another tab just started.
-    // A refused write keeps the draft in memory; the logger warns about it.
-    if (writeDraft(userId, draft, null) === "stale") {
-      setRead(readDraft(userId));
-      setNotice("A workout is already in progress on this device, started in another tab. Resume it, or discard it first.");
-      return;
-    }
-    setStartingTarget(target);
+  /** Only once the phone has the latest version: a move may become a full page load (ADR-013). */
+  function open() {
     startNavigation(() => {
       router.push("/workout");
     });
   }
 
+  function start(template: DraftTemplate, target: StartTarget) {
+    if (starting || session.ended()) return;
+    const withRests = applyRestDefaults(template, readRestDefaults(userId));
+    const draft = createDraft(withRests, crypto.randomUUID(), new Date().toISOString());
+    // Never over a draft that exists, such as one another tab just started.
+    // A refused write keeps the draft in memory, and this page offers Retry.
+    const result = writeDraft(userId, draft, null);
+    if (result !== "stored") {
+      showStored(result === "stale");
+      return;
+    }
+    setStartingTarget(target);
+    open();
+  }
+
+  /** Shows what this device holds after a write that didn't land. */
+  function showStored(stale: boolean) {
+    const next = readDraft(userId);
+    setRead(next);
+    setNotice(
+      stale && next.status === "draft"
+        ? "A workout is already in progress on this device, started in another tab. Resume it, or discard it first."
+        : null,
+    );
+  }
+
+  function storeAgain() {
+    if (read.status !== "draft" || session.ended()) return;
+    const result = writeDraft(userId, read.draft, read.storedRev);
+    if (result === "stored") open();
+    else showStored(result === "stale");
+  }
+
   function discard() {
     const target = confirming;
     setConfirming(null);
-    if (!target) return;
+    if (!target || session.ended()) return;
     // Only the revision shown when the confirmation opened.
     if (!clearDraft(userId, target.id, target.rev)) {
       setRead(readDraft(userId));
@@ -158,17 +184,21 @@ function Primary({ userId, plans, suggested }: Props) {
     return (
       <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
         <h2 id="primary-heading" className="text-lg font-semibold">
-          {summary.pending ? "Not saved yet" : "In progress"}
+          {!summary.pending ? "In progress" : read.stored ? "Save not confirmed" : "Not saved yet"}
         </h2>
         {noticeBlock}
         <p>
           {summary.pending
-            ? `${summary.title} was finished on this device, but the save wasn't confirmed.`
+            ? `${summary.title} was finished on this device.`
             : `${summary.title}, ${startedLabel(summary.started_at)}, ${checked}.`}
         </p>
-        <NavLink href="/workout" className={buttonPrimary} pendingLabel="Opening workout…">
-          {summary.pending ? "Open to retry the save" : "Resume workout"}
-        </NavLink>
+        {read.stored ? (
+          <NavLink href="/workout" className={buttonPrimary} pendingLabel="Opening workout…">
+            {summary.pending ? "Open to retry the save" : "Resume workout"}
+          </NavLink>
+        ) : (
+          <UnstoredDraft opening={starting} onRetry={storeAgain} />
+        )}
         {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
           <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setConfirming(null)}>
             <p className="font-semibold">Discard this workout?</p>
@@ -194,6 +224,17 @@ function Primary({ userId, plans, suggested }: Props) {
     );
   }
 
+  if (read.status === "unreadable") {
+    return (
+      <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
+        <h2 id="primary-heading" className="text-lg font-semibold">
+          In progress
+        </h2>
+        <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
       <h2 id="primary-heading" className="text-lg font-semibold">
@@ -203,12 +244,6 @@ function Primary({ userId, plans, suggested }: Props) {
       {showSaved ? (
         <p role="status" className="rounded-lg bg-emerald-50 p-3 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
           ✓ Workout saved to your history.
-        </p>
-      ) : null}
-      {read.status === "unreadable" ? (
-        <p role="alert" className="rounded-lg border border-amber-600 p-3">
-          This device holds a workout an older or newer version of Lift Tracker saved, and this one can&apos;t read it.
-          Starting a workout replaces it.
         </p>
       ) : null}
       {starting ? (

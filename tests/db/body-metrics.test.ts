@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createServerClient } from "@supabase/ssr";
-import { resolveAccess } from "../../src/lib/access-core.ts";
+import { resolveAccess, verifiedClaims, type AccessClient } from "../../src/lib/access-core.ts";
 import { clearWeighInMetricWith, saveWeighInWith } from "../../src/lib/body-metrics-actions.ts";
 import { loadBodyMetrics } from "../../src/lib/history.ts";
 
@@ -77,6 +77,12 @@ async function signedInClient(account: typeof owner) {
   return client;
 }
 
+/** Access as a page of the client's current session asks for it. */
+async function accessFromPage<C extends AccessClient>(client: C) {
+  const claims = await verifiedClaims(client.auth);
+  return resolveAccess(client, claims.state === "verified" ? claims.sessionId : randomUUID());
+}
+
 async function readRow(client: ReturnType<typeof newClient>, date: string) {
   const loaded = await loadBodyMetrics(client);
   assert.equal(loaded.ok, true);
@@ -116,7 +122,7 @@ test("F6 (local stack): clears weight (incl. legacy two-decimal numeric(5,2)) or
     "2026-12-01",
     "weight",
     80.3,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     revalidate,
   );
   assert.deepEqual(roundedMismatch, { status: "stale" });
@@ -132,7 +138,7 @@ test("F6 (local stack): clears weight (incl. legacy two-decimal numeric(5,2)) or
     "2026-12-01",
     "weight",
     80.25,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     revalidate,
   );
   assert.deepEqual(clearedWeight, { status: "cleared", date: "2026-12-01", metric: "weight" });
@@ -148,7 +154,7 @@ test("F6 (local stack): clears weight (incl. legacy two-decimal numeric(5,2)) or
     "2026-12-02",
     "waist",
     85,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     revalidate,
   );
   assert.deepEqual(clearedWaist, { status: "cleared", date: "2026-12-02", metric: "waist" });
@@ -173,10 +179,10 @@ test("F6 (local stack, R1-4): opposite concurrent clears never breach body_metri
 
     let revalidations = 0;
     const [weightRes, waistRes] = await Promise.all([
-      clearWeighInMetricWith(date, "weight", 80.25, () => resolveAccess(clientA), () => {
+      clearWeighInMetricWith(date, "weight", 80.25, () => accessFromPage(clientA), () => {
         revalidations++;
       }),
-      clearWeighInMetricWith(date, "waist", 84.5, () => resolveAccess(clientB), () => {
+      clearWeighInMetricWith(date, "waist", 84.5, () => accessFromPage(clientB), () => {
         revalidations++;
       }),
     ]);
@@ -211,7 +217,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
   const savedWeight = await saveWeighInWith(
     { date: "2026-12-10", weight: "80,6", waist: "" },
     TODAY,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -228,7 +234,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
     "2026-12-10",
     "weight",
     80.25,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -245,7 +251,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
     "2026-12-10",
     "weight",
     80.6,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -257,7 +263,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
     "2026-12-10",
     "weight",
     80.6,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -269,7 +275,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
     "2026-12-10",
     "waist",
     84.5,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -285,7 +291,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
   const restoreWeight = await saveWeighInWith(
     { date: "2026-12-10", weight: "80,8", waist: "" },
     TODAY,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -300,7 +306,7 @@ test("F6 (local stack, R1-4): stale clear after replacement save preserves newer
   const updateWaist = await saveWeighInWith(
     { date: "2026-12-10", weight: "", waist: "84,0" },
     TODAY,
-    () => resolveAccess(client),
+    () => accessFromPage(client),
     () => {
       revalidations++;
     },
@@ -327,7 +333,7 @@ test("F6 (local stack): off-list account is denied and RLS blocks direct conditi
     "2026-12-15",
     "weight",
     79.5,
-    () => resolveAccess(outsiderClient),
+    () => accessFromPage(outsiderClient),
     () => {
       revalidations++;
     },
@@ -386,7 +392,7 @@ test("F6 (local stack, R1-1): failing is_allowed RPC after live session verifica
     "2026-12-16",
     "weight",
     80.9,
-    () => resolveAccess(unavailableClient),
+    () => accessFromPage(unavailableClient),
     () => {
       revalidations++;
     },
@@ -406,7 +412,7 @@ test("F6 (local stack, R1-1): failing is_allowed RPC after live session verifica
     "2026-12-16",
     "weight",
     80.9,
-    () => resolveAccess(signedOutClient),
+    () => accessFromPage(signedOutClient),
     () => {
       revalidations++;
     },

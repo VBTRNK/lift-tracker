@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hardenAuthCookieOptions, shouldUseSecureCookies } from "../../src/lib/supabase/cookies.ts";
+import { hardenAuthCookieOptions, onlyRemovesCookies, shouldUseSecureCookies } from "../../src/lib/supabase/cookies.ts";
 
 test("auth cookies are host-only, HttpOnly, SameSite=Lax and Secure on HTTPS (ADR-009)", () => {
   const hardened = hardenAuthCookieOptions(
@@ -30,4 +30,11 @@ test("cookies are Secure on Vercel and behind HTTPS", () => {
   assert.equal(shouldUseSecureCookies(null, "https:", false), true);
   assert.equal(shouldUseSecureCookies("http", "http:", false), false);
   assert.equal(shouldUseSecureCookies(null, "http:", false), false);
+});
+
+test("no response only removes auth cookies, which may be a newer sign-in's (R1-3, ADR-009)", () => {
+  assert.equal(onlyRemovesCookies([{ value: "" }, { value: "" }]), true);
+  assert.equal(onlyRemovesCookies([]), true);
+  // A sign-in or refresh with fewer chunks than before also removes the spare ones.
+  assert.equal(onlyRemovesCookies([{ value: "base64-abc" }, { value: "" }]), false);
 });

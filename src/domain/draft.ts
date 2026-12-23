@@ -159,7 +159,7 @@ export type DraftAction =
   | { type: "timer_skip" }
   /** Freezes a finish built with `buildSubmission`. */
   | { type: "submit"; workout: Workout }
-  /** The server confirmed no row has this ID: back to editing, unchanged. */
+  /** Never sent, or refused for good by the server: back to editing, unchanged. */
   | { type: "unlock" };
 
 export interface ActionContext {

@@ -38,7 +38,7 @@ export default async function HistoryPage({
   if (read.state !== "owner") return <NotOwner access={read} />;
 
   const { history, metrics } = read.data;
-  if (!history.ok) return <DataUnavailable />;
+  if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const now = new Date();
   const exercise = param(params.exercise);
@@ -47,7 +47,7 @@ export default async function HistoryPage({
   const scrollKey = `${exercise ?? ""}|${workout ?? ""}|${showAll ? "1" : "0"}`;
 
   return (
-    <PageShell signedIn activeTab="history">
+    <PageShell sessionId={read.sessionId} activeTab="history">
       <AttendanceCard
         periods={{
           week: attendance(history.workouts, "week", now).slice(-ATTENDANCE_CHART_PERIODS),

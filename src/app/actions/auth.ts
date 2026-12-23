@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { endSession, verifiedClaims } from "@/lib/access-core";
+import { isSessionId, loginHref } from "@/lib/signed-out";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export type SignInState = {
@@ -26,12 +28,18 @@ export async function signInAction(
   redirect("/");
 }
 
-export async function signOutAction(): Promise<void> {
-  const supabase = await createServerSupabaseClient();
-  if (supabase) {
-    // Local scope only (ADR-009): Auth is shared by every VibeTrunk tool, and
-    // a global sign-out would end the owner's sessions in the others.
-    await supabase.auth.signOut({ scope: "local" });
+/**
+ * Ends the named session if it is still this browser's current one (ADR-009).
+ * True when it is over; false when it may still be live. Writes no cookies.
+ */
+export async function signOutAction(sessionId: unknown): Promise<boolean> {
+  const supabase = await createServerSupabaseClient({ writeCookies: false });
+  if (!supabase) return true;
+  if (!isSessionId(sessionId)) {
+    // A window opened before pages named their session. Which one it means is
+    // unknown, so `/login` names the current one and asks.
+    const claims = await verifiedClaims(supabase.auth);
+    redirect(claims.state === "verified" ? loginHref(claims.sessionId) : "/login");
   }
-  redirect("/login");
+  return endSession(supabase.auth, sessionId);
 }

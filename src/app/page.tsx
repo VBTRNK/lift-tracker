@@ -26,12 +26,12 @@ export default async function Home({
 
   const read = await readAsOwner((supabase) => loadHomeWorkouts(supabase));
   if (read.state !== "owner") return <NotOwner access={read} />;
-  if (!read.data.ok) return <DataUnavailable />;
+  if (!read.data.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const workouts = read.data.rows;
 
   return (
-    <PageShell signedIn activeTab="home">
+    <PageShell sessionId={read.sessionId} activeTab="home">
       <HomePrimary
         userId={read.userId}
         plans={{ A: presetPlan(ROUTINES.A, workouts), B: presetPlan(ROUTINES.B, workouts) }}

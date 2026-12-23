@@ -25,13 +25,13 @@ function revalidateBodyMetricRoutes() {
  * columns, so a waist-only entry keeps that day's weight and a weight-only
  * entry keeps its waist (B7); a date never gets a second row (ADR-012).
  */
-export async function saveWeighIn(input: unknown): Promise<SaveWeighInResult> {
-  return saveWeighInWith(input, localDate(new Date()), getAccess, revalidateBodyMetricRoutes);
+export async function saveWeighIn(input: unknown, sessionId: unknown): Promise<SaveWeighInResult> {
+  return saveWeighInWith(input, localDate(new Date()), () => getAccess(sessionId), revalidateBodyMetricRoutes);
 }
 
 /** Deletes the weigh-in of one date (D3). RLS limits it to the owner's rows. */
-export async function deleteWeighIn(date: unknown): Promise<DeleteWeighInResult> {
-  return deleteWeighInWith(date, getAccess, revalidateBodyMetricRoutes);
+export async function deleteWeighIn(date: unknown, sessionId: unknown): Promise<DeleteWeighInResult> {
+  return deleteWeighInWith(date, () => getAccess(sessionId), revalidateBodyMetricRoutes);
 }
 
 /**
@@ -43,6 +43,13 @@ export async function clearWeighInMetric(
   date: unknown,
   metric: unknown,
   expectedValue: unknown,
+  sessionId: unknown,
 ): Promise<ClearWeighInMetricResult> {
-  return clearWeighInMetricWith(date, metric, expectedValue, getAccess, revalidateBodyMetricRoutes);
+  return clearWeighInMetricWith(
+    date,
+    metric,
+    expectedValue,
+    () => getAccess(sessionId),
+    revalidateBodyMetricRoutes,
+  );
 }

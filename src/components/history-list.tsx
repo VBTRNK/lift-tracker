@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { DeleteWorkout } from "@/components/delete-workout";
+import { SafeLink } from "@/components/move-guard";
 import { RepeatWorkout } from "@/components/repeat-workout";
 import { buttonQuiet } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
@@ -93,9 +93,9 @@ export function HistoryList({
         </ul>
       )}
       {hasMore ? (
-        <Link href={historyHref({ all: true })} className={`${buttonQuiet} self-start`}>
+        <SafeLink href={historyHref({ all: true })} className={`${buttonQuiet} self-start`}>
           Show all {total} workouts
-        </Link>
+        </SafeLink>
       ) : null}
     </div>
   );

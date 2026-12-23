@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createServerClient } from "@supabase/ssr";
-import { resolveAccess, resolveOwnerRead } from "../../src/lib/access-core.ts";
+import { endSession, resolveAccess, resolveOwnerRead, resolveSession } from "../../src/lib/access-core.ts";
 import {
   loadBodyMetrics,
   loadHistory,
@@ -103,6 +103,10 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
   const signedIn = await liveClient.auth.signInWithPassword({ email: owner.email, password: owner.password });
   assert.equal(signedIn.error, null);
   const retainedCookies = new Map(liveJar);
+  const live = await resolveSession(liveClient);
+  assert.ok(live.state === "active");
+  const { sessionId } = live;
+  assert.equal(sessionId, sql(`select id from auth.sessions where user_id = ${quote(owner.id)};`));
 
   // Before sign-out: Home, /history, /weight, /workout reads and write gate all allow the owner.
   const homeBefore = await resolveOwnerRead(liveClient, (s) => loadHomeWorkouts(s));
@@ -128,7 +132,7 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
   if (workoutBefore.state === "owner") {
     assert.equal(workoutBefore.data.ok && workoutBefore.data.rows.length, 1);
   }
-  assert.equal((await resolveAccess(liveClient)).state, "owner");
+  assert.equal((await resolveAccess(liveClient, sessionId)).state, "owner");
 
   // End the session via normal local sign-out (removes row from auth.sessions).
   const signOut = await liveClient.auth.signOut({ scope: "local" });
@@ -140,7 +144,7 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
   const replayHome = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
     loadHomeWorkouts(s),
   );
-  assert.deepEqual(replayHome, { state: "signed_out" });
+  assert.deepEqual(replayHome, { state: "signed_out", sessionId });
 
   const replayHistory = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
     loadHistoryPageData(
@@ -148,19 +152,19 @@ test("#30 R1-1 (local stack): ended session with retained unexpired JWT is rejec
       () => loadBodyMetrics(s),
     ),
   );
-  assert.deepEqual(replayHistory, { state: "signed_out" });
+  assert.deepEqual(replayHistory, { state: "signed_out", sessionId });
 
   const replayWeight = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
     loadBodyMetrics(s),
   );
-  assert.deepEqual(replayWeight, { state: "signed_out" });
+  assert.deepEqual(replayWeight, { state: "signed_out", sessionId });
 
   const replayWorkout = await resolveOwnerRead(clientFromCookies(retainedCookies).client, (s) =>
     loadWorkoutSummaries(s),
   );
-  assert.deepEqual(replayWorkout, { state: "signed_out" });
+  assert.deepEqual(replayWorkout, { state: "signed_out", sessionId });
 
-  const replayWrite = await resolveAccess(clientFromCookies(retainedCookies).client);
+  const replayWrite = await resolveAccess(clientFromCookies(retainedCookies).client, sessionId);
   assert.deepEqual(replayWrite, { state: "signed_out" });
 });
 
@@ -175,7 +179,44 @@ test("#30 (local stack): live session off the allow-list receives no_access and 
     observedRows = res.ok ? res.rows.length : -1;
     return res;
   });
-  assert.deepEqual(read, { state: "no_access" });
+  assert.equal(read.state, "no_access");
   assert.equal(observedRows, 0, "RLS hides owner rows even during the parallel read");
-  assert.deepEqual(await resolveAccess(client), { state: "no_access" });
+  const session = await resolveSession(client);
+  assert.ok(session.state === "active");
+  assert.deepEqual(await resolveAccess(client, session.sessionId), { state: "no_access" });
+});
+
+test("sign-out (local stack): an old page's session id never ends the newer session", async () => {
+  const signIn = async () => {
+    const { client, jar } = clientFromCookies(new Map());
+    const { error } = await client.auth.signInWithPassword({ email: owner.email, password: owner.password });
+    assert.equal(error, null);
+    const session = await resolveSession(client);
+    assert.ok(session.state === "active");
+    return { jar, sessionId: session.sessionId };
+  };
+  const a = await signIn();
+  const signingOut = clientFromCookies(a.jar);
+  assert.equal(await endSession(signingOut.client.auth, a.sessionId), true);
+  // The cookies stay (R1-3), and Auth no longer accepts them.
+  assert.deepEqual(await resolveSession(clientFromCookies(a.jar).client), {
+    state: "signed_out",
+    sessionId: a.sessionId,
+  });
+
+  // The same browser signs in again; a page left open from A then asks to end A.
+  const b = await signIn();
+  assert.notEqual(a.sessionId, b.sessionId);
+  const late = clientFromCookies(b.jar);
+  assert.equal(await endSession(late.client.auth, a.sessionId), true);
+  assert.deepEqual(await resolveSession(clientFromCookies(late.jar).client), {
+    state: "active",
+    userId: owner.id,
+    sessionId: b.sessionId,
+  });
+  // Nor can that page write through the newer session (R1-2).
+  assert.deepEqual(await resolveAccess(clientFromCookies(b.jar).client, a.sessionId), { state: "signed_out" });
+  assert.equal((await resolveAccess(clientFromCookies(b.jar).client, b.sessionId)).state, "owner");
+  assert.equal(await endSession(clientFromCookies(b.jar).client.auth, b.sessionId), true);
+  assert.equal(Number(sql(`select count(*) from auth.sessions where id = ${quote(b.sessionId)};`)), 0);
 });

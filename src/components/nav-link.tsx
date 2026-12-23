@@ -1,7 +1,8 @@
 "use client";
 
-import Link, { useLinkStatus } from "next/link";
+import { useLinkStatus } from "next/link";
 import type { ReactNode } from "react";
+import { SafeLink } from "@/components/move-guard";
 
 function PendingContent({ idle, pending }: { idle: ReactNode; pending: string }) {
   const { pending: isPending } = useLinkStatus();
@@ -23,17 +24,20 @@ export function NavLink({
   className,
   pendingLabel,
   ariaCurrent,
+  onNavigate,
   children,
 }: {
   href: string;
   className: string;
   pendingLabel: string;
   ariaCurrent?: "page";
+  /** Replaces the store-before-moving guard; `preventDefault()` stops the move. */
+  onNavigate?: (event: { preventDefault: () => void }) => void;
   children: ReactNode;
 }) {
   return (
-    <Link href={href} className={className} aria-current={ariaCurrent}>
+    <SafeLink href={href} className={className} aria-current={ariaCurrent} onNavigate={onNavigate}>
       <PendingContent idle={children} pending={pendingLabel} />
-    </Link>
+    </SafeLink>
   );
 }

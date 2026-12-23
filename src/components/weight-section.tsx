@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { clearWeighInMetric, saveWeighIn } from "@/app/actions/body-metrics";
 import { NavLink } from "@/components/nav-link";
+import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet } from "@/components/styles";
 import type { BodyMetricKind, WeighInErrors } from "@/domain/body-metrics";
 import { formatCalendarDate, formatDay, formatDecimal } from "@/domain/format";
@@ -36,6 +37,7 @@ function describe(metric: BodyMetric): string {
  * on the selected date, and a direct link to `/history#body-metrics`.
  */
 export function WeightCheckIn({ today, metrics }: { today: string; metrics: BodyMetric[] }) {
+  const session = useSession();
   const [date, setDate] = useState(today);
   const [weight, setWeight] = useState("");
   const [waist, setWaist] = useState("");
@@ -65,7 +67,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
       try {
         let result: Awaited<ReturnType<typeof saveWeighIn>>;
         try {
-          result = await saveWeighIn(sent);
+          result = await saveWeighIn(sent, session.id);
         } catch {
           result = { status: "error" };
         }
@@ -77,7 +79,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
         } else if (result.status === "invalid") {
           setErrors(result.errors);
         } else if (result.status === "denied") {
-          setErrors({ form: "Sign in again to save this weigh-in." });
+          session.end();
         } else {
           setErrors({ form: "Couldn't save it. Check the connection and try again." });
         }
@@ -98,10 +100,11 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
       try {
         let result: Awaited<ReturnType<typeof clearWeighInMetric>>;
         try {
-          result = await clearWeighInMetric(sentDate, metric, expectedValue);
+          result = await clearWeighInMetric(sentDate, metric, expectedValue, session.id);
         } catch {
           result = { status: "error" };
         }
+        if (result.status === "denied") return session.end();
         const feedback = clearMetricFeedback(result);
         if (feedback.clearErrors) setErrors({});
         else if (feedback.formError) setErrors({ form: feedback.formError });

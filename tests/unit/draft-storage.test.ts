@@ -9,9 +9,13 @@ import { ROUTINES } from "../../src/domain/routines.ts";
 import { lift, sets, workout } from "./helpers.ts";
 import {
   clearDraft,
+  clearUnreadable,
   draftKey,
+  dropUnstoredDraft,
+  hasUnstoredDraft,
   readDraft,
   readRestDefaults,
+  storeUnstoredDraft,
   writeDraft,
   writeRestDefault,
 } from "../../src/lib/draft-storage.ts";
@@ -108,10 +112,116 @@ test("a refused write keeps the newest copy in memory, and the next write still 
   assert.deepEqual([read.stored, read.storedRev, read.draft.note], [true, 2, "stored"]);
 });
 
-test("unreadable text is reported, and a new draft may replace it", () => {
-  store.setItem(draftKey(user), "{\"version\":0}");
-  assert.equal(readDraft(user).status, "unreadable");
+test("unreadable text is reported and never written over", () => {
+  for (const text of ['{"version":0}', '{"version":2,"id":"x"}', "not json", ""]) {
+    store.setItem(draftKey(user), text);
+    assert.deepEqual(readDraft(user), { status: "unreadable", text });
+    // A new workout (Home, Repeat), and a logger still open on an older draft.
+    assert.equal(writeDraft(user, draft(A), null), "stale");
+    assert.equal(writeDraft(user, draft(A, 1), 0), "stale");
+    assert.equal(clearDraft(user, A, 0), true, "nothing of A's to clear");
+    assert.equal(store.getItem(draftKey(user)), text);
+  }
+});
+
+test("discarding an unreadable workout removes only the exact text it was confirmed for", () => {
+  store.setItem(draftKey(user), "newer");
+  assert.equal(clearUnreadable(user, "older"), false);
+  assert.equal(store.getItem(draftKey(user)), "newer");
+  assert.equal(clearUnreadable(user, "newer"), true);
+  assert.equal(store.getItem(draftKey(user)), null);
   assert.equal(writeDraft(user, draft(A), null), "stored");
+});
+
+test("a workout only in memory is never replaced by another start", () => {
+  store.refuse = true;
+  assert.equal(writeDraft(user, draft(A), null), "memory");
+  assert.equal(writeDraft(user, draft(B), null), "stale");
+  store.refuse = false;
+  assert.equal(writeDraft(user, draft(B), null), "stale");
+  const kept = readDraft(user);
+  assert.ok(kept.status === "draft");
+  assert.deepEqual([kept.draft.id, kept.stored], [A, false]);
+  // Its own Retry lands.
+  assert.equal(writeDraft(user, kept.draft, kept.storedRev), "stored");
+  assert.equal(readDraft(user).status === "draft" && writeDraft(user, draft(B), null), "stale");
+});
+
+test("a move stores what is only in memory first, and is blocked while storage refuses (R1-1)", () => {
+  assert.equal(storeUnstoredDraft(), true, "nothing to lose");
+  store.refuse = true;
+  writeDraft(user, draft(A), null);
+  assert.equal(hasUnstoredDraft(), true);
+  assert.equal(storeUnstoredDraft(), false);
+  assert.equal(readDraft(user).status, "draft");
+  store.refuse = false;
+  assert.equal(storeUnstoredDraft(), true);
+  assert.deepEqual([hasUnstoredDraft(), store.getItem(draftKey(user)) !== null], [false, true]);
+  // The page's own Retry, which still expects nothing stored, finds it done.
+  assert.equal(writeDraft(user, draft(A), null), "stored");
+  // An edit of a stored draft lands over the revision it was based on.
+  store.refuse = true;
+  assert.equal(writeDraft(user, { ...draft(A, 1), note: "edit" }, 0), "memory");
+  store.refuse = false;
+  assert.equal(storeUnstoredDraft(), true);
+  const read = readDraft(user);
+  assert.ok(read.status === "draft");
+  assert.deepEqual([read.draft.note, read.storedRev, read.stored], ["edit", 1, true]);
+});
+
+test("giving up the unstored copy leaves an older stored revision (R2-1)", () => {
+  writeDraft(user, draft(A, 0), null);
+  store.refuse = true;
+  writeDraft(user, { ...draft(A, 1), note: "only here" }, 0);
+  dropUnstoredDraft();
+  assert.equal(hasUnstoredDraft(), false);
+  const read = readDraft(user);
+  assert.ok(read.status === "draft");
+  assert.deepEqual([read.stored, read.storedRev, read.draft.note], [true, 0, draft(A).note]);
+});
+
+test("a move never stores over, or brings back, what another tab changed, finished or discarded", () => {
+  writeDraft(user, draft(A, 0), null);
+  store.refuse = true;
+  writeDraft(user, { ...draft(A, 1), note: "only here" }, 0);
+  store.refuse = false;
+  const newer = JSON.stringify(draft(A, 2));
+  store.setItem(draftKey(user), newer);
+  assert.equal(storeUnstoredDraft(), true, "the other tab's copy counts");
+  assert.equal(store.getItem(draftKey(user)), newer);
+  store.removeItem(draftKey(user));
+  assert.equal(readDraft(user).status, "none");
+  assert.equal(storeUnstoredDraft(), true);
+  assert.equal(store.getItem(draftKey(user)), null);
+});
+
+test("the Leave site prompt is on only while the newest copy is in memory", () => {
+  const target = new EventTarget();
+  const add = Object.getOwnPropertyDescriptor(globalThis, "addEventListener");
+  const remove = Object.getOwnPropertyDescriptor(globalThis, "removeEventListener");
+  Object.defineProperty(globalThis, "addEventListener", { value: target.addEventListener.bind(target), configurable: true });
+  Object.defineProperty(globalThis, "removeEventListener", { value: target.removeEventListener.bind(target), configurable: true });
+  const asks = () => !target.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  try {
+    writeDraft(user, draft(A), null);
+    assert.equal(asks(), false);
+    store.refuse = true;
+    writeDraft(user, draft(A, 1), 0);
+    assert.equal(asks(), true);
+    // Another tab stored a newer revision: this copy is no longer the newest.
+    store.items.set(draftKey(user), JSON.stringify(draft(A, 2)));
+    assert.equal(asks(), false);
+    store.items.set(draftKey(user), JSON.stringify(draft(A, 0)));
+    assert.equal(asks(), true);
+    store.refuse = false;
+    writeDraft(user, draft(A, 1), 0);
+    assert.equal(asks(), false);
+  } finally {
+    for (const [name, original] of [["addEventListener", add], ["removeEventListener", remove]] as const) {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete (globalThis as Record<string, unknown>)[name];
+    }
+  }
 });
 
 test("the remembered rest per exercise is clamped, and bad stored values are ignored", () => {

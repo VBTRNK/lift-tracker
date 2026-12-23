@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useOptimistic, useTransition } from "react";
+import { useMayMove } from "@/components/move-guard";
 import type { ExerciseGroup } from "@/domain/lift-graph";
 import { historyHref } from "@/lib/history-navigation";
 
@@ -21,10 +22,12 @@ export function ExercisePicker({
 }) {
   const id = useId();
   const router = useRouter();
+  const mayMove = useMayMove();
   const [pending, startTransition] = useTransition();
   const [shownId, showWhileLoading] = useOptimistic(selectedId);
 
   function choose(exercise: string) {
+    if (!mayMove()) return;
     startTransition(() => {
       showWhileLoading(exercise);
       router.push(historyHref({ exercise }), { scroll: false });
