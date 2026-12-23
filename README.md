@@ -27,9 +27,13 @@ average. The logger (`/workout`) shows each exercise's PR and Previous,
 prefills loads from the last time (the first A and the first B start
 blank), adds catalogue or custom exercises, keeps every edit on the device
 through a reload, runs a rest timer and finishes idempotently, so a retried
-save is never stored twice. A local script imports a Strong export (dry run
+save is never stored twice and an unconfirmed one stays locked until the
+server answers. A local script imports a Strong export (dry run
 by default). Everything runs behind email and password sign-in and a strict
-Content-Security-Policy; any account but the owner's sees "No access".
+Content-Security-Policy; any account but the owner's sees "No access", and
+signing out hides every open page of that session at once, even without
+signal. If the browser refuses to store that, the other open tabs hide at
+their next clear answer from the server.
 
 ## Local development
 

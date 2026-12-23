@@ -2,6 +2,9 @@
 // so unit tests drive every branch directly (ADR-011); src/lib/access.ts wires
 // the request's Supabase server client into it.
 
+import { isAuthApiError, isAuthError } from "@supabase/supabase-js";
+import { isSessionId } from "./signed-out.ts";
+
 /** Minimal Supabase client surface needed to verify access. */
 export interface AccessClient {
   auth: {
@@ -21,59 +24,173 @@ export type AccessState<C = AccessClient> =
   /** No Supabase settings on this deployment: sign-in isn't available. */
   | { state: "unconfigured" }
   | { state: "signed_out" }
-  /** Signed in, but the allow-list couldn't be read (for example before the
-   *  schema is live). Treated as no access, with an honest message. */
+  /** No clear answer: Auth couldn't be reached, or the allow-list couldn't be
+   *  read (for example before the schema is live). No data is shown, and it
+   *  never counts as signed out. */
   | { state: "unavailable" }
   /** Signed in with an account that isn't on the allow-list. */
   | { state: "no_access" }
   | { state: "owner"; userId: string; supabase: C };
 
+/**
+ * An owner page's read. `sessionId` names the sign-in the answer is about
+ * (null when no token could be verified), so a late answer only ever affects
+ * that session (ADR-009).
+ */
 export type OwnerRead<T> =
-  | Exclude<AccessState<never>, { state: "owner" }>
-  | { state: "owner"; userId: string; data: T };
+  | { state: "unconfigured" }
+  | { state: "signed_out"; sessionId: string | null }
+  | { state: "unavailable"; sessionId: string | null }
+  | { state: "no_access"; sessionId: string }
+  | { state: "owner"; userId: string; sessionId: string; data: T };
+
+/** Auth's error codes that say this session, or its user, is no longer accepted. */
+const SESSION_REFUSED: ReadonlySet<string> = new Set([
+  "bad_jwt",
+  "refresh_token_already_used",
+  "refresh_token_not_found",
+  "session_expired",
+  "session_not_found",
+  "user_banned",
+  "user_not_found",
+]);
 
 /**
- * Extracts a verified authenticated user ID using `getClaims()` (ADR-009):
+ * Whether Auth failed to answer, rather than answering "signed out". Only its
+ * own verdict on this session counts as signed out: a missing session, an
+ * invalid token, or one of the codes above. Everything else (unreachable, any
+ * 5xx, rate limited, timed out, a gateway's own error) says nothing about it.
+ */
+export function isAuthOutage(error: unknown): boolean {
+  if (!error) return false;
+  if (!isAuthError(error)) return true;
+  if (error.name === "AuthSessionMissingError" || error.name === "AuthInvalidJwtError") return false;
+  return !(isAuthApiError(error) && error.status < 500 && SESSION_REFUSED.has(error.code ?? ""));
+}
+
+export type VerifiedClaims =
+  | { state: "verified"; userId: string; sessionId: string }
+  | { state: "signed_out" }
+  | { state: "unavailable" };
+
+/**
+ * The user and session of a verified token, using `getClaims()` (ADR-009):
  * validates JWT signature against the project's JWKS (cached in memory for
  * asymmetric ES256/RS256 tokens, falling back to `getUser()` for symmetric
  * HS* tokens) and rejects expired, non-authenticated, or malformed tokens.
  * Never reads `getSession()` directly.
  */
-export async function verifiedClaimsUserId(
-  auth: Pick<AccessClient["auth"], "getClaims">,
-): Promise<string | null> {
+export async function verifiedClaims(
+  auth: Pick<AccessClient["auth"], "getClaims" | "getUser">,
+): Promise<VerifiedClaims> {
   try {
     const { data, error } = await auth.getClaims();
-    if (error || !data) return null;
-    const { sub, role } = data.claims;
-    if (role !== "authenticated") return null;
-    return typeof sub === "string" && sub !== "" ? sub : null;
+    if (isAuthOutage(error)) return { state: "unavailable" };
+    if (error || !data) return { state: "signed_out" };
+    const { sub, role, session_id: sessionId } = data.claims;
+    if (role !== "authenticated" || typeof sub !== "string" || sub === "" || !isSessionId(sessionId)) {
+      return { state: "signed_out" };
+    }
+    return { state: "verified", userId: sub, sessionId };
   } catch {
-    // Unsupported JWT header `alg` throws a plain Error in auth-js; treat as signed out.
-    return null;
+    // auth-js throws a plain Error when it can't check the token here, over its
+    // keys or its format. Auth is asked instead: only its refusal is a sign-out.
+    try {
+      const { error } = await auth.getUser();
+      return { state: error && !isAuthOutage(error) ? "signed_out" : "unavailable" };
+    } catch {
+      return { state: "unavailable" };
+    }
   }
 }
 
+export type SessionState =
+  | { state: "unconfigured" }
+  /** `sessionId`: the ended session the request still carried, if its token could be verified. */
+  | { state: "signed_out"; sessionId: string | null }
+  | { state: "unavailable" }
+  | { state: "active"; userId: string; sessionId: string };
+
 /**
- * Strict access check using `getUser()` (remote Auth check) followed by
- * `is_allowed()`. Used by mutating Server Actions and `/login` so server-side
- * session revocation takes effect before any write (ADR-009, ADR-012).
+ * Asks Auth itself whether this user's session is live. Only its answer that
+ * names the user confirms it; a success that doesn't is no answer.
+ */
+async function checkLive(
+  auth: Pick<AccessClient["auth"], "getUser">,
+  userId: string,
+): Promise<"live" | "signed_out" | "unavailable"> {
+  try {
+    const { data, error } = await auth.getUser();
+    if (error) return isAuthOutage(error) ? "unavailable" : "signed_out";
+    return data.user?.id === userId ? "live" : "unavailable";
+  } catch {
+    // auth-js returns Auth's answers and throws only what it couldn't make sense of.
+    return "unavailable";
+  }
+}
+
+/** Reads `is_allowed()`: only a clear "false" is no access, which hides the session's pages for good. */
+function allowance({ data, error }: { data: unknown; error: unknown }): "owner" | "no_access" | "unavailable" {
+  if (error || typeof data !== "boolean") return "unavailable";
+  return data ? "owner" : "no_access";
+}
+
+/** The request's session: named by its verified token, and confirmed live by Auth. */
+export async function resolveSession(supabase: AccessClient | null): Promise<SessionState> {
+  if (!supabase) return { state: "unconfigured" };
+  const claims = await verifiedClaims(supabase.auth);
+  if (claims.state === "unavailable") return claims;
+  if (claims.state === "signed_out") return { state: "signed_out", sessionId: null };
+  const { userId, sessionId } = claims;
+  const live = await checkLive(supabase.auth, userId);
+  if (live === "unavailable") return { state: "unavailable" };
+  if (live === "signed_out") return { state: "signed_out", sessionId };
+  return { state: "active", userId, sessionId };
+}
+
+/**
+ * Ends the named session at Auth, and only that one: a page left open from an
+ * earlier sign-in never ends a newer session. False when it may still be
+ * live. Give it a client that writes no cookies: its answer may arrive after
+ * a newer sign-in, whose cookies it must leave alone (ADR-009).
+ */
+export async function endSession(
+  auth: Pick<AccessClient["auth"], "getClaims" | "getUser"> & {
+    signOut(options: { scope: "local" }): PromiseLike<{ error: unknown }>;
+  },
+  sessionId: string,
+): Promise<boolean> {
+  const claims = await verifiedClaims(auth);
+  if (claims.state === "unavailable") return false;
+  if (claims.state === "signed_out" || claims.sessionId !== sessionId) return true;
+  // Local scope only (ADR-009): Auth is shared by every VibeTrunk tool, and
+  // a global sign-out would end the owner's sessions in the others.
+  const { error } = await auth.signOut({ scope: "local" });
+  return !error;
+}
+
+/**
+ * Strict access check of every mutating Server Action: the live session
+ * (a remote Auth check, so revocation takes effect before any write), that it
+ * is the one the calling page was rendered for, then `is_allowed()` (ADR-009,
+ * ADR-012). A page whose session was replaced by a newer sign-in is signed
+ * out: it may not write through that one. A page that names no session, open
+ * since before pages did, gets no clear answer and writes nothing.
  */
 export async function resolveAccess<C extends AccessClient>(
   supabase: C | null,
+  pageSessionId: unknown,
 ): Promise<AccessState<C>> {
   if (!supabase) return { state: "unconfigured" };
+  if (!isSessionId(pageSessionId)) return { state: "unavailable" };
 
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-  if (userError || !user) return { state: "signed_out" };
+  const session = await resolveSession(supabase);
+  if (session.state === "signed_out") return { state: "signed_out" };
+  if (session.state !== "active") return session;
+  if (session.sessionId !== pageSessionId) return { state: "signed_out" };
 
-  const { data, error } = await supabase.schema("lift_tracker").rpc("is_allowed");
-  if (error) return { state: "unavailable" };
-  if (data !== true) return { state: "no_access" };
-  return { state: "owner", userId: user.id, supabase };
+  const state = allowance(await supabase.schema("lift_tracker").rpc("is_allowed"));
+  return state === "owner" ? { state, userId: session.userId, supabase } : { state };
 }
 
 /**
@@ -88,7 +205,8 @@ export async function resolveAccess<C extends AccessClient>(
  * pages sequentially if present). Read results are discarded unless
  * `getUser()` confirms an active session matching the verified claims AND
  * `is_allowed()` returns `true` (RLS also returns zero rows off the
- * allow-list).
+ * allow-list). A `getUser()` that fails without an answer is an outage, not
+ * a sign-out.
  */
 export async function resolveOwnerRead<C extends AccessClient, T>(
   supabase: C | null,
@@ -96,31 +214,22 @@ export async function resolveOwnerRead<C extends AccessClient, T>(
 ): Promise<OwnerRead<T>> {
   if (!supabase) return { state: "unconfigured" };
 
-  const claimsUserId = await verifiedClaimsUserId(supabase.auth);
-  if (!claimsUserId) return { state: "signed_out" };
+  const claims = await verifiedClaims(supabase.auth);
+  if (claims.state !== "verified") return { state: claims.state, sessionId: null };
+  const { userId, sessionId } = claims;
 
-  const [userResult, allowedResult, dataResult] = await Promise.allSettled([
-    supabase.auth.getUser(),
+  const [liveResult, allowedResult, dataResult] = await Promise.allSettled([
+    checkLive(supabase.auth, userId),
     supabase.schema("lift_tracker").rpc("is_allowed"),
     load(supabase),
   ]);
 
-  if (
-    userResult.status === "rejected" ||
-    userResult.value.error ||
-    !userResult.value.data.user ||
-    userResult.value.data.user.id !== claimsUserId
-  ) {
-    return { state: "signed_out" };
-  }
-  if (allowedResult.status === "rejected" || allowedResult.value.error) {
-    return { state: "unavailable" };
-  }
-  if (allowedResult.value.data !== true) {
-    return { state: "no_access" };
-  }
+  const live = liveResult.status === "fulfilled" ? liveResult.value : "unavailable";
+  if (live !== "live") return { state: live, sessionId };
+  const allowed = allowedResult.status === "fulfilled" ? allowance(allowedResult.value) : "unavailable";
+  if (allowed !== "owner") return { state: allowed, sessionId };
   if (dataResult.status === "rejected") {
     throw dataResult.reason;
   }
-  return { state: "owner", userId: userResult.value.data.user.id, data: dataResult.value };
+  return { state: "owner", userId, sessionId, data: dataResult.value };
 }

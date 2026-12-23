@@ -3,21 +3,10 @@
 import { revalidatePath } from "next/cache";
 import type { Workout } from "@/domain/types";
 import { getAccess } from "@/lib/access";
-import {
-  checkWith,
-  finishWith,
-  parseSubmission,
-  type CheckResult,
-  type FinishResult,
-  type WorkoutStore,
-} from "@/lib/finish";
+import { finishWith, insertOutcome, type FinishResult, type WorkoutStore } from "@/lib/finish";
 import { WORKOUT_COLUMNS } from "@/lib/history";
 import type { ServerSupabaseClient } from "@/lib/supabase/server";
-
-/** The account can't write: signed out, or not the owner. The draft stays on the device. */
-type Denied = { status: "denied"; signedOut: boolean };
-
-const UNIQUE_VIOLATION = "23505";
+import { writeRefusal, type Denied } from "@/lib/write-refusal";
 
 /** Every route whose server render reads finished workouts (#16, R1-2). */
 function revalidateWorkoutRoutes() {
@@ -31,8 +20,7 @@ function storeFor(supabase: ServerSupabaseClient): WorkoutStore {
   return {
     async insert(row) {
       const { error } = await table().insert(row as unknown as Record<string, unknown>);
-      if (!error) return "inserted";
-      return error.code === UNIQUE_VIOLATION ? "duplicate" : "error";
+      return insertOutcome(error);
     },
     async read(id) {
       const { data, error } = await table().select(WORKOUT_COLUMNS).eq("id", id).maybeSingle();
@@ -42,28 +30,11 @@ function storeFor(supabase: ServerSupabaseClient): WorkoutStore {
   };
 }
 
-async function ownerStore(): Promise<WorkoutStore | Denied> {
-  const access = await getAccess();
-  if (access.state === "owner") return storeFor(access.supabase);
-  return { status: "denied", signedOut: access.state === "signed_out" };
-}
-
 /** Saves a frozen finish. Safe to retry with the same submission (B9). */
-export async function finishWorkout(submission: unknown): Promise<FinishResult | Denied> {
-  const store = await ownerStore();
-  if ("status" in store) return store;
-  const result = await finishWith(store, submission);
-  if (result.status === "saved") revalidateWorkoutRoutes();
-  return result;
-}
-
-/** Asks whether a frozen finish was stored; writes nothing. */
-export async function checkFinish(submission: unknown): Promise<CheckResult | Denied | { status: "invalid" }> {
-  const parsed = parseSubmission(submission);
-  if (!parsed.ok) return { status: "invalid" };
-  const store = await ownerStore();
-  if ("status" in store) return store;
-  const result = await checkWith(store, parsed.row);
+export async function finishWorkout(submission: unknown, sessionId: unknown): Promise<FinishResult | Denied> {
+  const access = await getAccess(sessionId);
+  if (access.state !== "owner") return writeRefusal(access.state);
+  const result = await finishWith(storeFor(access.supabase), submission);
   if (result.status === "saved") revalidateWorkoutRoutes();
   return result;
 }
@@ -71,10 +42,10 @@ export async function checkFinish(submission: unknown): Promise<CheckResult | De
 export type DeleteResult = { status: "deleted" } | { status: "missing" } | { status: "error" } | Denied;
 
 /** Deletes one finished workout (D3). RLS limits it to the owner's rows. */
-export async function deleteWorkout(id: unknown): Promise<DeleteResult> {
+export async function deleteWorkout(id: unknown, sessionId: unknown): Promise<DeleteResult> {
   if (typeof id !== "string" || id === "") return { status: "missing" };
-  const access = await getAccess();
-  if (access.state !== "owner") return { status: "denied", signedOut: access.state === "signed_out" };
+  const access = await getAccess(sessionId);
+  if (access.state !== "owner") return writeRefusal(access.state);
   const { data, error } = await access.supabase
     .schema("lift_tracker")
     .from("workouts")

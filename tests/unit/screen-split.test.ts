@@ -30,6 +30,8 @@ import {
 } from "../../src/lib/history-navigation.ts";
 import { lift, sets, workout } from "./helpers.ts";
 
+const SESSION = "5e551000-0000-4000-8000-000000000001";
+
 function homeRow(
   id: string,
   started_at: string,
@@ -58,7 +60,7 @@ function ownerClient(overrides: {
         overrides.getUser ??
         (async () => ({ data: { user: { id: "owner-1" } }, error: null })),
       getClaims: async () => ({
-        data: { claims: { sub: "owner-1", role: "authenticated" } },
+        data: { claims: { sub: "owner-1", role: "authenticated", session_id: SESSION } },
         error: null,
       }),
     },
@@ -197,6 +199,7 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
   assert.deepEqual(returnedFail, {
     state: "owner",
     userId: "owner-1",
+    sessionId: SESSION,
     data: { history: okHistory, metrics: { ok: false } },
   });
 
@@ -212,6 +215,7 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
   assert.deepEqual(rejectedMetrics, {
     state: "owner",
     userId: "owner-1",
+    sessionId: SESSION,
     data: { history: okHistory, metrics: { ok: false } },
   });
 
@@ -227,6 +231,7 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
   assert.deepEqual(syncThrowMetrics, {
     state: "owner",
     userId: "owner-1",
+    sessionId: SESSION,
     data: { history: okHistory, metrics: { ok: false } },
   });
 
@@ -257,7 +262,7 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
         },
       ),
   );
-  assert.deepEqual(denied, { state: "no_access" });
+  assert.deepEqual(denied, { state: "no_access", sessionId: SESSION });
 });
 
 test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redirects preserve encoded punctuation", () => {

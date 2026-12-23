@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { deleteWeighIn } from "@/app/actions/body-metrics";
 import { LineChart } from "@/components/charts";
 import { NavLink } from "@/components/nav-link";
+import { useSession } from "@/components/session-gate";
 import { buttonQuiet, toggleButton } from "@/components/styles";
 import {
   BODY_METRIC_KINDS,
@@ -148,6 +149,7 @@ function Readings({ metrics }: { metrics: BodyMetric[] }) {
  * Tab reaches Delete and scrolls it into view.
  */
 function Reading({ metric }: { metric: BodyMetric }) {
+  const session = useSession();
   const [message, setMessage] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   const date = formatCalendarDate(metric.logged_date);
@@ -157,14 +159,14 @@ function Reading({ metric }: { metric: BodyMetric }) {
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof deleteWeighIn>>;
       try {
-        result = await deleteWeighIn(metric.logged_date);
+        result = await deleteWeighIn(metric.logged_date, session.id);
       } catch {
         result = { status: "error" };
       }
       // On success the refreshed list no longer has this reading.
       if (result.status === "deleted") return;
+      if (result.status === "denied") return session.end();
       if (result.status === "missing") setMessage("This weigh-in was already deleted. Reload to update the list.");
-      else if (result.status === "denied") setMessage("Sign in again to delete this weigh-in.");
       else setMessage("Couldn't delete it. Check the connection and try again.");
     });
   }

@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { LineChart } from "@/components/charts";
 import { ExercisePicker } from "@/components/exercise-picker";
 import { HISTORY_PREVIEW, HistoryList } from "@/components/history-list";
 import { LiftProgress } from "@/components/lift-progress";
+import { SafeLink } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { buttonQuiet } from "@/components/styles";
 import { niceTicks } from "@/domain/chart";
@@ -134,7 +134,7 @@ function PlotAndLog({
           const point = byWorkout.get(workout.id);
           return (
             <li key={workout.id} className="flex flex-col gap-1 py-2">
-              <Link
+              <SafeLink
                 href={workoutHref(workout.id)}
                 className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-1 underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400"
               >
@@ -143,7 +143,7 @@ function PlotAndLog({
                 <span aria-hidden="true" className="ml-auto text-sm text-neutral-600 dark:text-neutral-400">
                   →
                 </span>
-              </Link>
+              </SafeLink>
               <p className="tabular-nums">
                 {workout.exercises
                   .filter((entry) => entry.exercise_id === exercise.id)
@@ -164,9 +164,9 @@ function PlotAndLog({
         })}
       </ul>
       {!showAll && log.length > HISTORY_PREVIEW ? (
-        <Link href={historyHref({ exercise: exercise.id, all: true })} className={`${buttonQuiet} self-start`}>
+        <SafeLink href={historyHref({ exercise: exercise.id, all: true })} className={`${buttonQuiet} self-start`}>
           Show all {log.length} workouts with {exercise.label}
-        </Link>
+        </SafeLink>
       ) : null}
     </>
   );

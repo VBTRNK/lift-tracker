@@ -1,13 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { checkFinish, finishWorkout } from "@/app/actions/workouts";
+import { finishWorkout } from "@/app/actions/workouts";
+import { UnreadableDraft } from "@/components/kept-draft";
 import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
 import { BottomBar } from "@/components/logger/bottom-bar";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { NavLink } from "@/components/nav-link";
+import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { CATALOGUE } from "@/domain/catalogue";
@@ -42,6 +43,9 @@ import {
   type WriteResult,
 } from "@/lib/draft-storage";
 
+/** How long a send may go unanswered before Try again is offered (ADR-008). */
+const SEND_PATIENCE_MS = 10_000;
+
 interface Props {
   userId: string;
   summaries: ExerciseSummaries;
@@ -67,16 +71,23 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 function LoggerLoaded({ userId, summaries, customs }: Props) {
-  const [read] = useState(() => readDraft(userId));
+  const [read, setRead] = useState(() => readDraft(userId));
+  if (read.status === "unreadable") {
+    return (
+      <Frame>
+        <h1 className="text-2xl font-semibold">Workout</h1>
+        <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
+        <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
+          ← Home
+        </NavLink>
+      </Frame>
+    );
+  }
   if (read.status !== "draft") {
     return (
       <Frame>
         <h1 className="text-2xl font-semibold">No workout in progress</h1>
-        <p>
-          {read.status === "unreadable"
-            ? "This device holds a workout another version of Lift Tracker saved, and this one can't read it."
-            : "There is no workout in progress on this device. Start one from Home."}
-        </p>
+        <p>There is no workout in progress on this device. Start one from Home.</p>
         <NavLink href="/" className={`${buttonPrimary} self-start`} pendingLabel="Opening Home…">
           Go to Home
         </NavLink>
@@ -104,14 +115,9 @@ type Phase =
   /** The frozen finish couldn't be stored on the device, so it wasn't sent. */
   | "store_failed"
   | "sending"
-  | "checking"
-  /** Unknown outcome: Retry sends the same submission. */
-  | "failed"
-  /** The check by ID couldn't reach the server either. */
-  | "check_failed"
+  /** Failed or unanswered, so it may be stored. A late answer still counts. */
+  | "unconfirmed"
   | "conflict"
-  | "signed_out"
-  | "no_access"
   | "saved";
 
 function Session({
@@ -123,6 +129,7 @@ function Session({
   initialStoredRev,
 }: Props & { initialDraft: LocalDraft; initiallyStored: boolean; initialStoredRev: number | null }) {
   const router = useRouter();
+  const session = useSession();
   const [draft, setDraft] = useState<LocalDraft>(initialDraft);
   const draftRef = useRef(draft);
   const [stored, setStored] = useState(initiallyStored);
@@ -146,6 +153,15 @@ function Session({
   /** Another tab changed, finished or discarded this workout: this one stops. */
   const [stale, setStale] = useState<"changed" | "gone" | null>(null);
   const staleRef = useRef(false);
+  /** One send at a time per page; a retry is a new page. */
+  const inFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const markStale = useCallback(() => {
     staleRef.current = true;
@@ -155,6 +171,7 @@ function Session({
   /** Writes over the revision this tab last stored, never over another tab's. */
   const store = useCallback(
     (nextDraft: LocalDraft): WriteResult => {
+      if (session.ended()) return "stale";
       const result = writeDraft(userId, nextDraft, storedRev.current);
       if (result === "stale") {
         markStale();
@@ -164,7 +181,7 @@ function Session({
       setStored(result === "stored");
       return result;
     },
-    [markStale, userId],
+    [markStale, session, userId],
   );
 
   /** Applies a change and stores it; null when nothing changed. */
@@ -201,55 +218,69 @@ function Session({
   }, [markStale, userId]);
 
   const settle = useCallback(
-    (result: Awaited<ReturnType<typeof finishWorkout>> | Awaited<ReturnType<typeof checkFinish>>, checking: boolean) => {
+    (result: Awaited<ReturnType<typeof finishWorkout>>) => {
+      // This session ended meanwhile: its draft waits for the next sign-in.
+      if (session.ended()) return;
       switch (result.status) {
         case "saved":
           clearDraft(userId, draftRef.current.id, storedRev.current);
+          if (!mounted.current) {
+            // Another screen is open: it stays, and one that shows the draft reads it again.
+            window.dispatchEvent(new StorageEvent("storage", { key: draftKey(userId) }));
+            return;
+          }
           setPhase("saved");
           router.replace("/?saved=1");
           return;
-        case "absent":
         case "invalid":
-          // Nothing was stored under this ID: back to editing, unchanged.
+          // Refused for good, so nothing is stored under this ID: back to editing, unchanged.
           dispatch({ type: "unlock" });
-          setServerProblems("problems" in result ? result.problems : []);
+          setServerProblems(result.problems);
           setPhase("idle");
           return;
         case "conflict":
           setPhase("conflict");
           return;
         case "denied":
-          setPhase(result.signedOut ? "signed_out" : "no_access");
+          session.end();
           return;
         case "error":
-          setPhase(checking ? "check_failed" : "failed");
+          setPhase("unconfirmed");
           return;
       }
     },
-    [dispatch, router, userId],
+    [dispatch, router, session, userId],
   );
 
   const send = useCallback(
     async (workout: Workout) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       let result: Awaited<ReturnType<typeof finishWorkout>>;
       try {
-        result = await finishWorkout(workout);
+        result = await finishWorkout(workout, session.id);
       } catch {
         result = { status: "error" };
       }
-      settle(result, false);
+      inFlight.current = false;
+      settle(result);
     },
-    [settle],
+    [session, settle],
   );
 
-  // A finish frozen and stored before a reload is retried once by itself (ADR-013).
+  // A finish frozen and stored before this page loaded is sent once by itself (ADR-013).
+  const sentOnLoad = useRef(false);
   useEffect(() => {
-    const submission = initialDraft.submission;
-    if (!submission || !initiallyStored) return;
-    finishWorkout(submission)
-      .catch(() => ({ status: "error" }) as const)
-      .then((result) => settle(result, false));
-  }, [initialDraft, initiallyStored, settle]);
+    if (!initialDraft.submission || !initiallyStored || sentOnLoad.current) return;
+    sentOnLoad.current = true;
+    void send(initialDraft.submission);
+  }, [initialDraft, initiallyStored, send]);
+
+  useEffect(() => {
+    if (phase !== "sending") return;
+    const id = window.setTimeout(() => setPhase("unconfirmed"), SEND_PATIENCE_MS);
+    return () => window.clearTimeout(id);
+  }, [phase]);
 
   const timer = draft.timer;
   const hasTimer = timer !== null;
@@ -330,28 +361,27 @@ function Session({
     setPhase("idle");
   }
 
-  function retry() {
-    const submission = draftRef.current.submission;
-    if (!submission) return;
-    setPhase("sending");
-    void send(submission);
+  /**
+   * A new page, not a second send from this one: that ends a hung request,
+   * which Next.js would queue the next one behind. The page sends the same
+   * stored finish once.
+   */
+  function tryAgain() {
+    window.location.reload();
   }
 
-  async function backToEditing() {
-    const submission = draftRef.current.submission;
-    if (!submission) return;
-    setPhase("checking");
-    let result: Awaited<ReturnType<typeof checkFinish>>;
-    try {
-      result = await checkFinish(submission);
-    } catch {
-      result = { status: "error" };
-    }
-    settle(result, true);
+  /**
+   * The move may become a full page load, which loses a copy that is only in
+   * memory: it goes ahead once the phone has the latest version (ADR-013).
+   */
+  function leave(event: { preventDefault: () => void }) {
+    if (stored || staleRef.current) return;
+    if (store(draftRef.current) !== "stored") event.preventDefault();
   }
 
   function discard() {
     setDiscarding(false);
+    if (session.ended()) return;
     if (!clearDraft(userId, draftRef.current.id, storedRev.current)) {
       markStale();
       return;
@@ -409,6 +439,7 @@ function Session({
           href="/"
           className={`${buttonQuiet} max-w-full justify-self-start text-left leading-5`}
           pendingLabel="Opening Home…"
+          onNavigate={leave}
         >
           ← Home
         </NavLink>
@@ -503,8 +534,7 @@ function Session({
         {stale ? null : locked ? (
           <FinishStatus
             phase={phase}
-            onRetry={retry}
-            onBackToEditing={backToEditing}
+            onTryAgain={tryAgain}
             onStoreAgain={storeAgain}
             storeRefusals={storeRefusals}
             onKeepEditing={keepEditing}
@@ -545,7 +575,7 @@ function Session({
                 : `${discarded} Nothing is saved to your history.`}
             </p>
           </ConfirmPanel>
-        ) : phase === "sending" || phase === "checking" || phase === "saved" ? null : (
+        ) : phase === "sending" || phase === "saved" ? null : (
           <button type="button" className={`${buttonQuiet} self-start`} onClick={() => setDiscarding(true)}>
             Discard workout…
           </button>
@@ -570,7 +600,8 @@ function SaveStatus({
 }) {
   let text: ReactNode;
   if (phase === "saved") text = "✓ Saved to history";
-  else if (phase === "sending" || phase === "checking") text = "Saving…";
+  else if (phase === "sending") text = "Saving…";
+  else if (phase === "unconfirmed") text = "⚠ Save not confirmed";
   else if (locked) text = "⚠ Not saved yet";
   else if (stored) return null;
   else {
@@ -593,15 +624,13 @@ function SaveStatus({
 
 function FinishStatus({
   phase,
-  onRetry,
-  onBackToEditing,
+  onTryAgain,
   onStoreAgain,
   onKeepEditing,
   storeRefusals,
 }: {
   phase: Phase;
-  onRetry: () => void;
-  onBackToEditing: () => void;
+  onTryAgain: () => void;
   onStoreAgain: () => void;
   onKeepEditing: () => void;
   storeRefusals: number;
@@ -635,8 +664,6 @@ function FinishStatus({
     case "sending":
     case "idle":
       return <p role="status">Saving to your history…</p>;
-    case "checking":
-      return <p role="status">Checking whether it was saved…</p>;
     case "conflict":
       return (
         <div role="alert" className="flex flex-col gap-1">
@@ -644,38 +671,13 @@ function FinishStatus({
           <p>Nothing was overwritten, and this device keeps its copy until you discard it.</p>
         </div>
       );
-    case "signed_out":
+    case "unconfirmed":
       return (
         <div role="alert" className="flex flex-col gap-3">
-          <p>
-            You&apos;re signed out. Sign in again: this workout stays on this device, and the save is retried when you
-            open it.
-          </p>
-          <Link href="/login" className={`${buttonPrimary} self-start`}>
-            Sign in
-          </Link>
-        </div>
-      );
-    case "no_access":
-      return <p role="alert">This account can&apos;t save workouts. The workout stays on this device.</p>;
-    case "failed":
-    case "check_failed":
-      return (
-        <div role="alert" className="flex flex-col gap-3">
-          <p className="font-semibold">Couldn&apos;t save — the workout is kept on this device.</p>
-          {phase === "check_failed" ? (
-            <p>The server couldn&apos;t be reached to check either, so editing stays locked. Try again with signal.</p>
-          ) : (
-            <p>Retry sends the same workout, so it can&apos;t be saved twice.</p>
-          )}
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className={buttonPrimary} onClick={onRetry}>
-              Retry
-            </button>
-            <button type="button" className={buttonSecondary} onClick={onBackToEditing}>
-              Back to editing
-            </button>
-          </div>
+          <p className="font-semibold">Save not confirmed.</p>
+          <button type="button" className={`${buttonPrimary} self-start`} onClick={onTryAgain}>
+            Try again
+          </button>
         </div>
       );
   }

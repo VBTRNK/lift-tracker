@@ -11,27 +11,26 @@ import {
 } from "../domain/body-metrics.ts";
 import { formatCalendarDate } from "../domain/format.ts";
 import type { BodyMetric } from "../domain/types.ts";
-
-export type BodyMetricDenied = { status: "denied"; signedOut: boolean };
+import { writeRefusal, type Denied } from "./write-refusal.ts";
 
 export type SaveWeighInResult =
   | { status: "saved"; date: string }
   | { status: "invalid"; errors: WeighInErrors }
   | { status: "error" }
-  | BodyMetricDenied;
+  | Denied;
 
 export type DeleteWeighInResult =
   | { status: "deleted" }
   | { status: "missing" }
   | { status: "error" }
-  | BodyMetricDenied;
+  | Denied;
 
 export type ClearWeighInMetricResult =
   | { status: "cleared"; date: string; metric: BodyMetricKind }
   | { status: "stale" }
   | { status: "invalid" }
   | { status: "error" }
-  | BodyMetricDenied;
+  | Denied;
 
 export interface BodyMetricsDbClient {
   schema(name: "lift_tracker"): {
@@ -65,20 +64,6 @@ export type BodyMetricAccess<C extends BodyMetricsDbClient = BodyMetricsDbClient
   | { state: "unavailable" }
   | { state: "unconfigured" };
 
-/**
- * Maps non-owner access states fail-closed (R1-1): signed-out and off-list
- * sessions return `denied`, while unavailable or unconfigured backend
- * dependencies return `error` without issuing any DB write or revalidation.
- */
-function nonOwnerAccessResult(
-  access: Exclude<BodyMetricAccess, { state: "owner" }>,
-): { status: "error" } | BodyMetricDenied {
-  if (access.state === "unavailable" || access.state === "unconfigured") {
-    return { status: "error" };
-  }
-  return { status: "denied", signedOut: access.state === "signed_out" };
-}
-
 function field(input: unknown, name: string): string {
   if (typeof input !== "object" || input === null) return "";
   const value = (input as Record<string, unknown>)[name];
@@ -102,7 +87,7 @@ export async function saveWeighInWith<C extends BodyMetricsDbClient>(
   );
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const access = await getAccess();
-  if (access.state !== "owner") return nonOwnerAccessResult(access);
+  if (access.state !== "owner") return writeRefusal(access.state);
   const { error } = await access.supabase
     .schema("lift_tracker")
     .from("body_metrics")
@@ -120,7 +105,7 @@ export async function deleteWeighInWith<C extends BodyMetricsDbClient>(
 ): Promise<DeleteWeighInResult> {
   if (typeof date !== "string" || !isCalendarDate(date)) return { status: "missing" };
   const access = await getAccess();
-  if (access.state !== "owner") return nonOwnerAccessResult(access);
+  if (access.state !== "owner") return writeRefusal(access.state);
   const { data, error } = await access.supabase
     .schema("lift_tracker")
     .from("body_metrics")
@@ -151,7 +136,7 @@ export async function clearWeighInMetricWith<C extends BodyMetricsDbClient>(
 
   const access = await getAccess();
   if (access.state !== "owner") {
-    return nonOwnerAccessResult(access);
+    return writeRefusal(access.state);
   }
 
   const targetColumn = parsed.metric === "weight" ? "weight_kg" : "waist_cm";
@@ -191,8 +176,8 @@ export interface ClearMetricFeedback {
   clearErrors: boolean;
 }
 
-/** Maps a `clearWeighInMetric` outcome to concise status or alert copy. */
-export function clearMetricFeedback(result: ClearWeighInMetricResult): ClearMetricFeedback {
+/** Maps a `clearWeighInMetric` outcome to concise status or alert copy; a denial hides the page instead. */
+export function clearMetricFeedback(result: Exclude<ClearWeighInMetricResult, Denied>): ClearMetricFeedback {
   if (result.status === "cleared") {
     const label = result.metric === "weight" ? "weight" : "waist";
     return {
@@ -205,13 +190,6 @@ export function clearMetricFeedback(result: ClearWeighInMetricResult): ClearMetr
     return {
       message: null,
       formError: "This day changed or can't be cleared. Showing the latest saved values.",
-      clearErrors: false,
-    };
-  }
-  if (result.status === "denied") {
-    return {
-      message: null,
-      formError: "Sign in again to clear this measurement.",
       clearErrors: false,
     };
   }

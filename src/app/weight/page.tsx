@@ -16,10 +16,10 @@ export const metadata: Metadata = { title: "Weight · Lift Tracker" };
 export default async function WeightPage() {
   const read = await readAsOwner((supabase) => loadBodyMetrics(supabase));
   if (read.state !== "owner") return <NotOwner access={read} />;
-  if (!read.data.ok) return <DataUnavailable />;
+  if (!read.data.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   return (
-    <PageShell signedIn activeTab="weight">
+    <PageShell sessionId={read.sessionId} activeTab="weight">
       <WeightCheckIn today={localDate(new Date())} metrics={read.data.rows} />
     </PageShell>
   );

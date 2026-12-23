@@ -4,19 +4,20 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkWith, finishWith, type WorkoutStore } from "../../src/lib/finish.ts";
+import { finishWith, insertOutcome, type InsertOutcome, type WorkoutStore } from "../../src/lib/finish.ts";
 import type { Workout } from "../../src/domain/types.ts";
 import { lift, sets, workout } from "./helpers.ts";
 
 class MemoryStore implements WorkoutStore {
   rows = new Map<string, Workout>();
-  failInsert = false;
   failRead = false;
-  async insert(row: Workout) {
-    if (this.failInsert) return "error" as const;
-    if (this.rows.has(row.id)) return "duplicate" as const;
+  /** The Postgres (or transport) error every insert meets. */
+  insertError: { code?: string } | null = null;
+  async insert(row: Workout): Promise<InsertOutcome> {
+    if (this.insertError) return insertOutcome(this.insertError);
+    if (this.rows.has(row.id)) return insertOutcome({ code: "23505" });
     this.rows.set(row.id, structuredClone(row));
-    return "inserted" as const;
+    return insertOutcome(null);
   }
   async read(id: string) {
     if (this.failRead) return "error" as const;
@@ -39,7 +40,6 @@ test("T7: a finish saved before its response was lost is a success on retry, sto
   // The client never saw that answer and retries the same frozen submission.
   assert.deepEqual(await finishWith(store, structuredClone(sent)), { status: "saved" });
   assert.equal(store.rows.size, 1);
-  assert.deepEqual(await checkWith(store, sent), { status: "saved" });
 });
 
 test("T7: a different workout under the same ID is a conflict and is never overwritten", async () => {
@@ -52,14 +52,38 @@ test("T7: a different workout under the same ID is a conflict and is never overw
   assert.equal(store.rows.get(first.id)?.exercises[0].sets[1].reps, 11);
 });
 
-test("T7: a true failure leaves nothing stored, and the check by ID says so", async () => {
+test("T7: no clear answer stays an error, so the finish stays frozen and a later retry saves it", async () => {
   const store = new MemoryStore();
-  store.failInsert = true;
-  assert.deepEqual(await finishWith(store, submission()), { status: "error" });
+  // Lost connection, RLS refusal, statement timeout, expired token.
+  for (const code of [undefined, "", "42501", "57014", "PGRST301"]) {
+    store.insertError = { code };
+    assert.deepEqual(await finishWith(store, submission()), { status: "error" }, String(code));
+  }
   assert.equal(store.rows.size, 0);
-  assert.deepEqual(await checkWith(store, submission()), { status: "absent" });
+  store.insertError = null;
+  assert.deepEqual(await finishWith(store, submission()), { status: "saved" });
+  // A duplicate whose stored row can't be read may be this one: not a conflict.
   store.failRead = true;
-  assert.deepEqual(await checkWith(store, submission()), { status: "error" });
+  assert.deepEqual(await finishWith(store, submission()), { status: "error" });
+});
+
+test("a database refusal of the values is definite: back to editing (Decision 6A)", async () => {
+  const store = new MemoryStore();
+  // Check, not-null, and values Postgres can't hold (class 22).
+  for (const code of ["23514", "23502", "22P05", "22001"]) {
+    store.insertError = { code };
+    assert.equal((await finishWith(store, submission())).status, "invalid", code);
+  }
+  assert.equal(store.rows.size, 0);
+});
+
+test("a duplicate ID is compared, never treated as a refusal", async () => {
+  const store = new MemoryStore();
+  store.insertError = { code: "23505" };
+  // Not readable by this account, so not theirs.
+  assert.deepEqual(await finishWith(store, submission()), { status: "conflict", path: "id" });
+  store.rows.set(submission().id, submission());
+  assert.deepEqual(await finishWith(store, submission()), { status: "saved" });
 });
 
 test("the server rejects invalid submissions before writing", async () => {

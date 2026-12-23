@@ -166,7 +166,7 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39)
 ## ADR-008 — Finish, recovery and deleting finished data
 
 Date: 2026-12-18 (#7, owner's D3); weigh-in deletion revised 2026-12-19 (#7,
-S7, ADR-015)
+S7, ADR-015); when a finish unlocks revised 2026-12-23 (#38)
 
 - A draft lives in owner-scoped localStorage, keyed by the server-verified
   user id, and is restored only after that check.
@@ -179,8 +179,20 @@ S7, ADR-015)
   first, loads at hundredths. Equal is success; different is a conflict shown
   to the owner, and nothing is overwritten. No hash column.
 - A confirmed row, or an explicit discard, clears the draft and the
-  submission. If the server confirms no row exists for the ID, the draft
-  returns to editing with its contents intact.
+  submission.
+- A finish stored on the device counts as possibly sent (#38). It stays
+  frozen until the server answers clearly: saved clears it, and a definite
+  refusal returns it to editing with its contents intact. Definite means the
+  app's validation, or a check, not-null or class 22 error from Postgres
+  (`insertOutcome`, `src/lib/finish.ts`). "No row found" is no reason to
+  unlock, because the first request may still arrive. Anything unclear shows
+  "Save not confirmed." and `Try again`. The owner accepted that a mistaken
+  Finish without signal locks the workout until there is signal.
+- One send at a time per page: on Finish, once when `/workout` loads, or
+  after a successful storage retry. After a failure, or 10 seconds without an
+  answer, `Try again` loads the page again, which ends a hung request (Next.js
+  would queue a second one behind it) and sends the same finish once. A late
+  "saved" still counts, and nothing reloads by itself.
 - Finished workouts are never edited (no `UPDATE` policy). A wrong one is
   deleted behind one confirmation that states the effect on Previous,
   records and attendance, with Cancel beside Delete (D3). Swipe a weigh-in to
@@ -188,13 +200,53 @@ S7, ADR-015)
 
 ## ADR-009 — Sign-in and the no-inline-style rule
 
-Date: 2026-12-18 (#7)
+Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
 
 - Server code identifies the user with `getUser()` or `getClaims()`, never
   `getSession()`, whose contents come from the cookie unverified.
 - Sign-out is `signOut({ scope: "local" })`. Auth is shared by every
   VibeTrunk tool, and a global sign-out would end the owner's sessions in the
-  others.
+  others. It names a session and ends only that one (`endSession`); a window
+  from before pages named theirs is sent to `/login` to confirm it.
+- No response only removes the auth cookies: one that arrives late would
+  remove a newer sign-in's, which have the same names. Sign-out ends the
+  session at Auth, which then refuses the cookies left behind, and the next
+  sign-in overwrites them.
+- A page belongs to the session it was rendered for: the verified token's
+  `session_id`, which gives no access by itself. The device lists every
+  session that ended on it (`lift-tracker:revoked:v1`,
+  `src/lib/signed-out.ts`) and never removes an entry, so signing out B can't
+  let A back in. `Sign out` adds its session before the request is sent;
+  `/login`, `No access` and a Server Action's "signed out" or "no access" add
+  the one they are about.
+- `SessionGate` wraps every owner page. It shows nothing until its script has
+  read the list, then watches it: a listed session's page, open or arriving
+  late, is replaced by "Signed out." and `Sign in`. The draft writers check
+  right before each write. Drafts stay for that owner's next sign-in.
+- Every write sends its page's session, and `resolveAccess` compares it with
+  the live one. A page whose session was replaced by a newer sign-in is told
+  "signed out" and hides; it never writes through the newer one. A call that
+  names no session writes nothing and counts as failed.
+- `Sign in` there is a full load of `/login?ended=<session id>`. The server
+  compares it: no session shows the form, a newer one goes on to Home, and
+  the same one still valid (its sign-out never arrived) shows one `Sign out`.
+- An Auth outage is not a sign-out (`isAuthOutage`). Only Auth's own verdict
+  on the session counts as signed out: a missing session, an invalid token,
+  or one of the error codes in `SESSION_REFUSED`. Anything else (unreachable,
+  any server error, rate limited, another code, a success that doesn't name
+  the user) shows no data, lists nothing, and a save counts as failed.
+  auth-js itself trusts any successful refresh or signing-key answer, so
+  `authFetch` (`src/lib/supabase/auth-fetch.ts`) turns an unusable one into a
+  server error before auth-js stores it, and leaves out single signing keys
+  that auth-js can't import. When the token can't be checked here at all, Auth
+  is asked. `No access` likewise needs a clear `false`
+  from `is_allowed()`.
+- Limits: a session ended elsewhere takes effect here at the next clear
+  answer from the server, and when storage refuses the list, only the tab
+  that signed out knows until then. A workout that is only in an open tab's
+  memory can't be stored once its session has ended elsewhere, in another tab
+  included. A session refreshed by a request that
+  answers after a newer sign-in can still replace that one's cookies.
 - The proxy refreshes claims and never redirects; pages and actions enforce
   auth themselves.
 - Production `style-src` is nonce-only (ADR-002), which blocks `style`
@@ -340,17 +392,33 @@ ADR-003, ADR-005 and ADR-007.
 
 Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
 S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
-2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29). Applies ADR-007
-and ADR-008.
+2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
+unstored drafts revised 2026-12-23 (#38). Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
   what it offers without one is ADR-014. Discarding a draft and deleting a workout
   warn inline, with Cancel beside the action; no modal opens between sets.
 - The draft is kept as typed text, so a half-typed `7,` survives a reload,
   in localStorage under `lift-tracker:draft:v1:<user id>`, the id coming
-  from `getUser()` (`src/lib/draft-storage.ts`). It is versioned, and one
-  this version can't read is never restored. When storage refuses a write,
-  an in-memory copy keeps the session going and the screen warns.
+  from `getUser()` (`src/lib/draft-storage.ts`). It is versioned. One this
+  version can't read is never restored or written over: Home, Repeat and the
+  logger offer `Reload` and a confirmed Discard, which removes only the exact
+  text it opened on.
+- When storage refuses a write, an in-memory copy keeps the session going
+  and the screen warns. Next.js can turn any in-app move into a full page
+  load, which loses that copy, so every move the app offers (tabs, links,
+  the exercise picker, Start, Repeat, Resume, `← Home`, Retry) goes ahead
+  only once the device has the latest version: it tries to store it first,
+  and stays with a warning when it can't. In-app links use `NavLink` or
+  `SafeLink` (`src/components/move-guard.tsx`), never `next/link` directly,
+  on any page that can hold a draft. `Sign out` tries to store it too, before
+  the session is listed; when the phone still refuses, it asks once and then
+  gives up only what wasn't stored. With full storage a workout can't be
+  started. For other ways out, such as Back or a reload, the browser's
+  "Leave site?" prompt is on meanwhile, which browsers don't guarantee.
+- The in-memory copy counts only while storage still holds what it was to
+  replace, so a move never stores over, or brings back, a workout another
+  tab changed, finished or discarded.
 - Several tabs may hold the draft. Each stored write carries a revision
   and lands only over the revision that tab last stored; a new draft never
   replaces one that exists, and a clear (discard, or the end of a saved
@@ -438,9 +506,7 @@ and ADR-008.
   chooses Try again (store, then send) or Back to editing. There is no
   send without a stored copy. A stored frozen finish found on load is
   retried once by itself; one held only in memory waits for Try again.
-  After a send with an unknown result, Back to editing first asks the
-  server by ID (`checkFinish`), and no answer keeps the draft locked;
-  after a refused local write nothing was sent, so it unlocks at once.
+  Back to editing exists only there, because nothing was sent.
   The logger never submits `strong_import`.
 - History is read on the server (`src/lib/history.ts`) in pages of 1,000
   rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
@@ -521,7 +587,7 @@ ADR-009 and ADR-013.
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
   title in `PageShell` (omitted on `/login`, 404, `No access` and
-  `DataUnavailable`, with `Sign out` last in normal flow):
+  `DataUnavailable`, with `Sign out` last in normal flow; ADR-009):
   - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
     across all sources with no weigh-in reads. Legacy `/?exercise=…` and
     `/?history=all` links redirect to `/history?…#history`. Arrival with
@@ -545,9 +611,8 @@ ADR-009 and ADR-013.
     a link to `/history#body-metrics`; reads only `body_metrics` with no
     workout reads.
 - Server Action revalidation covers every route that reads the changed
-  table: `finishWorkout` (when `saved`), `checkFinish` (when `saved`, still
-  zero DB writes) and `deleteWorkout` revalidate `/`, `/history` and
-  `/workout`; `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when
+  table: `finishWorkout` (when `saved`) and `deleteWorkout` revalidate `/`,
+  `/history` and `/workout`; `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when
   `cleared` or `stale`) revalidate `/weight` and `/history`.
 - Attendance counts every source (ADR-007's function) by Week, Month or
   Year, switched on the device. Only the chart shows: the last 12 periods,

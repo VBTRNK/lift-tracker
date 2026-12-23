@@ -1,8 +1,10 @@
 import {
   resolveAccess,
   resolveOwnerRead,
+  resolveSession,
   type AccessState,
   type OwnerRead,
+  type SessionState,
 } from "@/lib/access-core";
 import { createServerSupabaseClient, type ServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -11,13 +13,13 @@ export type Access = AccessState<ServerSupabaseClient>;
 export type { OwnerRead };
 
 /**
- * Identifies the user with `getUser()`, which asks Supabase Auth, never with
- * `getSession()`, whose contents come from the cookie unverified (ADR-009).
- * Then asks the database whether that user is on the allow-list. Used by
- * mutating Server Actions and `/login`.
+ * Access for a mutating Server Action, bound to the session its page was
+ * rendered for. Identifies the user with `getClaims()` and `getUser()`, never
+ * with `getSession()`, whose contents come from the cookie unverified
+ * (ADR-009), then asks the database whether that user is on the allow-list.
  */
-export async function getAccess(): Promise<Access> {
-  return resolveAccess(await createServerSupabaseClient());
+export async function getAccess(pageSessionId: unknown): Promise<Access> {
+  return resolveAccess(await createServerSupabaseClient(), pageSessionId);
 }
 
 /**
@@ -30,4 +32,9 @@ export async function readAsOwner<T>(
   load: (supabase: ServerSupabaseClient) => Promise<T>,
 ): Promise<OwnerRead<T>> {
   return resolveOwnerRead(await createServerSupabaseClient(), load);
+}
+
+/** The live session behind this request, whoever it belongs to. Used by `/login`. */
+export async function getCurrentSession(): Promise<SessionState> {
+  return resolveSession(await createServerSupabaseClient());
 }

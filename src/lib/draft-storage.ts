@@ -7,11 +7,46 @@
 // last stored and is refused as "stale" when storage holds anything else,
 // so an old tab never replaces a newer draft, a frozen finish or a cleared
 // one. When storage refuses a write, the draft lives on in this tab's memory
-// only: it then can't survive a reload, and the screen says so.
+// only: it then can't survive a reload, so the screen says so, the app doesn't
+// navigate, and the browser asks before the page goes away.
 
 import { clampRest, parseStoredDraft, type LocalDraft } from "../domain/draft.ts";
 
-const memory = new Map<string, LocalDraft>();
+/** Per user, the newest copy storage refused, and the revision it was to replace (null: none). */
+const memory = new Map<string, { draft: LocalDraft; base: number | null }>();
+
+/** Whether a workout's newest copy is only in this tab, so a full page load would lose it. */
+export function hasUnstoredDraft(): boolean {
+  return [...memory.keys()].some((userId) => {
+    const read = readDraft(userId);
+    return read.status === "draft" && !read.stored;
+  });
+}
+
+/** Tries once more to store what is only in this tab. True when nothing is left to lose. */
+export function storeUnstoredDraft(): boolean {
+  for (const [userId, { draft, base }] of [...memory]) writeDraft(userId, draft, base);
+  return !hasUnstoredDraft();
+}
+
+/** Gives up what is only in this tab, once the owner has said so. A stored older revision stays. */
+export function dropUnstoredDraft(): void {
+  for (const userId of [...memory.keys()]) setMemory(userId, null);
+}
+
+function onBeforeUnload(event: Event): void {
+  if (hasUnstoredDraft()) event.preventDefault();
+}
+
+/** Keeps the browser's "Leave site?" prompt on only while there may be something to lose. */
+function setMemory(userId: string, kept: { draft: LocalDraft; base: number | null } | null): void {
+  if (kept) memory.set(userId, kept);
+  else memory.delete(userId);
+  // Node, in the unit tests, has no global event target.
+  if (typeof globalThis.addEventListener !== "function") return;
+  if (memory.size > 0) globalThis.addEventListener("beforeunload", onBeforeUnload);
+  else globalThis.removeEventListener("beforeunload", onBeforeUnload);
+}
 
 export function draftKey(userId: string): string {
   return `lift-tracker:draft:v1:${userId}`;
@@ -45,23 +80,30 @@ export type DraftRead =
   | { status: "none" }
   /**
    * `stored` is false when this tab's newest copy is only in memory, and
-   * `storedRev` is the revision storage holds of it (null: none).
+   * `storedRev` is the revision storage holds of it (null: none), over which
+   * the next write lands.
    */
   | { status: "draft"; draft: LocalDraft; stored: boolean; storedRev: number | null }
-  /** Something is stored under the key but isn't a draft this version reads. */
-  | { status: "unreadable" };
+  /** Something is stored under the key but isn't a draft this version reads: `text`. */
+  | { status: "unreadable"; text: string };
 
 export function readDraft(userId: string): DraftRead {
-  const key = draftKey(userId);
   const current = peek(userId);
-  const unsaved = memory.get(key);
+  const unsaved = memory.get(userId);
   const onDisk = current?.draft ?? null;
-  // This tab's unstored copy wins over nothing or an older revision of itself.
-  if (unsaved && (onDisk === null || (onDisk.id === unsaved.id && onDisk.rev < unsaved.rev))) {
-    return { status: "draft", draft: unsaved, stored: false, storedRev: onDisk?.rev ?? null };
+  // This tab's unstored copy counts while storage still holds what it was to
+  // replace. After that another tab has changed, finished or discarded it.
+  if (
+    unsaved &&
+    (current === undefined ||
+      (unsaved.base === null
+        ? current.text === null
+        : onDisk?.id === unsaved.draft.id && onDisk.rev === unsaved.base))
+  ) {
+    return { status: "draft", draft: unsaved.draft, stored: false, storedRev: unsaved.base };
   }
   if (onDisk) return { status: "draft", draft: onDisk, stored: true, storedRev: onDisk.rev };
-  if (current && current.text !== null) return { status: "unreadable" };
+  if (current && current.text !== null) return { status: "unreadable", text: current.text };
   return { status: "none" };
 }
 
@@ -70,31 +112,44 @@ export type WriteResult =
   | "stored"
   /** Storage refused it; only this tab's memory has it. */
   | "memory"
-  /** Storage holds another draft or revision, or none: nothing was written. */
+  /** Storage holds another draft or revision, none, or one this version can't read: nothing was written. */
   | "stale";
 
 /**
  * Stores `draft` if storage still holds what this tab last stored:
- * `expectedRev` of the same draft, or no draft at all when it is null (a new
- * draft never replaces one that exists; an unreadable one it does).
+ * `expectedRev` of the same draft, or nothing at all when it is null. So a new
+ * draft never replaces one that exists, be it unreadable to this version or
+ * only in this tab's memory.
  */
 export function writeDraft(userId: string, draft: LocalDraft, expectedRev: number | null): WriteResult {
-  const key = draftKey(userId);
   const current = peek(userId);
+  if (expectedRev === null) {
+    const read = readDraft(userId);
+    if (read.status === "draft" && !read.stored && read.draft.id !== draft.id) return "stale";
+  }
   if (current !== undefined) {
     const onDisk = current.draft;
-    if (expectedRev === null ? onDisk !== null : onDisk === null || onDisk.id !== draft.id || onDisk.rev !== expectedRev) {
+    // Already there, stored by a move or an earlier Retry.
+    if (onDisk?.id === draft.id && onDisk.rev === draft.rev && current.text === JSON.stringify(draft)) {
+      setMemory(userId, null);
+      return "stored";
+    }
+    if (
+      expectedRev === null
+        ? current.text !== null
+        : onDisk === null || onDisk.id !== draft.id || onDisk.rev !== expectedRev
+    ) {
       return "stale";
     }
     try {
-      storage()?.setItem(key, JSON.stringify(draft));
-      memory.delete(key);
+      storage()?.setItem(draftKey(userId), JSON.stringify(draft));
+      setMemory(userId, null);
       return "stored";
     } catch {
       // Full or blocked storage: keep it in memory, and the caller warns.
     }
   }
-  memory.set(key, draft);
+  setMemory(userId, { draft, base: expectedRev });
   return "memory";
 }
 
@@ -104,16 +159,30 @@ export function writeDraft(userId: string, draft: LocalDraft, expectedRev: numbe
  * a newer revision or a different draft. True when it is gone.
  */
 export function clearDraft(userId: string, id: string, rev: number | null): boolean {
-  const key = draftKey(userId);
   const current = peek(userId);
   if (current?.draft && (current.draft.id !== id || current.draft.rev !== rev)) return false;
-  if (memory.get(key)?.id === id) memory.delete(key);
+  if (memory.get(userId)?.draft.id === id) setMemory(userId, null);
   try {
-    if (current?.draft) storage()?.removeItem(key);
+    if (current?.draft) storage()?.removeItem(draftKey(userId));
   } catch {
     return false;
   }
   return true;
+}
+
+/**
+ * Removes a stored workout this version can't read, if storage still holds
+ * exactly the `text` the discard was confirmed for. True when it is gone.
+ */
+export function clearUnreadable(userId: string, text: string): boolean {
+  try {
+    const store = storage();
+    if (!store || store.getItem(draftKey(userId)) !== text) return false;
+    store.removeItem(draftKey(userId));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The owner's rest per exercise on this device, in seconds. */

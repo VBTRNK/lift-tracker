@@ -6,9 +6,29 @@ import { compareFinishPayloads } from "../domain/finish-equality.ts";
 import type { Workout } from "../domain/types.ts";
 import { validateWorkout } from "../domain/validate.ts";
 
+export type InsertOutcome =
+  | "inserted"
+  /** A row with this ID exists already. */
+  | "duplicate"
+  /** The database refused these values, and always will. */
+  | "refused"
+  /** No clear answer. */
+  | "error";
+
+/**
+ * What an insert's Postgres error says about the workout itself. Only a
+ * refusal of its values is definite: a broken check or not-null constraint,
+ * or a value Postgres can't hold (class 22). Anything else stays unclear.
+ */
+export function insertOutcome(error: { code?: string } | null): InsertOutcome {
+  if (!error) return "inserted";
+  const code = error.code ?? "";
+  if (code === "23505") return "duplicate";
+  return code === "23514" || code === "23502" || /^22[0-9A-Z]{3}$/.test(code) ? "refused" : "error";
+}
+
 export interface WorkoutStore {
-  /** "duplicate" when a row with this ID exists already. */
-  insert(row: Workout): Promise<"inserted" | "duplicate" | "error">;
+  insert(row: Workout): Promise<InsertOutcome>;
   /** The caller's row with this ID, if any. */
   read(id: string): Promise<{ found: true; row: Workout } | { found: false } | "error">;
 }
@@ -20,14 +40,7 @@ export type FinishResult =
   | { status: "conflict"; path: string }
   /** Rejected before anything was written. */
   | { status: "invalid"; problems: string[] }
-  /** Unknown outcome: the submission stays frozen for a retry. */
-  | { status: "error" };
-
-export type CheckResult =
-  | { status: "saved" }
-  | { status: "conflict"; path: string }
-  /** No row has this ID: the draft can go back to editing. */
-  | { status: "absent" }
+  /** Unknown outcome: it may be stored, so the submission stays frozen for a retry. */
   | { status: "error" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,18 +74,14 @@ export async function finishWith(store: WorkoutStore, input: unknown): Promise<F
   if (!parsed.ok) return { status: "invalid", problems: parsed.problems };
   const inserted = await store.insert(parsed.row);
   if (inserted === "inserted") return { status: "saved" };
+  if (inserted === "refused") {
+    return { status: "invalid", problems: ["the database refused one of its values"] };
+  }
   if (inserted === "error") return { status: "error" };
-  const check = await checkWith(store, parsed.row);
-  // A duplicate the caller can't read isn't theirs: never success.
-  if (check.status === "absent") return { status: "conflict", path: "id" };
-  return check;
-}
-
-/** Whether a frozen submission was stored, without writing anything. */
-export async function checkWith(store: WorkoutStore, submitted: Workout): Promise<CheckResult> {
-  const stored = await store.read(submitted.id.toLowerCase());
+  const stored = await store.read(parsed.row.id);
   if (stored === "error") return { status: "error" };
-  if (!stored.found) return { status: "absent" };
-  const equality = compareFinishPayloads({ ...submitted, id: submitted.id.toLowerCase() }, stored.row);
+  // A duplicate the caller can't read isn't theirs: never success.
+  if (!stored.found) return { status: "conflict", path: "id" };
+  const equality = compareFinishPayloads(parsed.row, stored.row);
   return equality.equal ? { status: "saved" } : { status: "conflict", path: equality.path };
 }

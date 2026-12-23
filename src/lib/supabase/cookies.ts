@@ -19,6 +19,16 @@ export function shouldUseSecureCookies(
 }
 
 /**
+ * Whether the Auth client only wants its cookies gone. No response does that
+ * (ADR-009): it may arrive after a newer sign-in and would remove that one's
+ * cookies, which share the name. The session itself is ended at Auth, and the
+ * next sign-in overwrites what is left.
+ */
+export function onlyRemovesCookies(cookies: readonly { value: string }[]): boolean {
+  return cookies.every(({ value }) => value === "");
+}
+
+/**
  * Every auth cookie the server writes is host-only (no domain, so no sibling
  * VibeTrunk subdomain receives it), HttpOnly (browser scripts never read the
  * session), SameSite=Lax, and Secure on HTTPS.

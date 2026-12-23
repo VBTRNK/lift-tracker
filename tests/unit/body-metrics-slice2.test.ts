@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AuthSessionMissingError } from "@supabase/supabase-js";
 import { parseClearMetricRequest, rangeStart } from "../../src/domain/body-metrics.ts";
 import { buildBodyMetricSeries, calendarDayNumber } from "../../src/domain/body-metrics-chart.ts";
 import { isolatedLinePoints, linearScale, pathWithGaps } from "../../src/domain/chart.ts";
@@ -456,11 +457,6 @@ test("F6 (R1-4): /weight UI helpers hide clear buttons on single-metric days, lo
     formError: "This day changed or can't be cleared. Showing the latest saved values.",
     clearErrors: false,
   });
-  assert.deepEqual(clearMetricFeedback({ status: "denied", signedOut: true }), {
-    message: null,
-    formError: "Sign in again to clear this measurement.",
-    clearErrors: false,
-  });
   assert.deepEqual(clearMetricFeedback({ status: "error" }), {
     message: null,
     formError: "Couldn't clear it. Check the connection and try again.",
@@ -472,6 +468,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
   let dbCalls = 0;
   let revalidations = 0;
 
+  const SESSION = "5e551000-0000-4000-8000-000000000001";
   type CombinedClient = AccessClient & BodyMetricsDbClient;
   function makeClient(
     getUser: AccessClient["auth"]["getUser"],
@@ -480,7 +477,10 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
     return {
       auth: {
         getUser,
-        getClaims: async () => ({ data: null, error: null }),
+        getClaims: async () => ({
+          data: { claims: { sub: "owner-1", role: "authenticated", session_id: SESSION } },
+          error: null,
+        }),
       },
       schema(name) {
         assert.equal(name, "lift_tracker");
@@ -508,7 +508,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
       "2026-12-19",
       "weight",
       80.9,
-      () => resolveAccess(unavailableClient),
+      () => resolveAccess(unavailableClient, SESSION),
       () => {
         revalidations++;
       },
@@ -519,7 +519,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
     await saveWeighInWith(
       { date: "2026-12-19", weight: "80,9", waist: "" },
       TODAY,
-      () => resolveAccess(unavailableClient),
+      () => resolveAccess(unavailableClient, SESSION),
       () => {
         revalidations++;
       },
@@ -529,7 +529,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
   assert.deepEqual(
     await deleteWeighInWith(
       "2026-12-19",
-      () => resolveAccess(unavailableClient),
+      () => resolveAccess(unavailableClient, SESSION),
       () => {
         revalidations++;
       },
@@ -543,7 +543,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
       "2026-12-19",
       "weight",
       80.9,
-      () => resolveAccess<CombinedClient>(null),
+      () => resolveAccess<CombinedClient>(null, SESSION),
       () => {
         revalidations++;
       },
@@ -553,7 +553,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
 
   // Signed-out and off-list users still receive denied with zero writes/revalidations.
   const signedOutClient = makeClient(
-    async () => ({ data: { user: null }, error: null }),
+    async () => ({ data: { user: null }, error: new AuthSessionMissingError() }),
     async () => ({ data: true, error: null }),
   );
   assert.deepEqual(
@@ -561,7 +561,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
       "2026-12-19",
       "weight",
       80.9,
-      () => resolveAccess(signedOutClient),
+      () => resolveAccess(signedOutClient, SESSION),
       () => {
         revalidations++;
       },
@@ -570,7 +570,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
   );
 
   const offListClient = makeClient(
-    async () => ({ data: { user: { id: "other-1" } }, error: null }),
+    async () => ({ data: { user: { id: "owner-1" } }, error: null }),
     async () => ({ data: false, error: null }),
   );
   assert.deepEqual(
@@ -578,7 +578,7 @@ test("F6 (R1-1): failed allow-list lookup returns error with zero writes and zer
       "2026-12-19",
       "weight",
       80.9,
-      () => resolveAccess(offListClient),
+      () => resolveAccess(offListClient, SESSION),
       () => {
         revalidations++;
       },

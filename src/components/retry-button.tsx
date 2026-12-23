@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { useMayMove } from "@/components/move-guard";
 import { buttonSecondary } from "@/components/styles";
 import { retryButtonProps, startRetry } from "@/lib/retry";
 
@@ -12,6 +13,7 @@ import { retryButtonProps, startRetry } from "@/lib/retry";
  */
 export function RetryButton() {
   const router = useRouter();
+  const mayMove = useMayMove();
   const [pending, startTransition] = useTransition();
   const props = retryButtonProps(pending);
 
@@ -21,7 +23,9 @@ export function RetryButton() {
       className={`${buttonSecondary} self-start`}
       disabled={props.disabled}
       aria-busy={props.ariaBusy}
-      onClick={() => startRetry(pending, startTransition, () => router.refresh())}
+      onClick={() => {
+        if (mayMove()) startRetry(pending, startTransition, () => router.refresh());
+      }}
     >
       {props.label}
     </button>

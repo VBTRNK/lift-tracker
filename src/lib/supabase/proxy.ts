@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { hardenAuthCookieOptions, shouldUseSecureCookies } from "./cookies";
+import { authFetch } from "./auth-fetch";
+import { hardenAuthCookieOptions, onlyRemovesCookies, shouldUseSecureCookies } from "./cookies";
 import { getSupabasePublicEnv } from "./env";
 
 /**
@@ -12,6 +13,9 @@ export async function updateSession(request: NextRequest, requestHeaders: Header
   let response = NextResponse.next({ request: { headers: requestHeaders } });
   const env = getSupabasePublicEnv();
   if (!env) return response;
+  // A Server Action refreshes and stores the session itself; sign-out must not
+  // store it at all, because its answer may arrive after a newer sign-in.
+  if (request.headers.has("next-action")) return response;
 
   const isSecure = shouldUseSecureCookies(
     request.headers.get("x-forwarded-proto"),
@@ -19,11 +23,13 @@ export async function updateSession(request: NextRequest, requestHeaders: Header
   );
 
   const supabase = createServerClient(env.url, env.publishableKey, {
+    global: { fetch: authFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        if (onlyRemovesCookies(cookiesToSet)) return;
         for (const { name, value } of cookiesToSet) {
           request.cookies.set(name, value);
         }
