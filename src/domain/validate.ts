@@ -15,7 +15,8 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_NOTE_LENGTH = 5000;
 export const MAX_IMPORT_KEY_LENGTH = 200;
 
-const EXERCISE_KEYS = new Set(["exercise_id", "label", "metric_type", "timing", "sets"]);
+// Stored workouts have `substitute_for`, so undoing #45 leaves this file and the rest of src/domain alone (ADR-014).
+const EXERCISE_KEYS = new Set(["exercise_id", "label", "metric_type", "timing", "substitute_for", "sets"]);
 const SET_KEYS = new Set(["weight_kg", "reps", "duration_sec", "is_warmup"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,6 +85,13 @@ export function validateWorkout(workout: unknown): string[] {
       fail(`${at}.exercise_id`, "required");
     }
     if (typeof entry.label !== "string" || entry.label.trim() === "") fail(`${at}.label`, "required");
+    if ("substitute_for" in entry) {
+      const { substitute_for } = entry;
+      if (source !== "preset") fail(`${at}.substitute_for`, "only in a preset");
+      else if (typeof substitute_for !== "string" || substitute_for === "" || substitute_for === entry.exercise_id) {
+        fail(`${at}.substitute_for`, "another exercise's ID");
+      }
+    }
     const metric = entry.metric_type;
     if (metric !== "weight_reps" && metric !== "bw_plus" && metric !== "duration") {
       return fail(`${at}.metric_type`, "weight_reps, bw_plus or duration");

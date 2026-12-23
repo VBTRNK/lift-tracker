@@ -22,6 +22,7 @@ import {
   discardedText,
   finishHint,
   isExerciseComplete,
+  nextRevision,
   reconcileCollapsed,
   summarizeDraft,
   toggleCollapsed,
@@ -33,11 +34,14 @@ import {
 import { formatElapsed } from "@/domain/format";
 import type { ExerciseSummaries } from "@/domain/summaries";
 import type { Workout } from "@/domain/types";
+import { editDraft, HANDOVER_PATIENCE_MS, whenNobodyEdits } from "@/lib/draft-editor";
 import {
   clearDraft,
   draftKey,
+  hasUnstoredDraft,
   readDraft,
   readRestDefaults,
+  storeUnstoredDraft,
   writeDraft,
   writeRestDefault,
   type WriteResult,
@@ -56,21 +60,82 @@ interface Props {
 /** The active workout (§4). Opens only this owner's draft on this device. */
 export function Logger(props: Props) {
   const isClient = useIsClient();
-  if (!isClient) {
+  return isClient ? <LoggerOpening {...props} /> : <Opening />;
+}
+
+function Opening() {
+  return (
+    <Frame>
+      <p className="text-neutral-600 dark:text-neutral-400">Opening the workout on this device…</p>
+    </Frame>
+  );
+}
+
+/** Whether this tab is the one that edits (ADR-013). */
+interface Editor {
+  held: boolean;
+  /** The same, up to date inside an event that comes before the next render. */
+  now: () => boolean;
+  take: () => void;
+  /** Sets what stores the latest version before a newer tab gets the editing. */
+  onAsked: (store: () => boolean) => void;
+}
+
+/** Reads the draft only once no other tab is editing it, so it is their last version. */
+function LoggerOpening(props: Props) {
+  const { userId } = props;
+  const [state, setState] = useState<"opening" | "waiting" | "held" | "lost">("opening");
+  const [turn, setTurn] = useState(0);
+  const held = useRef(false);
+  const mayLetGo = useRef(storeUnstoredDraft);
+  const session = useSession();
+  useEffect(() => {
+    const set = (next: boolean) => {
+      held.current = next;
+      setState(next ? "held" : "lost");
+    };
+    const patience = window.setTimeout(() => setState((s) => (s === "opening" ? "waiting" : s)), HANDOVER_PATIENCE_MS);
+    const close = editDraft(userId, {
+      onHeld: () => set(true),
+      onLost: () => set(false),
+      // An ended session's page may not write, and nobody can go on in it (ADR-009).
+      mayLetGo: () => session.ended() || mayLetGo.current(),
+      onResume: () => setTurn((n) => n + 1),
+    });
+    return () => {
+      window.clearTimeout(patience);
+      held.current = false;
+      close();
+    };
+  }, [session, turn, userId]);
+  const now = useCallback(() => held.current, []);
+  const onAsked = useCallback((store: () => boolean) => {
+    mayLetGo.current = store;
+  }, []);
+  if (state === "opening") return <Opening />;
+  if (state === "waiting") {
     return (
       <Frame>
-        <p className="text-neutral-600 dark:text-neutral-400">Opening the workout on this device…</p>
+        <h1 className="text-2xl font-semibold">Workout</h1>
+        <div role="alert" className="flex flex-col gap-1 rounded-lg border-2 border-amber-600 p-3">
+          <p className="font-semibold">This workout is open in another tab.</p>
+          <p>Go back to that tab.</p>
+        </div>
+        <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
+          ← Home
+        </NavLink>
       </Frame>
     );
   }
-  return <LoggerLoaded {...props} />;
+  const editor = { held: state === "held", now, take: () => setTurn((n) => n + 1), onAsked };
+  return <LoggerLoaded {...props} editor={editor} />;
 }
 
 function Frame({ children }: { children: ReactNode }) {
   return <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-2 pt-2 pb-48">{children}</main>;
 }
 
-function LoggerLoaded({ userId, summaries, customs }: Props) {
+function LoggerLoaded({ userId, summaries, customs, editor }: Props & { editor: Editor }) {
   const [read, setRead] = useState(() => readDraft(userId));
   if (read.status === "unreadable") {
     return (
@@ -99,6 +164,7 @@ function LoggerLoaded({ userId, summaries, customs }: Props) {
       userId={userId}
       summaries={summaries}
       customs={customs}
+      editor={editor}
       initialDraft={read.draft}
       initiallyStored={read.stored}
       initialStoredRev={read.storedRev}
@@ -124,10 +190,11 @@ function Session({
   userId,
   summaries,
   customs,
+  editor,
   initialDraft,
   initiallyStored,
   initialStoredRev,
-}: Props & { initialDraft: LocalDraft; initiallyStored: boolean; initialStoredRev: number | null }) {
+}: Props & { editor: Editor; initialDraft: LocalDraft; initiallyStored: boolean; initialStoredRev: number | null }) {
   const router = useRouter();
   const go = useGo();
   /** On `/offline` nothing is sent: the live page sends a stored finish when it loads. */
@@ -187,15 +254,23 @@ function Session({
     [markStale, session, userId],
   );
 
+  const { now: editing, onAsked } = editor;
+  // Nothing is written when the phone has it all, as after a finish or discard.
+  // "stale" lets go as well: the phone then holds a version this tab may not write over.
+  useEffect(() => {
+    onAsked(() => !hasUnstoredDraft() || store(draftRef.current) !== "memory");
+    return () => onAsked(storeUnstoredDraft);
+  }, [onAsked, store]);
+
   /** Applies a change and stores it; null when nothing changed. */
   const dispatch = useCallback(
     (action: DraftAction): WriteResult | null => {
-      if (staleRef.current) return "stale";
+      if (staleRef.current || !editing()) return "stale";
       const previous = draftRef.current;
       const now = Date.now();
       let next = applyDraftAction(previous, action, { now, newKey: () => crypto.randomUUID() });
       if (next === previous) return null;
-      next = { ...next, rev: previous.rev + 1 };
+      next = nextRevision(previous, next);
       const result = store(next);
       // The other tab's copy is newer: this change is dropped, not written over it.
       if (result === "stale") return result;
@@ -206,7 +281,7 @@ function Session({
       setNow(now);
       return result;
     },
-    [store],
+    [editing, store],
   );
 
   // Another tab wrote or removed this workout.
@@ -220,24 +295,49 @@ function Session({
     return () => window.removeEventListener("storage", onStorage);
   }, [markStale, userId]);
 
+  /** Removes the draft of a finish the server confirmed, while that waits for its turn. */
+  const cleanUp = useRef<(() => void) | null>(null);
+  const saved = useCallback(() => {
+    const { id } = draftRef.current;
+    const rev = storedRev.current;
+    const run = () => {
+      if (cleanUp.current !== run) return;
+      cleanUp.current = null;
+      if (session.ended()) return;
+      const gone = clearDraft(userId, id, rev);
+      if (mounted.current) {
+        setPhase("saved");
+        router.replace("/?saved=1");
+      } else if (gone) {
+        // Another screen is open: it stays, and one that shows the draft reads it again.
+        window.dispatchEvent(new StorageEvent("storage", { key: draftKey(userId) }));
+      }
+    };
+    cleanUp.current = run;
+    // Only under the lock: another tab may be discarding this draft and starting the next (ADR-013).
+    if (editing()) run();
+    else whenNobodyEdits(userId, run);
+  }, [editing, router, session, userId]);
+  useEffect(() => {
+    // `Use this tab` got the lock before the clean-up had its turn.
+    if (editor.held) cleanUp.current?.();
+  }, [editor.held]);
+
   const settle = useCallback(
     (result: Awaited<ReturnType<typeof finishWorkout>>) => {
       // This session ended meanwhile: its draft waits for the next sign-in.
       if (session.ended()) return;
       switch (result.status) {
         case "saved":
-          clearDraft(userId, draftRef.current.id, storedRev.current);
-          if (!mounted.current) {
-            // Another screen is open: it stays, and one that shows the draft reads it again.
-            window.dispatchEvent(new StorageEvent("storage", { key: draftKey(userId) }));
-            return;
-          }
-          setPhase("saved");
-          router.replace("/?saved=1");
+          saved();
           return;
         case "invalid":
           // Refused for good, so nothing is stored under this ID: back to editing, unchanged.
-          dispatch({ type: "unlock" });
+          // Without the lock it stays frozen, and the next send gets this answer again.
+          if (dispatch({ type: "unlock" }) === "stale") {
+            setPhase("unconfirmed");
+            return;
+          }
           setServerProblems(result.problems);
           setPhase("idle");
           return;
@@ -252,7 +352,7 @@ function Session({
           return;
       }
     },
-    [dispatch, router, session, userId],
+    [dispatch, saved, session],
   );
 
   const send = useCallback(
@@ -320,8 +420,10 @@ function Session({
     };
   }, [hasSubmission, hasTimer, startedAt]);
 
-  const undo = draft.undo;
-  const locked = draft.submission !== null || stale !== null;
+  const { undo, replaced } = draft;
+  /** Why this tab doesn't edit: the draft moved on, or a newer tab has it. */
+  const stopped = stale ?? (editor.held || phase === "saved" ? null : "elsewhere");
+  const locked = draft.submission !== null || stopped !== null;
   const elapsedText = formatElapsed(workoutElapsed(draft, now));
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
   const summary = summarizeDraft(draft);
@@ -390,7 +492,7 @@ function Session({
 
   function discard() {
     setDiscarding(false);
-    if (session.ended()) return;
+    if (session.ended() || !editing()) return;
     if (!clearDraft(userId, draftRef.current.id, storedRev.current)) {
       markStale();
       return;
@@ -403,6 +505,12 @@ function Session({
     const result = dispatch({ type: "set_rest", exercise: entry.key, rest_sec: rest });
     if (result !== null && result !== "stale") writeRestDefault(userId, entry.exercise_id, rest);
   }
+
+  /** What an exercise brings from earlier workouts: its Previous, and its rest on this device. */
+  const remembered = (exercise: ExerciseDefinition) => ({
+    previous: summaries[exercise.id]?.previous ?? null,
+    rest_sec: readRestDefaults(userId)[exercise.id],
+  });
 
   function toggleCardCollapsed(entry: LocalExercise) {
     const collapsing = !collapsed.has(entry.key) && isExerciseComplete(entry);
@@ -437,7 +545,7 @@ function Session({
           <span className="sr-only">Elapsed </span>
           {elapsedText}
         </p>
-        {stale ? null : (
+        {stopped ? null : (
           <SaveStatus
             phase={phase}
             locked={locked}
@@ -459,6 +567,13 @@ function Session({
             Reload
           </button>
         </div>
+      ) : stopped ? (
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-amber-600 p-3">
+          <p className="font-semibold">This workout is open in another tab.</p>
+          <button type="button" className={`${buttonPrimary} self-start`} onClick={editor.take}>
+            Use this tab
+          </button>
+        </div>
       ) : !stored ? (
         <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
           This device didn&apos;t store the workout, so a reload or a closed tab loses it. Keep this page open until
@@ -473,6 +588,9 @@ function Session({
             {undo?.kind === "exercise" && undo.index === i ? (
               <UndoRow text={`${undo.exercise.label} removed`} dispatch={dispatch} />
             ) : null}
+            {replaced?.key === entry.key ? (
+              <UndoRow text={`${replaced.original.label} replaced`} dispatch={dispatch} />
+            ) : null}
             <ExerciseCard
               entry={entry}
               rows={rows[i] ?? []}
@@ -480,9 +598,15 @@ function Session({
               undo={undo}
               openSet={openSet}
               collapsed={collapsed.has(entry.key)}
+              first={i === 0}
+              last={i === draft.exercises.length - 1}
+              customs={pickable}
               locked={locked}
               finishAttempt={finishAttempt}
               dispatch={dispatch}
+              onReplace={(substitute) =>
+                dispatch({ type: "replace_exercise", exercise: entry.key, substitute, ...remembered(substitute) })
+              }
               onRest={(seconds) => setRest(entry, seconds)}
               onToggleActions={(key) => setOpenSet((open) => (open === key ? null : key))}
               onToggleCollapsed={() => toggleCardCollapsed(entry)}
@@ -499,14 +623,7 @@ function Session({
         <ExercisePicker
           catalogue={LOGGABLE_CATALOGUE}
           customs={pickable}
-          onAdd={(exercise) =>
-            dispatch({
-              type: "add_exercise",
-              exercise,
-              previous: summaries[exercise.id]?.previous ?? null,
-              rest_sec: readRestDefaults(userId)[exercise.id],
-            })
-          }
+          onAdd={(exercise) => dispatch({ type: "add_exercise", exercise, ...remembered(exercise) })}
         />
 
         <label className="flex flex-col gap-1">
@@ -520,7 +637,7 @@ function Session({
       </fieldset>
 
       <section aria-label="Finish" className="flex flex-col gap-3 border-t border-neutral-300 pt-4 dark:border-neutral-700">
-        {stale ? null : locked ? (
+        {stopped ? null : locked ? (
           <FinishStatus
             phase={phase}
             onTryAgain={tryAgain}
@@ -555,7 +672,7 @@ function Session({
             </p>
           </>
         )}
-        {stale ? null : discarding ? (
+        {stopped ? null : discarding ? (
           <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setDiscarding(false)}>
             <p className="font-semibold">Discard this workout?</p>
             <p>

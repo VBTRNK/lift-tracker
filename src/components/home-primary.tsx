@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import {
   applyRestDefaults,
   chosenVariants,
@@ -24,11 +24,13 @@ import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
+import { editDraft, HANDOVER_PATIENCE_MS } from "@/lib/draft-editor";
 import {
   clearDraft,
   draftKey,
   readDraft,
   readRestDefaults,
+  storeUnstoredDraft,
   writeDraft,
   type DraftRead,
 } from "@/lib/draft-storage";
@@ -83,8 +85,12 @@ function Primary({ userId, plans, suggested }: Props) {
     () => (offline ? new URLSearchParams(window.location.hash.split("?")[1]) : searchParams).get("saved") === "1",
   );
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
+  /** From the first tap on Discard until it is confirmed or cancelled. */
+  const [discarding, setDiscarding] = useState(false);
   /** The draft and stored revision the open discard confirmation is about. */
   const [confirming, setConfirming] = useState<{ id: string; rev: number | null } | null>(null);
+  /** The same inside an event, and only while this tab has the editing. */
+  const target = useRef<{ id: string; rev: number | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [starting, startNavigation] = useTransition();
   const [startingTarget, setStartingTarget] = useState<StartTarget | null>(null);
@@ -117,15 +123,57 @@ function Primary({ userId, plans, suggested }: Props) {
     const key = draftKey(userId);
     const onStorage = (event: StorageEvent) => {
       if (event.key !== key && event.key !== null) return;
-      setRead(readDraft(userId));
-      setConfirming((open) => {
-        if (open) setNotice("This workout changed in another tab, so Discard was cancelled. Check it first.");
-        return null;
-      });
+      const next = readDraft(userId);
+      setRead(next);
+      const about = target.current;
+      if (!about) {
+        // Whatever it said was about a workout that is gone.
+        if (next.status === "none") setNotice(null);
+        return;
+      }
+      // The other tab's last write, which this question already includes.
+      if (next.status === "draft" && next.draft.id === about.id && next.storedRev === about.rev) return;
+      target.current = null;
+      setConfirming(null);
+      setDiscarding(false);
+      setNotice("This workout changed in another tab, so Discard was cancelled. Check it first.");
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [userId]);
+
+  // Another tab may have a version the phone refused to store. Like the logger,
+  // Discard first gets the editing, which such a tab keeps, and then reads what
+  // the question is about.
+  useEffect(() => {
+    if (!discarding) return;
+    const stop = (text: string | null) => {
+      target.current = null;
+      setConfirming(null);
+      setDiscarding(false);
+      setNotice(text);
+    };
+    const elsewhere = "This workout is open in another tab. Go back to that tab.";
+    const patience = window.setTimeout(() => stop(elsewhere), HANDOVER_PATIENCE_MS);
+    const close = editDraft(userId, {
+      onHeld: () => {
+        window.clearTimeout(patience);
+        const next = readDraft(userId);
+        setRead(next);
+        if (next.status !== "draft") return stop(null);
+        target.current = { id: next.draft.id, rev: next.storedRev };
+        setConfirming(target.current);
+      },
+      onLost: (asked) => stop(asked ? elsewhere : null),
+      mayLetGo: () => session.ended() || storeUnstoredDraft(),
+      onResume: () => {},
+    });
+    return () => {
+      target.current = null;
+      window.clearTimeout(patience);
+      close();
+    };
+  }, [discarding, session, userId]);
 
   /** Only once the phone has the latest version: a move may become a full page load (ADR-013). */
   function open() {
@@ -168,17 +216,22 @@ function Primary({ userId, plans, suggested }: Props) {
   }
 
   function discard() {
-    const target = confirming;
-    setConfirming(null);
-    if (!target || session.ended()) return;
+    const about = target.current;
+    cancel();
+    if (!about || session.ended()) return;
     // Only the revision shown when the confirmation opened.
-    if (!clearDraft(userId, target.id, target.rev)) {
+    if (!clearDraft(userId, about.id, about.rev)) {
       setRead(readDraft(userId));
       setNotice("This workout changed in another tab. Check it before you discard it.");
       return;
     }
     setNotice(null);
     setRead({ status: "none" });
+  }
+
+  function cancel() {
+    setConfirming(null);
+    setDiscarding(false);
   }
 
   const noticeBlock = notice ? (
@@ -215,7 +268,7 @@ function Primary({ userId, plans, suggested }: Props) {
           <UnstoredDraft opening={starting} onRetry={storeAgain} />
         )}
         {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
-          <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setConfirming(null)}>
+          <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={cancel}>
             <p className="font-semibold">Discard this workout?</p>
             <p>
               {summary.pending
@@ -227,9 +280,10 @@ function Primary({ userId, plans, suggested }: Props) {
           <button
             type="button"
             className={`${buttonQuiet} self-start`}
+            disabled={discarding}
             onClick={() => {
               setNotice(null);
-              setConfirming({ id: read.draft.id, rev: read.storedRev });
+              setDiscarding(true);
             }}
           >
             Discard workout…
@@ -376,7 +430,7 @@ function PresetStart({
                   }}
                 />
                 {option.label}
-                {choice.remembered === option.id ? (
+                {choice.remembered === option.id && !choice.substituted ? (
                   <span className="text-sm font-normal text-neutral-600 dark:text-neutral-400">· last time</span>
                 ) : null}
               </label>

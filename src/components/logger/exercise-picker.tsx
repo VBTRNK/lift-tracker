@@ -23,13 +23,14 @@ function metricOf(kind: Kind): { metric: MetricType; timing?: TimingConvention }
 }
 
 /**
- * Add an exercise: one from the catalogue, one of the owner's custom
- * exercises found in finished workouts, or a new one with a name and a
- * metric (ADR-014).
+ * Pick an exercise to add, or to put in another's place: one from the
+ * catalogue, one of the owner's custom exercises found in finished workouts,
+ * or a new one with a name and a metric (ADR-014).
  */
 export function ExercisePicker({
   catalogue,
   customs,
+  replacing = false,
   onAdd,
 }: {
   catalogue: readonly ExerciseDefinition[];
@@ -38,6 +39,8 @@ export function ExercisePicker({
    * the owner's own (`custom:`) and unmapped imported ones.
    */
   customs: readonly ExerciseDefinition[];
+  /** Inside a card, where the choice takes that exercise's place. */
+  replacing?: boolean;
   onAdd: (exercise: ExerciseDefinition) => void;
 }) {
   const [adding, setAdding] = useState("");
@@ -99,7 +102,7 @@ export function ExercisePicker({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 grow flex-col gap-1">
-          <span className="font-medium">Add an exercise</span>
+          <span className="font-medium">{replacing ? "Replace with" : "Add an exercise"}</span>
           <select
             className={field}
             value={adding}
@@ -117,7 +120,7 @@ export function ExercisePicker({
         </label>
         {adding === NEW ? null : (
           <button type="button" className={buttonSecondary} disabled={adding === ""} onClick={addChosen}>
-            Add
+            {replacing ? "Replace" : "Add"}
           </button>
         )}
       </div>
@@ -157,7 +160,7 @@ export function ExercisePicker({
           </p>
           {problem ? message : null}
           <button type="button" className={`${buttonSecondary} self-start`} onClick={create}>
-            Add new exercise
+            {replacing ? "Replace" : "Add new exercise"}
           </button>
         </div>
       ) : null}

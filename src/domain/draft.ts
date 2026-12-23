@@ -66,6 +66,8 @@ interface LocalExerciseBase {
   /** The routine's target, or null for an added exercise. */
   target: Target | null;
   rest_sec: number;
+  /** The exercise a one-off Replace put this one in for; presets only (#45, ADR-014). */
+  substitute_for?: string;
   sets: LocalSet[];
   /**
    * Row key of the working set currently driving set-1 load cascade (#29,
@@ -123,10 +125,24 @@ export type LocalDraft = WorkoutOrigin & {
   submission: Workout | null;
   /** Last removal Undo can restore (single durable slot, ADR-013). */
   undo: Removal | null;
+  /** The last Replace, while Undo can take it back; never beside `undo` (#45, ADR-013). */
+  replaced?: Replacement;
 };
 
-/** A draft without its ID, start time, revision or undo slot, built on the server for Start. */
-export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev" | "undo">;
+/** A draft without its ID, start time, revision or Undo, built on the server for Start. */
+export type DraftTemplate = Omit<LocalDraft, "id" | "started_at" | "rev" | "undo" | "replaced">;
+
+export interface Replacement {
+  /** The substitute's key. */
+  key: string;
+  /** The card it replaced, whole. */
+  original: LocalExercise;
+  /**
+   * The draft revision this belongs to. An older version of the app keeps the
+   * field but not this in step, so what it changed can't be undone by mistake.
+   */
+  rev: number;
+}
 
 export type Removal =
   | {
@@ -152,6 +168,16 @@ export type DraftAction =
   /** The rest after this exercise's sets; the running countdown keeps its time. */
   | { type: "set_rest"; exercise: string; rest_sec: number }
   | { type: "remove_exercise"; exercise: string }
+  /** One place up (-1) or down (1). */
+  | { type: "move_exercise"; exercise: string; by: -1 | 1 }
+  /** Another exercise in the same place, while none of its sets is checked. */
+  | {
+      type: "replace_exercise";
+      exercise: string;
+      substitute: ExerciseDefinition;
+      previous: PreviousPerformance | null;
+      rest_sec?: number;
+    }
   | { type: "undo" }
   | { type: "dismiss_undo" }
   | { type: "set_note"; text: string }
@@ -263,6 +289,8 @@ export interface SlotChoice {
   options: { id: string; label: string }[];
   /** The variant the latest finished session of this routine used, if any. */
   remembered: string | null;
+  /** That session did another exercise in its place, once (#45). */
+  substituted?: true;
   /** Nothing is preselected until the first choice. */
   ask_first: boolean;
 }
@@ -283,21 +311,26 @@ export interface PresetPlan {
   choices: SlotChoice[];
 }
 
-/** The variant the latest finished session of `routine` used in this slot. */
+/**
+ * The variant the latest finished session of `routine` used in this slot. A
+ * substitute counts as the exercise it stood in for (ADR-014).
+ */
 function rememberedVariant(
   history: readonly HomeWorkoutSummary[],
   routine: Routine,
   slot: RoutineSlot,
-): string | null {
+): Pick<SlotChoice, "remembered" | "substituted"> {
   let latest: HomeWorkoutSummary | null = null;
-  let chosen: string | null = null;
+  let chosen: Pick<SlotChoice, "remembered" | "substituted"> = { remembered: null };
   for (const workout of history) {
     if (workout.source !== "preset" || workout.routine_key !== routine.key) continue;
-    const used = workout.exercises.find((entry) => slot.exercise_ids.includes(entry.exercise_id));
+    const used = workout.exercises.find((entry) =>
+      slot.exercise_ids.includes(entry.substitute_for ?? entry.exercise_id),
+    );
     if (!used) continue;
     if (latest === null || compareByStart(workout, latest) > 0) {
       latest = workout;
-      chosen = used.exercise_id;
+      chosen = used.substitute_for ? { remembered: used.substitute_for, substituted: true } : { remembered: used.exercise_id };
     }
   }
   return chosen;
@@ -320,7 +353,7 @@ export function presetPlan(routine: Routine, history: readonly HomeWorkoutSummar
             slot: slot.slot,
             label: slot.choice?.label ?? `Slot ${slot.slot}`,
             options: slot.exercise_ids.map((id) => ({ id, label: definition(id).label })),
-            remembered: rememberedVariant(history, routine, slot),
+            ...rememberedVariant(history, routine, slot),
             ask_first: slot.choice?.ask_first === true,
           },
         ]
@@ -440,6 +473,7 @@ function rowsFromLogged(exercises: readonly ExerciseEntry[], done: boolean): Loc
       unit_label: catalogueDefinition(entry.exercise_id)?.unit_label ?? unitLabelFor(entry.metric_type, timing),
       target: null,
       rest_sec: DEFAULT_REST_SEC,
+      ...(entry.substitute_for !== undefined ? { substitute_for: entry.substitute_for } : {}),
       sets,
     };
     if (entry.metric_type === "duration") {
@@ -859,7 +893,12 @@ export function buildSubmission(draft: LocalDraft, endedAtMs: number): BuiltSubm
       });
     }
     if (sets.length === 0) continue;
-    const base = { exercise_id: entry.exercise_id, label: entry.label, sets };
+    const base = {
+      exercise_id: entry.exercise_id,
+      label: entry.label,
+      ...(entry.substitute_for !== undefined ? { substitute_for: entry.substitute_for } : {}),
+      sets,
+    };
     exercises.push(
       entry.metric_type === "duration"
         ? { ...base, metric_type: "duration", timing: entry.timing }
@@ -919,6 +958,51 @@ function mapExercise(
 function insertAt<T>(list: readonly T[], index: number, item: T): T[] {
   const at = Math.min(Math.max(index, 0), list.length);
   return [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+function withoutReplaced(draft: LocalDraft): LocalDraft {
+  if (draft.replaced === undefined) return draft;
+  const next = { ...draft };
+  delete next.replaced;
+  return next;
+}
+
+/** `next` as the revision after `previous`, with an Undo of Replace moved along. */
+export function nextRevision(previous: LocalDraft, next: LocalDraft): LocalDraft {
+  const rev = previous.rev + 1;
+  return next.replaced ? { ...next, rev, replaced: { ...next.replaced, rev } } : { ...next, rev };
+}
+
+/** Whether Replace is offered: logged work can't be replaced away. */
+export function isReplaceable(entry: LocalExercise): boolean {
+  return !entry.sets.some((set) => set.done);
+}
+
+/** Whether a target still fits: both count reps, or both are holds timed alike. */
+function sameCount(a: LocalExercise, b: ExerciseDefinition): boolean {
+  if (a.metric_type === "duration") return b.metric_type === "duration" && a.timing === b.timing;
+  return b.metric_type !== "duration";
+}
+
+/**
+ * The substitute's card (#45): the working rows and rest of the one it
+ * replaces, its target if it still fits, and its own prefill. In a preset it
+ * names the exercise the slot started with, unless it is that one again.
+ */
+function substituteFor(
+  draft: LocalDraft,
+  entry: LocalExercise,
+  action: Extract<DraftAction, { type: "replace_exercise" }>,
+  key: string,
+): LocalExercise {
+  const { substitute } = action;
+  const rows = Math.max(1, entry.sets.filter((set) => !set.is_warmup).length);
+  const next = exerciseFrom(key, substitute, rows, draft.prefill ? action.previous : null, {
+    target: sameCount(entry, substitute) ? entry.target : null,
+    rest_sec: clampRest(action.rest_sec ?? entry.rest_sec),
+  });
+  const first = entry.substitute_for ?? entry.exercise_id;
+  return draft.source === "preset" && first !== substitute.id ? { ...next, substitute_for: first } : next;
 }
 
 function firstWorkingSet(entry: LocalExercise): LocalSet | null {
@@ -1094,8 +1178,8 @@ function updateSetAndTimer(
  * valid working set, filling in a checked incomplete one, or unmarking a
  * checked warm-up) starts or replaces the countdown while unchecked working
  * sets remain on that exercise, and dismisses any showing countdown after the
- * final working set. Warm-ups, unchecking, edits to an already-complete row
- * and undo leave the countdown alone.
+ * final working set. Warm-ups, unchecking, edits to an already-complete row,
+ * moves, Replace and undo leave the countdown alone.
  */
 export function applyDraftAction(
   draft: LocalDraft,
@@ -1130,7 +1214,9 @@ export function applyDraftAction(
         (set) => ({ ...set, done: !set.done }),
         ctx.now,
       );
-      return next ?? draft;
+      if (!next) return draft;
+      // Undo would take the checked set with it.
+      return next.replaced?.key === action.exercise ? withoutReplaced(next) : next;
     }
     case "toggle_warmup": {
       const next = updateSetAndTimer(
@@ -1194,7 +1280,7 @@ export function applyDraftAction(
             : {}),
       };
       return {
-        ...mapExercise(draft, entry.key, (e) => {
+        ...mapExercise(withoutReplaced(draft), entry.key, (e) => {
           const nextSets = e.sets.filter((s) => s.key !== action.set);
           const nextFollowers = (e.load_followers ?? []).filter((key) => key !== action.set);
           const nextSource = e.load_source === action.set ? undefined : e.load_source;
@@ -1218,12 +1304,34 @@ export function applyDraftAction(
       const index = draft.exercises.findIndex((e) => e.key === action.exercise);
       if (index < 0) return draft;
       return {
-        ...draft,
+        ...withoutReplaced(draft),
         exercises: draft.exercises.filter((e) => e.key !== action.exercise),
         undo: { kind: "exercise", index, exercise: draft.exercises[index] },
       };
     }
+    case "move_exercise": {
+      const from = draft.exercises.findIndex((e) => e.key === action.exercise);
+      const to = from + action.by;
+      if (from < 0 || to < 0 || to >= draft.exercises.length) return draft;
+      const exercises = [...draft.exercises];
+      [exercises[from], exercises[to]] = [exercises[to], exercises[from]];
+      return { ...draft, exercises };
+    }
+    case "replace_exercise": {
+      const original = draft.exercises.find((e) => e.key === action.exercise);
+      if (!original || !isReplaceable(original) || original.exercise_id === action.substitute.id) return draft;
+      const key = ctx.newKey();
+      return {
+        ...mapExercise(draft, original.key, (entry) => substituteFor(draft, entry, action, key)),
+        undo: null,
+        replaced: { key, original, rev: draft.rev },
+      };
+    }
     case "undo": {
+      if (draft.replaced) {
+        const { key, original } = draft.replaced;
+        return mapExercise(withoutReplaced(draft), key, () => original);
+      }
       const removal = draft.undo;
       if (!removal) return draft;
       if (removal.kind === "exercise") {
@@ -1265,8 +1373,8 @@ export function applyDraftAction(
       };
     }
     case "dismiss_undo":
-      if (draft.undo === null) return draft;
-      return { ...draft, undo: null };
+      if (draft.undo === null && !draft.replaced) return draft;
+      return { ...withoutReplaced(draft), undo: null };
     case "set_note":
       return { ...draft, note: action.text };
     case "timer_adjust": {
@@ -1288,7 +1396,7 @@ export function applyDraftAction(
       return { ...draft, timer: null };
     case "submit":
       if (action.workout.id !== draft.id) return draft;
-      return { ...draft, timer: null, undo: null, submission: action.workout };
+      return { ...withoutReplaced(draft), timer: null, undo: null, submission: action.workout };
     case "unlock":
       return draft;
   }
@@ -1420,6 +1528,8 @@ function isLocalExercise(value: unknown): value is LocalExercise {
     typeof value.unit_label === "string" &&
     typeof value.rest_sec === "number" &&
     Number.isFinite(value.rest_sec) &&
+    (value.substitute_for === undefined ||
+      (typeof value.substitute_for === "string" && value.substitute_for.length > 0)) &&
     (value.target === null || isTargetForMetric(value.target, metric)) &&
     isValidLoadCascade(value, metric, sets)
   );
@@ -1427,6 +1537,12 @@ function isLocalExercise(value: unknown): value is LocalExercise {
 
 function hasUniqueKeys(keys: readonly string[]): boolean {
   return keys.every((key) => key.length > 0) && new Set(keys).size === keys.length;
+}
+
+/** Whether `exercise` can go back among `others` without a second use of any key. */
+function hasFreshKeys(exercise: LocalExercise, others: readonly LocalExercise[]): boolean {
+  if (others.some((e) => e.key === exercise.key)) return false;
+  return hasUniqueKeys([...others, exercise].flatMap((e) => e.sets.map((s) => s.key)));
 }
 
 function isValidRemoval(
@@ -1460,16 +1576,21 @@ function isValidRemoval(
   }
   if (value.kind === "exercise") {
     if (!isLocalExercise(value.exercise)) return false;
-    const removedExercise = value.exercise;
-    if (value.index > exercises.length) return false;
-    if (exercises.some((e) => e.key === removedExercise.key)) return false;
-    const removedSetKeys = removedExercise.sets.map((s) => s.key);
-    if (!hasUniqueKeys(removedSetKeys)) return false;
-    const existingSetKeys = new Set(exercises.flatMap((e) => e.sets.map((s) => s.key)));
-    if (removedSetKeys.some((key) => existingSetKeys.has(key))) return false;
-    return true;
+    return value.index <= exercises.length && hasFreshKeys(value.exercise, exercises);
   }
   return false;
+}
+
+/** Whether Undo can still take back this Replace. If not, the draft opens without it. */
+function isUsableReplacement(value: unknown, draft: LocalDraft): value is Replacement {
+  if (!isObject(value) || value.rev !== draft.rev || draft.undo !== null || draft.submission !== null) return false;
+  const substitute = draft.exercises.find((e) => e.key === value.key);
+  return (
+    substitute !== undefined &&
+    isReplaceable(substitute) &&
+    isLocalExercise(value.original) &&
+    hasFreshKeys(value.original, draft.exercises)
+  );
 }
 
 /** Reads a stored draft; null when the text isn't one this version wrote. */
@@ -1515,9 +1636,10 @@ export function parseStoredDraft(text: string): LocalDraft | null {
       value.undo === null ||
       isValidRemoval(value.undo, exercises, value.submission !== null));
   if (!ok) return null;
-  return {
+  const draft: LocalDraft = {
     ...(value as unknown as LocalDraft),
     rev: typeof value.rev === "number" ? value.rev : 0,
     undo: value.undo === undefined ? null : (value.undo as Removal | null),
   };
+  return isUsableReplacement(value.replaced, draft) ? draft : withoutReplaced(draft);
 }
