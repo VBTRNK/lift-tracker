@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { DataUnavailable } from "@/components/access-gate";
 import { PageShell, SignInUnavailable } from "@/components/page-shell";
-import { MarkSignedOut } from "@/components/session-gate";
+import { AskAboutSnapshot, MarkSignedOut } from "@/components/session-gate";
 import { SignInForm } from "@/components/sign-in-form";
 import { SignOutButton } from "@/components/sign-out-button";
 import { getCurrentSession } from "@/lib/access";
@@ -9,7 +9,8 @@ import { isSessionId } from "@/lib/signed-out";
 
 /**
  * Sign in. `?ended=<session id>` names the session the visitor's page
- * belonged to, which is compared with the live one (ADR-009).
+ * belonged to, which is compared with the live one (ADR-009). `?was=<session
+ * id>` names one that is over only if nobody is signed in now.
  */
 export default async function LoginPage({
   searchParams,
@@ -18,6 +19,7 @@ export default async function LoginPage({
 }) {
   const [session, params] = await Promise.all([getCurrentSession(), searchParams]);
   const ended = isSessionId(params.ended) ? params.ended : null;
+  const was = isSessionId(params.was) ? params.was : null;
 
   switch (session.state) {
     case "unconfigured":
@@ -34,15 +36,19 @@ export default async function LoginPage({
           <SignOutButton sessionId={ended} primary />
         </PageShell>
       );
-    case "signed_out":
+    case "signed_out": {
+      const over = [ended, was, session.sessionId].filter((id) => id !== null);
       return (
         <PageShell>
-          {ended ? <MarkSignedOut sessionId={ended} /> : null}
-          {/* Also reached without a name, such as from a bookmark: other pages of it may be open. */}
-          {session.sessionId ? <MarkSignedOut sessionId={session.sessionId} /> : null}
+          {/* The cookies may name one too, such as from a bookmark: other pages of it may be open. */}
+          {over.map((id) => (
+            <MarkSignedOut key={id} sessionId={id} />
+          ))}
+          {over.length === 0 ? <AskAboutSnapshot /> : null}
           <h2 className="text-xl font-semibold">Sign in</h2>
           <SignInForm />
         </PageShell>
       );
+    }
   }
 }

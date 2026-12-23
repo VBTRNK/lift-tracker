@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
+import { OpenOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonSecondary } from "@/components/styles";
 import { applyRestDefaults, createDraft, repeatTemplate, type LocalDraft } from "@/domain/draft";
@@ -74,9 +75,12 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
         {repeating ? "Opening workout…" : "Repeat this workout"}
       </button>
       {repeating ? (
-        <p role="status" className="sr-only">
-          Opening workout…
-        </p>
+        <>
+          <p role="status" className="sr-only">
+            Opening workout…
+          </p>
+          <OpenOffline to="/workout" />
+        </>
       ) : null}
     </div>
   );

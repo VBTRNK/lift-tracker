@@ -6,6 +6,8 @@
 // `globalThis.localStorage`, with relative imports only, so unit tests can
 // stand one in (ADR-011).
 
+import { dropSnapshotOf } from "./offline-snapshot.ts";
+
 export const SIGNED_OUT_KEY = "lift-tracker:revoked:v1";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,6 +20,11 @@ export function isSessionId(value: unknown): value is string {
 /** `/login`, naming the session that ended so the server can compare it. */
 export function loginHref(sessionId: string): string {
   return `/login?ended=${encodeURIComponent(sessionId)}`;
+}
+
+/** `/login`, asking whether anyone is signed in; if not, this session is over too. */
+export function askAgainHref(sessionId: string): string {
+  return `/login?was=${encodeURIComponent(sessionId)}`;
 }
 
 // Also kept in memory: when storage refuses the write, this tab still knows.
@@ -41,17 +48,37 @@ export function isSignedOut(sessionId: string): boolean {
   return memory.has(sessionId) || storedIds().includes(sessionId);
 }
 
-/** Puts a session on the list, and tells every page of it in this tab. */
+/** Stores a session on the list. False when storage is full or blocked: only this tab knows then. */
+function store(sessionId: string): boolean {
+  const ids = storedIds();
+  if (ids.includes(sessionId)) return true;
+  try {
+    globalThis.localStorage.setItem(SIGNED_OUT_KEY, JSON.stringify([...ids, sessionId]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Far more than the windows that could each store one late snapshot in between. */
+const LIST_TRIES = 10;
+
+/**
+ * Puts a session on the list, removes its snapshot, and tells every page of
+ * it in this tab. Listed first: another window that stores the snapshot
+ * meanwhile either did so before the removal, or finds the session listed
+ * right after and removes it itself (`writeSnapshot`). On a full phone the
+ * removal makes the room to list it, unless such a window takes that room
+ * first, so it tries again for as long as there was a snapshot to remove.
+ * Without one, a phone that can't fit the id can't fit a snapshot either.
+ */
 export function markSignedOut(sessionId: string): void {
   if (!isSessionId(sessionId)) return;
   memory.add(sessionId);
-  const ids = storedIds();
-  if (!ids.includes(sessionId)) {
-    try {
-      globalThis.localStorage.setItem(SIGNED_OUT_KEY, JSON.stringify([...ids, sessionId]));
-    } catch {
-      // Full or blocked storage: only this tab knows until the server says so.
-    }
+  for (let tries = 0; tries < LIST_TRIES; tries++) {
+    const listed = store(sessionId);
+    const removed = dropSnapshotOf(sessionId);
+    if (listed || !removed) break;
   }
   notify();
 }

@@ -8,3 +8,27 @@
 html {
   scroll-padding-bottom: 12rem;
 }
+
+/*
+ * `Open offline` (src/components/offline-mode.tsx): only while the phone has a
+ * copy to open, and only after 5 seconds. Timed here, because a loading
+ * screen's script doesn't run while its page stalls. Takes no room until then.
+ */
+.open-offline {
+  display: none;
+}
+html[data-offline-ready] .open-offline {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  justify-self: start;
+  height: 0;
+  visibility: hidden;
+  animation: open-offline 0s 5s forwards;
+}
+@keyframes open-offline {
+  to {
+    height: 44px;
+    visibility: visible;
+  }
+}

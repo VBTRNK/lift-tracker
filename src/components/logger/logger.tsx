@@ -8,6 +8,7 @@ import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
 import { BottomBar } from "@/components/logger/bottom-bar";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { NavLink } from "@/components/nav-link";
+import { useGo, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
@@ -129,6 +130,9 @@ function Session({
   initialStoredRev,
 }: Props & { initialDraft: LocalDraft; initiallyStored: boolean; initialStoredRev: number | null }) {
   const router = useRouter();
+  const go = useGo();
+  /** On `/offline` nothing is sent: the live page sends a stored finish when it loads. */
+  const offline = useOffline();
   const session = useSession();
   const [draft, setDraft] = useState<LocalDraft>(initialDraft);
   const draftRef = useRef(draft);
@@ -136,7 +140,7 @@ function Session({
   // A frozen finish held only in memory (storage refused it) is never sent
   // by itself: it waits for Try again to store it first (B9).
   const [phase, setPhase] = useState<Phase>(
-    initialDraft.submission ? (initiallyStored ? "sending" : "store_failed") : "idle",
+    !initialDraft.submission ? "idle" : !initiallyStored ? "store_failed" : offline ? "unconfirmed" : "sending",
   );
   const [storeRefusals, setStoreRefusals] = useState(0);
   const [finishRowErrorsActive, setFinishRowErrorsActive] = useState(false);
@@ -254,6 +258,10 @@ function Session({
 
   const send = useCallback(
     async (workout: Workout) => {
+      if (offline) {
+        window.location.replace("/workout");
+        return;
+      }
       if (inFlight.current) return;
       inFlight.current = true;
       let result: Awaited<ReturnType<typeof finishWorkout>>;
@@ -265,16 +273,17 @@ function Session({
       inFlight.current = false;
       settle(result);
     },
-    [session, settle],
+    [offline, session, settle],
   );
 
-  // A finish frozen and stored before this page loaded is sent once by itself (ADR-013).
+  // A finish frozen and stored before this page loaded is sent once by itself
+  // (ADR-013), but `/offline` never leaves by itself, so it can't loop.
   const sentOnLoad = useRef(false);
   useEffect(() => {
-    if (!initialDraft.submission || !initiallyStored || sentOnLoad.current) return;
+    if (offline || !initialDraft.submission || !initiallyStored || sentOnLoad.current) return;
     sentOnLoad.current = true;
     void send(initialDraft.submission);
-  }, [initialDraft, initiallyStored, send]);
+  }, [initialDraft, initiallyStored, offline, send]);
 
   useEffect(() => {
     if (phase !== "sending") return;
@@ -367,7 +376,8 @@ function Session({
    * stored finish once.
    */
   function tryAgain() {
-    window.location.reload();
+    if (offline) window.location.replace("/workout");
+    else window.location.reload();
   }
 
   /**
@@ -386,7 +396,7 @@ function Session({
       markStale();
       return;
     }
-    router.replace("/");
+    go.replace("/");
   }
 
   function setRest(entry: LocalExercise, seconds: number) {
@@ -440,6 +450,7 @@ function Session({
           className={`${buttonQuiet} max-w-full justify-self-start text-left leading-5`}
           pendingLabel="Opening Home…"
           onNavigate={leave}
+          offline={{ to: "/", className: "order-last col-span-full" }}
         >
           ← Home
         </NavLink>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OfflineRetry, OpenOffline, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel } from "@/components/ui";
@@ -9,6 +10,7 @@ import { clearUnreadable } from "@/lib/draft-storage";
 /**
  * A stored workout this version can't read, such as one a newer version
  * saved. It is never written over; only its own Discard removes it (ADR-013).
+ * `/offline` may be the older version, so there it only offers the live page.
  */
 export function UnreadableDraft({
   userId,
@@ -21,6 +23,7 @@ export function UnreadableDraft({
   onChange: () => void;
 }) {
   const session = useSession();
+  const offline = useOffline();
   /** The exact text the open confirmation is about. */
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -36,7 +39,9 @@ export function UnreadableDraft({
       <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
         This phone holds a workout this version can&apos;t read.
       </p>
-      {confirming === text ? (
+      {offline ? (
+        <OfflineRetry />
+      ) : confirming === text ? (
         <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setConfirming(null)}>
           <p className="font-semibold">Discard this workout?</p>
           <p>It may not be in your history. This can&apos;t be undone.</p>
@@ -69,6 +74,7 @@ export function UnstoredDraft({ opening, onRetry }: { opening: boolean; onRetry:
       <button type="button" className={`${buttonPrimary} self-start`} disabled={opening} onClick={onRetry}>
         {opening ? "Opening workout…" : "Retry"}
       </button>
+      {opening ? <OpenOffline to="/workout" /> : null}
     </div>
   );
 }

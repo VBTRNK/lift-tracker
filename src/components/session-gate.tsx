@@ -2,7 +2,15 @@
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { buttonPrimary } from "@/components/styles";
-import { checkSignedOut, isSignedOut, loginHref, markSignedOut, subscribeSignedOut } from "@/lib/signed-out";
+import { readSnapshot } from "@/lib/offline-snapshot";
+import {
+  askAgainHref,
+  checkSignedOut,
+  isSignedOut,
+  loginHref,
+  markSignedOut,
+  subscribeSignedOut,
+} from "@/lib/signed-out";
 
 const SessionContext = createContext<string | null>(null);
 
@@ -75,5 +83,18 @@ export function useSession() {
 /** Lists a session the server has just said is over, for its other open pages. */
 export function MarkSignedOut({ sessionId }: { sessionId: string }) {
   useEffect(() => markSignedOut(sessionId), [sessionId]);
+  return null;
+}
+
+/**
+ * `/login` found nobody signed in, but not whose session that was. If the
+ * phone still keeps a session's data for use offline, it asks the server once
+ * more, now naming that session: this answer may be older than a sign-in.
+ */
+export function AskAboutSnapshot() {
+  useEffect(() => {
+    const snapshot = readSnapshot();
+    if (snapshot) window.location.replace(askAgainHref(snapshot.sessionId));
+  }, []);
   return null;
 }

@@ -32,8 +32,11 @@ server answers. A local script imports a Strong export (dry run
 by default). Everything runs behind email and password sign-in and a strict
 Content-Security-Policy; any account but the owner's sees "No access", and
 signing out hides every open page of that session at once, even without
-signal. If the browser refuses to store that, the other open tabs hide at
-their next clear answer from the server.
+signal. Without signal the installed app still opens: Home and the logger
+work from a copy on the phone, made each time Home loads, and a finished
+workout waits there until `Try again` reaches the server. History and Weight
+need a connection. If the browser refuses to store a sign-out, the other
+open tabs hide at their next clear answer from the server.
 
 ## Local development
 
