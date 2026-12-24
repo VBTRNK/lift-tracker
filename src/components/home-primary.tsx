@@ -21,6 +21,7 @@ import { MAX_TITLE_LENGTH } from "@/domain/validate";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
 import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
+import { SavedBanner } from "@/components/saved-banner";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
@@ -34,13 +35,15 @@ import {
   writeDraft,
   type DraftRead,
 } from "@/lib/draft-storage";
-import { stripSavedParam } from "@/lib/history-navigation";
+import { hasSavedParam, stripSavedParam } from "@/lib/history-navigation";
 
 interface Props {
   userId: string;
   plans: Record<RoutineKey, PresetPlan>;
   /** The opposite of the latest finished preset; null before the first. */
   suggested: RoutineKey | null;
+  /** The workout `?saved=` names; absent when it wasn't found, and on `/offline`. */
+  recap?: { id: string; text: string } | null;
 }
 
 /**
@@ -71,18 +74,18 @@ function startedLabel(startedAt: string): string {
 
 type StartTarget = RoutineKey | "custom";
 
-function Primary({ userId, plans, suggested }: Props) {
+function Primary({ userId, plans, suggested, recap = null }: Props) {
   const router = useRouter();
   const go = useGo();
   const offline = useOffline();
   const session = useSession();
   const searchParams = useSearchParams();
-  // Latch one-shot save confirmation only when arriving with ?saved=1 in the
+  // Latch one-shot save confirmation only when arriving with ?saved=<id> in the
   // actual URL, then strip only `saved` via replaceState so reload and
   // Back/Forward do not replay the banner (F14). On `/offline` it is in the
   // hash: the save was confirmed, and then Home didn't load.
-  const [showSaved] = useState(
-    () => (offline ? new URLSearchParams(window.location.hash.split("?")[1]) : searchParams).get("saved") === "1",
+  const [saved] = useState(() =>
+    hasSavedParam(offline ? (window.location.hash.split("?")[1] ?? "") : searchParams.toString()) ? { recap } : null,
   );
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
   /** From the first tap on Discard until it is confirmed or cancelled. */
@@ -310,11 +313,7 @@ function Primary({ userId, plans, suggested }: Props) {
         {suggested ? `Next: ${ROUTINES[suggested].title}` : "Choose a workout"}
       </h2>
       {noticeBlock}
-      {showSaved ? (
-        <p role="status" className="rounded-lg bg-emerald-50 p-3 font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
-          ✓ Workout saved to your history.
-        </p>
-      ) : null}
+      {saved ? <SavedBanner recap={saved.recap} /> : null}
       {starting ? (
         <>
           <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">

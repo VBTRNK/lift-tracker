@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import { DeleteWorkout } from "@/components/delete-workout";
 import { SafeLink } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
@@ -5,7 +6,8 @@ import { RepeatWorkout } from "@/components/repeat-workout";
 import { buttonQuiet, buttonSecondary } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
 import { formatDate, formatDuration, formatSet } from "@/domain/format";
-import type { Workout } from "@/domain/types";
+import { formatChange, recaps, setsText } from "@/domain/recap";
+import type { ExerciseEntry, LoggedSet, Workout } from "@/domain/types";
 import {
   editHref,
   HISTORY_PREVIEW,
@@ -15,11 +17,26 @@ import {
 
 export { HISTORY_PREVIEW };
 
-function setCount(workout: Workout): number {
-  return workout.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
+/** An exercise's sets as one line, with a star after each new PR. Split only there: a long history has many lines. */
+function setsLine(entry: ExerciseEntry, prs: ReadonlySet<LoggedSet>): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let text = "";
+  entry.sets.forEach((set, i) => {
+    text += `${i > 0 ? ", " : ""}${set.is_warmup ? "W " : ""}${formatSet(entry.metric_type, set)}`;
+    if (!prs.has(set)) return;
+    parts.push(
+      <Fragment key={i}>
+        {`${text}\u00a0`}
+        <span aria-hidden="true">★</span>
+        <span className="sr-only">PR</span>
+      </Fragment>,
+    );
+    text = "";
+  });
+  return [...parts, text];
 }
 
-/** The dated history, newest first, each workout expandable (§4, #16, F14). */
+/** The dated history, newest first, each workout expandable (§4, #16, F14) and with its recap (#44). */
 export function HistoryList({
   userId,
   workouts,
@@ -36,6 +53,7 @@ export function HistoryList({
     showAll,
     expandedWorkoutId,
   );
+  const recapOf = recaps(workouts);
   return (
     <div className="flex flex-col gap-3">
       {missingTarget ? (
@@ -51,7 +69,7 @@ export function HistoryList({
         <ul className="flex flex-col gap-2">
           {shown.map((workout) => {
             const date = formatDate(workout.started_at);
-            const count = setCount(workout);
+            const recap = recapOf.get(workout.id)!;
             const duration = formatDuration(workout.started_at, workout.ended_at, workout.source);
             return (
               <li key={workout.id}>
@@ -65,7 +83,7 @@ export function HistoryList({
                     <span>{workout.title}</span>
                     <span className="ml-auto text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
                       {duration ? `${duration} · ` : ""}
-                      {count} {count === 1 ? "set" : "sets"}
+                      {setsText(recap.working_sets)}
                     </span>
                     <span aria-hidden="true" className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400">
                       ▾
@@ -73,16 +91,24 @@ export function HistoryList({
                   </summary>
                   <div className="flex flex-col gap-3 border-t border-neutral-300 px-3 py-3 dark:border-neutral-700">
                     <ul className="flex flex-col gap-2">
-                      {workout.exercises.map((entry, i) => (
-                        <li key={i}>
-                          <p className="font-medium">{exerciseLabel(entry.exercise_id, entry.label)}</p>
-                          <p className="text-neutral-700 tabular-nums dark:text-neutral-300">
-                            {entry.sets
-                              .map((set) => `${set.is_warmup ? "W " : ""}${formatSet(entry.metric_type, set)}`)
-                              .join(", ")}
-                          </p>
-                        </li>
-                      ))}
+                      {workout.exercises.map((entry, i) => {
+                        const change = recap.changes.get(entry);
+                        return (
+                          <li key={i}>
+                            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+                              <span className="font-medium">{exerciseLabel(entry.exercise_id, entry.label)}</span>
+                              {change ? (
+                                <span className="text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
+                                  {formatChange(change)}
+                                </span>
+                              ) : null}
+                            </p>
+                            <p className="text-neutral-700 tabular-nums dark:text-neutral-300">
+                              {setsLine(entry, recap.prs)}
+                            </p>
+                          </li>
+                        );
+                      })}
                     </ul>
                     {workout.note ? <p className="whitespace-pre-wrap">{workout.note}</p> : null}
                     {workout.source === "strong_import" ? null : (

@@ -16,7 +16,8 @@ dip) from history. History (`/history`) counts attendance by week, month or
 year, shows Weight (7-day rolling average) and Waist trends (30 days, 90
 days, 6 months or everything) above the swipe-to-delete weigh-ins list, and
 lists finished workouts with duration (omitted on zero-length Strong
-imports) and set count: each can be deleted, those logged here can be
+imports), working sets, a star on each new PR and, for Workouts A and B, what
+changed since the last one: each can be deleted, those logged here can be
 edited (title, note, exercises and sets), custom sessions can be repeated,
 and choosing an exercise (grouped by Workout A, B, both or other) charts
 its estimated one-rep max per workout (best reps or added load for
@@ -30,7 +31,8 @@ blank), adds catalogue or custom exercises, moves them up or down, replaces
 one in place for that day only, keeps every edit on the device
 through a reload, runs a rest timer and finishes idempotently, so a retried
 save is never stored twice and an unconfirmed one stays locked until the
-server answers. A local script imports a Strong export (dry run
+server answers. Home then shows the duration, sets and PRs, linking to the
+session. A local script imports a Strong export (dry run
 by default). Everything runs behind email and password sign-in and a strict
 Content-Security-Policy; any account but the owner's sees "No access", and
 signing out hides every open page of that session at once, even without
