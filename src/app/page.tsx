@@ -4,6 +4,7 @@ import { HomePrimary } from "@/components/home-primary";
 import { KeepOffline } from "@/components/offline-mode";
 import { PageShell } from "@/components/page-shell";
 import { readAsOwner } from "@/lib/access";
+import { savedRecap } from "@/domain/recap";
 import { loadHomeWorkouts } from "@/lib/history";
 import { legacyHistoryRedirect } from "@/lib/history-navigation";
 import { buildSnapshot } from "@/lib/offline-data";
@@ -33,13 +34,21 @@ export default async function Home({
   const read = await readAsOwner(readHistory);
   if (read.state !== "owner") return <NotOwner access={read} />;
   const { readAt, history } = read.data;
-  if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
+  // `saved` stays in the address here, so Retry can still bring the recap.
+  const savedId = typeof params.saved === "string" ? params.saved : "";
+  if (!history.ok) return <DataUnavailable sessionId={read.sessionId} saved={savedId !== ""} />;
 
   const snapshot = buildSnapshot(read.userId, read.sessionId, readAt, history.rows);
+  const recap = savedRecap(history.rows, savedId);
 
   return (
     <PageShell sessionId={read.sessionId} activeTab="home">
-      <HomePrimary userId={snapshot.userId} plans={snapshot.plans} suggested={snapshot.suggested} />
+      <HomePrimary
+        userId={snapshot.userId}
+        plans={snapshot.plans}
+        suggested={snapshot.suggested}
+        recap={recap}
+      />
       <KeepOffline snapshot={snapshot} />
     </PageShell>
   );

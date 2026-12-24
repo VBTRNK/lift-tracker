@@ -25,6 +25,7 @@ import {
   historyHref,
   legacyHistoryRedirect,
   selectVisibleWorkouts,
+  savedHref,
   stripSavedParam,
   workoutHref,
 } from "../../src/lib/history-navigation.ts";
@@ -39,11 +40,12 @@ function homeRow(
   kind: "A" | "B" | "custom" | "import",
 ): HomeWorkoutSummary {
   if (kind === "A" || kind === "B") {
-    return { id, started_at, source: "preset", routine_key: kind, exercises };
+    return { id, started_at, ended_at: started_at, source: "preset", routine_key: kind, exercises };
   }
   return {
     id,
     started_at,
+    ended_at: started_at,
     source: kind === "custom" ? "custom" : "strong_import",
     routine_key: null,
     exercises,
@@ -100,8 +102,8 @@ test("#16: HomeWorkoutSummary covers rotation, remembered variants, and cross-so
   assert.equal(templateFromPlan(ROUTINES.B, firstB, {}), null);
 });
 
-test("#16: loadHomeWorkouts reads the 5-column projection across all sources in (started_at, id) order", async () => {
-  assert.equal(HOME_WORKOUT_COLUMNS, "id, started_at, routine_key, source, exercises");
+test("#16: loadHomeWorkouts reads the 6-column projection across all sources in (started_at, id) order", async () => {
+  assert.equal(HOME_WORKOUT_COLUMNS, "id, started_at, ended_at, routine_key, source, exercises");
   const rows: HomeWorkoutSummary[] = [
     homeRow("a1", "2026-01-01T10:00:00Z", [lift("leg_press", sets(100, 10))], "A"),
     homeRow("c1", "2026-01-02T10:00:00Z", [lift("leg_press", sets(105, 10))], "custom"),
@@ -305,16 +307,17 @@ test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redi
   );
 });
 
-test("F14 (NB-2): saved=1 helper detects arrival flag and strips only saved while preserving other params and hash", () => {
-  assert.equal(hasSavedParam("?saved=1"), true);
-  assert.equal(hasSavedParam("?foo=bar&saved=1"), true);
-  assert.equal(hasSavedParam("?saved=0"), false);
+test("F14 (NB-2), #44: saved=<id> helper detects arrival flag and strips only saved while preserving other params and hash", () => {
+  assert.equal(savedHref("0f-a"), "/?saved=0f-a");
+  assert.equal(hasSavedParam("?saved=0f-a"), true);
+  assert.equal(hasSavedParam("?foo=bar&saved=1"), true, "a page opened before #44 still sends 1");
+  assert.equal(hasSavedParam("?saved="), false);
   assert.equal(hasSavedParam(""), false);
 
-  assert.equal(stripSavedParam("/", "?saved=1", ""), "/");
+  assert.equal(stripSavedParam("/", "?saved=0f-a", ""), "/");
   assert.equal(stripSavedParam("/", "?saved=1", "#top"), "/#top");
   assert.equal(stripSavedParam("/", "?foo=a+b&saved=1&bar=2", "#section"), "/?foo=a+b&bar=2#section");
-  assert.equal(stripSavedParam("/", "?saved=0&foo=1", "#top"), null);
+  assert.equal(stripSavedParam("/", "?foo=1", "#top"), null);
   assert.equal(stripSavedParam("/", "", ""), null);
 });
 

@@ -35,34 +35,34 @@ export function recordsFor(
   exerciseId: string,
   before?: string,
 ): ExerciseRecords {
-  const byLoad = new Map<string, LoadRecord>();
-  if (!countsTowardRecords(exerciseId)) {
-    return { exercise_id: exerciseId, loads: [] };
-  }
+  const records: ExerciseRecords = { exercise_id: exerciseId, loads: [] };
   const limit = before === undefined ? Infinity : instant(before);
   for (const workout of history) {
-    if (instant(workout.started_at) >= limit) continue;
-    workingSets(workout, exerciseId).forEach((set, index) => {
-      const value = setValue(set);
-      if (value === null) return;
-      const key = loadKey(set.weight_kg);
-      let record = byLoad.get(key);
-      if (!record) {
-        record = {
-          weight_kg: set.weight_kg === null ? null : toHundredths(set.weight_kg),
-          best: value,
-          by_position: [],
-        };
-        byLoad.set(key, record);
-      }
-      record.best = Math.max(record.best, value);
-      while (record.by_position.length <= index) record.by_position.push(null);
-      const current = record.by_position[index];
-      record.by_position[index] =
-        current === null ? value : Math.max(current, value);
-    });
+    if (instant(workout.started_at) < limit) addToRecords(records, workout);
   }
-  return { exercise_id: exerciseId, loads: [...byLoad.values()] };
+  return records;
+}
+
+/** Counts one more finished workout in an exercise's records. */
+export function addToRecords(records: ExerciseRecords, workout: Pick<WorkoutSummary, "exercises">): void {
+  if (!countsTowardRecords(records.exercise_id)) return;
+  workingSets(workout, records.exercise_id).forEach((set, index) => {
+    const value = setValue(set);
+    if (value === null) return;
+    let record = recordAt(records, set.weight_kg);
+    if (!record) {
+      record = {
+        weight_kg: set.weight_kg === null ? null : toHundredths(set.weight_kg),
+        best: value,
+        by_position: [],
+      };
+      records.loads.push(record);
+    }
+    record.best = Math.max(record.best, value);
+    while (record.by_position.length <= index) record.by_position.push(null);
+    const current = record.by_position[index];
+    record.by_position[index] = current === null ? value : Math.max(current, value);
+  });
 }
 
 function recordAt(

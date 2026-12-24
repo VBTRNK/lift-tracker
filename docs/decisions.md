@@ -669,7 +669,7 @@ Applies ADR-007 and ADR-008.
   rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
   The first request counts the rows and the read continues until it has
   them all, so a smaller `max_rows` can't cut it short. `/` reads only the
-  five-column `HomeWorkoutSummary` projection across all sources
+  six-column `HomeWorkoutSummary` projection across all sources
   (`loadHomeWorkouts`) with zero weigh-in reads; `/workout` reads only
   `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
   exercise's Previous, records and custom exercises; `/history` slices
@@ -752,9 +752,8 @@ Date: 2026-12-18 (#7, S5); attendance, weigh-ins and the lift graph
 revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
-(#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` 2026-12-23
-(#34). Applies ADR-007,
-ADR-009 and ADR-013.
+(#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
+recap (#44) 2026-12-23. Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -762,16 +761,20 @@ ADR-009 and ADR-013.
   `DataUnavailable`, with `Sign out` last in normal flow; ADR-009):
   - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
     across all sources with no weigh-in reads. Legacy `/?exercise=…` and
-    `/?history=all` links redirect to `/history?…#history`. Arrival with
-    `?saved=1` latches the save confirmation for that visit and strips only
-    `saved` via `history.replaceState` (preserving hash and other params) so
-    reloads and Back/Forward do not replay it.
+    `/?history=all` links redirect to `/history?…#history`. A confirmed
+    finish arrives with `?saved=<id>`: Home latches the save confirmation
+    for that visit, with the workout's recap linking to its session, and
+    strips only `saved` via `history.replaceState` (preserving hash and
+    other params) so reloads and Back/Forward do not replay it. An ID that
+    isn't in the history, and `/offline`, show the confirmation alone. So
+    does the error screen when the history can't be read for the verified
+    owner; `saved` stays in the address there, so `Retry` brings the recap.
   - `/history`: Attendance (Week, Month, Year), Body metrics (`#body-metrics`,
     with the `Weight | Waist` trend visible directly above the
     swipe-to-delete list), and Lift progress & Workouts (`#history`).
     Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
-    beside set count, omitting duration for zero-length Strong imports
-    (`ended_at === started_at`, `src/import/strong.ts`). Filtered exercise
+    beside the working-set count, omitting duration for zero-length Strong
+    imports (`ended_at === started_at`, `src/import/strong.ts`). Filtered exercise
     rows link directly to their full session
     (`/history?workout=<id>#workout-<id>`), which opens bounded beside the
     20-workout preview (or shows a fallback notice if missing) when
@@ -784,6 +787,23 @@ ADR-009 and ADR-013.
     buttons when both weight and waist are stored on the selected date, and
     a link to `/history#body-metrics`; reads only `body_metrics` with no
     workout reads.
+- The recap (#44, `src/domain/recap.ts`) is derived on read, for Home's
+  confirmation (`52m · 18 sets · 3 PRs`) and History alike. By then the
+  draft is gone, so nothing in it can send a workout again (ADR-008).
+  - Each workout is scored against strictly earlier ones, by start time;
+    those that start together don't count for each other. Later workouts
+    never change it, and editing or deleting an earlier one does.
+  - PRs follow the logger (`liveFeedback`, ADR-013): a best at that load
+    over every position. First attempts, ties, warm-ups, unknown loads and
+    cardio never count, nor does a best for one position only. Per exercise
+    and load only the best set gets the `★`, so stars and total agree.
+  - A preset also shows, beside an exercise, the change since the previous
+    session of the same routine, all its entries taken together and only
+    with the same number of working sets: total reps at the same loads
+    (`+2 reps`), one load step for every set at the same reps and without
+    assistance (`+2,5 kg`), or total seconds with the same timing
+    (`+5 s/side`). Anything else shows nothing, and it never looks further
+    back. Custom workouts and imports show no change.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
   revalidate `/`, `/history` and `/workout`; `saveWeighIn`, `deleteWeighIn`

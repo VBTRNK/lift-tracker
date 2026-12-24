@@ -46,6 +46,7 @@ import {
   writeRestDefault,
   type WriteResult,
 } from "@/lib/draft-storage";
+import { savedHref } from "@/lib/history-navigation";
 
 /** How long a send may go unanswered before Try again is offered (ADR-008). */
 const SEND_PATIENCE_MS = 10_000;
@@ -307,7 +308,7 @@ function Session({
       const gone = clearDraft(userId, id, rev);
       if (mounted.current) {
         setPhase("saved");
-        router.replace("/?saved=1");
+        router.replace(savedHref(id));
       } else if (gone) {
         // Another screen is open: it stays, and one that shows the draft reads it again.
         window.dispatchEvent(new StorageEvent("storage", { key: draftKey(userId) }));

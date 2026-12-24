@@ -13,8 +13,8 @@ export const HISTORY_PAGE_SIZE = 1000;
 export const WORKOUT_COLUMNS =
   "id, started_at, ended_at, title, note, routine_key, source, import_key, exercises";
 
-/** Slimmer projection for `/`, which needs next-preset rotation, variant memory and prefill across all sources (#16). */
-export const HOME_WORKOUT_COLUMNS = "id, started_at, routine_key, source, exercises";
+/** Slimmer projection for `/`, which needs next-preset rotation, variant memory, prefill across all sources (#16) and the recap (#44). */
+export const HOME_WORKOUT_COLUMNS = "id, started_at, ended_at, routine_key, source, exercises";
 
 /** Slimmer projection for `/workout`, which needs only Previous, records and custom exercises. */
 export const WORKOUT_SUMMARY_COLUMNS = "id, started_at, exercises";

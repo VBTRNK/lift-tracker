@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { PageShell, SignInUnavailable } from "@/components/page-shell";
 import { RetryButton } from "@/components/retry-button";
+import { SavedBanner } from "@/components/saved-banner";
 import { MarkSignedOut } from "@/components/session-gate";
 import { SignOutButton } from "@/components/sign-out-button";
 import type { OwnerRead } from "@/lib/access";
@@ -26,12 +27,19 @@ export function NotOwner({ access }: { access: Exclude<OwnerRead<never>, { state
   }
 }
 
-/** `sessionId` is null when Auth couldn't be reached to verify one; there is then no Sign out. */
-export function DataUnavailable({ sessionId }: { sessionId: string | null }) {
+/**
+ * `sessionId` is null when Auth couldn't be reached to verify one; there is then no Sign out.
+ * `saved`: the owner comes from a confirmed finish, so no workout is in progress.
+ */
+export function DataUnavailable({ sessionId, saved = false }: { sessionId: string | null; saved?: boolean }) {
   return (
     <PageShell sessionId={sessionId ?? undefined}>
       <div className="flex flex-col gap-3">
-        <p>Lift Tracker can&apos;t reach its data right now. A workout in progress stays on this device.</p>
+        {saved ? <SavedBanner /> : null}
+        <p>
+          Lift Tracker can&apos;t reach its data right now.
+          {saved ? null : " A workout in progress stays on this device."}
+        </p>
         <RetryButton />
       </div>
     </PageShell>

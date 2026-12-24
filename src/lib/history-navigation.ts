@@ -55,14 +55,19 @@ export function legacyHistoryRedirect(
   return historyHref({ exercise, all: showAll });
 }
 
-/** True only when the URL's query string carries `saved=1` (F14). */
+/** Home, right after a finish the server confirmed (F14, #44). */
+export function savedHref(workoutId: string): string {
+  return `/?${new URLSearchParams({ saved: workoutId }).toString()}`;
+}
+
+/** True when the URL's query string names a workout just saved (F14, #44). */
 export function hasSavedParam(search: string): boolean {
-  return new URLSearchParams(search).get("saved") === "1";
+  return Boolean(new URLSearchParams(search).get("saved"));
 }
 
 /**
- * Removes only `saved` from the URL when `saved=1` is present, preserving any
- * other query parameters and hash fragment (F14). Returns null when unchanged.
+ * Removes only `saved` from the URL when it is present, preserving any other
+ * query parameters and hash fragment (F14). Returns null when unchanged.
  */
 export function stripSavedParam(
   pathname: string,
@@ -70,7 +75,7 @@ export function stripSavedParam(
   hash: string,
 ): string | null {
   const query = new URLSearchParams(search);
-  if (query.get("saved") !== "1") return null;
+  if (!query.has("saved")) return null;
   query.delete("saved");
   const nextSearch = query.toString();
   return `${pathname}${nextSearch ? `?${nextSearch}` : ""}${hash}`;
