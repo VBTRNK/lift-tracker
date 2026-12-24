@@ -30,8 +30,18 @@ import {
   type DraftAction,
   type LocalDraft,
   type LocalExercise,
+  type LocalSet,
 } from "@/domain/draft";
 import { formatElapsed } from "@/domain/format";
+import {
+  createHoldTimer,
+  holdDuration,
+  holdPhase,
+  holdStillValid,
+  holdVibration,
+  type HoldStageKind,
+  type HoldTimer,
+} from "@/domain/hold-timer";
 import type { ExerciseSummaries } from "@/domain/summaries";
 import type { Workout } from "@/domain/types";
 import { editDraft, HANDOVER_PATIENCE_MS, whenNobodyEdits } from "@/lib/draft-editor";
@@ -216,6 +226,8 @@ function Session({
   const [serverProblems, setServerProblems] = useState<string[]>([]);
   const [discarding, setDiscarding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // Timed-hold countdown (#48): screen-only, never written to localStorage.
+  const [hold, setHold] = useState<HoldTimer | null>(null);
   const [openSet, setOpenSet] = useState<string | null>(null);
   // View-local manual collapse for completed exercise cards (#28); never persisted.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
@@ -236,6 +248,7 @@ function Session({
 
   const markStale = useCallback(() => {
     staleRef.current = true;
+    setHold(null);
     setStale(readDraft(userId).status === "none" ? "gone" : "changed");
   }, [userId]);
 
@@ -279,6 +292,7 @@ function Session({
       draftRef.current = next;
       setDraft(next);
       setCollapsed((current) => reconcileCollapsed(current, next, reopenKey));
+      setHold((current) => (current && holdStillValid(current, next, false) ? current : null));
       setNow(now);
       return result;
     },
@@ -391,6 +405,13 @@ function Session({
     return () => window.clearTimeout(id);
   }, [phase]);
 
+  const { undo, replaced } = draft;
+  /** Why this tab doesn't edit: the draft moved on, or a newer tab has it. */
+  const stopped = stale ?? (editor.held || phase === "saved" ? null : "elsewhere");
+  const locked = draft.submission !== null || stopped !== null;
+  const activeHold = hold && holdStillValid(hold, draft, locked) ? hold : null;
+  const holdRunning = activeHold !== null && !activeHold.interrupted;
+
   const timer = draft.timer;
   const hasTimer = timer !== null;
   const hasSubmission = draft.submission !== null;
@@ -421,15 +442,142 @@ function Session({
     };
   }, [hasSubmission, hasTimer, startedAt]);
 
-  const { undo, replaced } = draft;
-  /** Why this tab doesn't edit: the draft moved on, or a newer tab has it. */
-  const stopped = stale ?? (editor.held || phase === "saved" ? null : "elsewhere");
-  const locked = draft.submission !== null || stopped !== null;
+  // Run the hold timer against fixed stage end instants (#48, W3-15, W3-16).
+  useEffect(() => {
+    if (!activeHold || activeHold.interrupted) return;
+    let settled = false;
+    let boundaryId: number | null = null;
+    let scheduledFor: number | null = null;
+    const initial = holdPhase(activeHold, Date.now());
+    let lastStage: HoldStageKind = initial.status === "running" ? initial.stage.kind : "prep";
+
+    const interrupt = () => {
+      if (settled) return;
+      settled = true;
+      setHold((current) => (current === activeHold ? { ...current, interrupted: true } : current));
+    };
+
+    const complete = () => {
+      if (settled) return;
+      settled = true;
+      const cue = holdVibration("done");
+      if (cue !== null) navigator.vibrate?.(cue);
+      const entry = draftRef.current.exercises.find((e) => e.key === activeHold.exercise_key);
+      const set = entry?.sets.find((s) => s.key === activeHold.set_key);
+      if (entry && set && !set.done && set.duration.trim() === "") {
+        dispatch({
+          type: "set_value",
+          exercise: activeHold.exercise_key,
+          set: activeHold.set_key,
+          field: "duration",
+          text: String(activeHold.duration_sec),
+        });
+      }
+      setHold((current) => (current === activeHold ? null : current));
+    };
+
+    const check = () => {
+      if (settled) return;
+      if (document.visibilityState !== "visible") {
+        interrupt();
+        return;
+      }
+      const current = Date.now();
+      setNow(current);
+      const currentPhase = holdPhase(activeHold, current);
+      if (currentPhase.status === "done") {
+        complete();
+        return;
+      }
+      if (currentPhase.status === "running") {
+        if (currentPhase.stage.kind !== lastStage) {
+          lastStage = currentPhase.stage.kind;
+          const cue = holdVibration(currentPhase.stage.kind);
+          if (cue !== null) navigator.vibrate?.(cue);
+        }
+        if (scheduledFor !== currentPhase.stage.ends_at) {
+          scheduledFor = currentPhase.stage.ends_at;
+          if (boundaryId !== null) window.clearTimeout(boundaryId);
+          boundaryId = window.setTimeout(check, Math.max(0, currentPhase.stage.ends_at - current) + 5);
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") interrupt();
+    };
+
+    if (document.visibilityState === "hidden") {
+      boundaryId = window.setTimeout(interrupt, 0);
+    } else if (initial.status === "running") {
+      scheduledFor = initial.stage.ends_at;
+      boundaryId = window.setTimeout(check, Math.max(0, initial.stage.ends_at - Date.now()) + 5);
+    } else if (initial.status === "done") {
+      boundaryId = window.setTimeout(check, 0);
+    }
+    const tickId = window.setInterval(check, 200);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      settled = true;
+      if (boundaryId !== null) window.clearTimeout(boundaryId);
+      window.clearInterval(tickId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [activeHold, dispatch]);
+
+  // Keep the screen awake during an active hold where the browser allows it (W3-15).
+  useEffect(() => {
+    if (!holdRunning || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+    let active = true;
+    let sentinel: WakeLockSentinel | null = null;
+    navigator.wakeLock
+      .request("screen")
+      .then((lock) => {
+        if (!active) {
+          void lock.release().catch(() => {});
+          return;
+        }
+        sentinel = lock;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (sentinel) void sentinel.release().catch(() => {});
+    };
+  }, [holdRunning]);
+
   const elapsedText = formatElapsed(workoutElapsed(draft, now));
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
   const summary = summarizeDraft(draft);
 
+  const startHold = useCallback(
+    (entry: LocalExercise, set: LocalSet) => {
+      if (locked || draftRef.current.timer !== null || holdRunning || set.done || entry.metric_type !== "duration") {
+        return;
+      }
+      const duration = holdDuration(entry, set);
+      if (duration === null) return;
+      const current = Date.now();
+      setNow(current);
+      setHold(
+        createHoldTimer(
+          {
+            exercise_key: entry.key,
+            set_key: set.key,
+            exercise_label: entry.label,
+            timing: entry.timing,
+            duration_sec: duration,
+          },
+          current,
+        ),
+      );
+    },
+    [holdRunning, locked],
+  );
+
   function finish() {
+    setHold(null);
     setServerProblems([]);
     const built = buildSubmission(draftRef.current, Date.now());
     if (!built.ok) {
@@ -571,7 +719,14 @@ function Session({
       ) : stopped ? (
         <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-amber-600 p-3">
           <p className="font-semibold">This workout is open in another tab.</p>
-          <button type="button" className={`${buttonPrimary} self-start`} onClick={editor.take}>
+          <button
+            type="button"
+            className={`${buttonPrimary} self-start`}
+            onClick={() => {
+              setHold(null);
+              editor.take();
+            }}
+          >
             Use this tab
           </button>
         </div>
@@ -603,8 +758,12 @@ function Session({
               last={i === draft.exercises.length - 1}
               customs={pickable}
               locked={locked}
+              restShowing={hasTimer}
+              holdRunning={holdRunning}
+              activeHoldSet={holdRunning && activeHold?.exercise_key === entry.key ? activeHold.set_key : null}
               finishAttempt={finishAttempt}
               dispatch={dispatch}
+              onStartHold={(set) => startHold(entry, set)}
               onReplace={(substitute) =>
                 dispatch({ type: "replace_exercise", exercise: entry.key, substitute, ...remembered(substitute) })
               }
@@ -689,7 +848,13 @@ function Session({
         )}
       </section>
 
-      <BottomBar timer={locked ? null : timer} now={now} dispatch={dispatch} />
+      <BottomBar
+        timer={locked ? null : timer}
+        hold={locked ? null : activeHold}
+        now={now}
+        dispatch={dispatch}
+        onStopHold={() => setHold(null)}
+      />
     </Frame>
   );
 }

@@ -484,7 +484,8 @@ Date: 2026-12-18 (#7, S3); the PR line revised 2026-12-19 by the owner (#7,
 S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
 unstored drafts revised, and use without signal added, 2026-12-23 (#38);
-move and Replace added 2026-12-23 (#35, #45).
+move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
+(#48).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -658,6 +659,24 @@ Applies ADR-007 and ADR-008.
   checked again). The bar's ±15 s change only that rest, counting from the
   time left. At zero it vibrates once if the page is visible; nothing rings
   on a locked screen.
+- Timed holds (#48, `src/domain/hold-timer.ts`) offer a `▶` button in the
+  empty load column of each unchecked timed row, using the typed seconds or
+  the exercise's target minimum when blank. `▶` is off when the seconds are
+  invalid, when blank without a target, while the rest bar shows (Skip or
+  Close rest first, so its controls stay intact), while another hold runs, or
+  while the draft is locked. A `single` hold runs 5 s to get ready then the
+  hold; `per_side` runs 5 s, side 1, 10 s to switch, then side 2. The
+  countdown uses the bottom bar with `Stop`, vibrates on each stage change
+  and completion while visible, and requests a screen wake lock where
+  supported. State stays on screen only (never stored in the draft), tied to
+  one row by its key and timed from fixed stage end instants. Leaving the app
+  or locking the screen cancels a running hold as "Interrupted" with `Close`,
+  leaving the field alone; `▶` stays enabled so the owner can retry directly
+  without closing first. Removing or checking the row, removing or replacing
+  the exercise, starting a rest, tapping Finish, losing the editor lock or
+  reloading ends it without filling anything. On completion it fills the
+  seconds only if the field is still blank and never checks the set: Done and
+  rest keep their existing rules.
 - Finish follows ADR-008. The frozen finish is sent only once the device
   has stored it; when storage refuses, nothing is sent and the owner
   chooses Try again (store, then send) or Back to editing. There is no

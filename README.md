@@ -28,12 +28,11 @@ stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
 prefills loads from the last time (the first A and the first B start
 blank), adds catalogue or custom exercises, moves them up or down, replaces
-one in place for that day only, keeps every edit on the device
-through a reload, runs a rest timer and finishes idempotently, so a retried
-save is never stored twice and an unconfirmed one stays locked until the
-server answers. Home then shows the duration, sets and PRs, linking to the
-session. A local script imports a Strong export (dry run
-by default). Everything runs behind email and password sign-in and a strict
+one in place for that day only, keeps every edit on the device through a
+reload, runs rest and timed-hold timers and finishes idempotently, so a
+retried save is never stored twice and an unconfirmed one stays locked until
+the server answers. Home then shows the duration, sets and PRs, linking to
+the session. A local script imports a Strong export (dry run by default). Everything runs behind email and password sign-in and a strict
 Content-Security-Policy; any account but the owner's sees "No access", and
 signing out hides every open page of that session at once, even without
 signal. Without signal the installed app still opens: Home and the logger
