@@ -15,6 +15,7 @@ import {
   REST_STEP_SEC,
   type DraftAction,
   type LocalExercise,
+  type LocalSet,
   type Removal,
 } from "@/domain/draft";
 import { formatClock, formatLoadWithUnit, formatSet, formatShortDate, formatTarget } from "@/domain/format";
@@ -176,8 +177,12 @@ export function ExerciseCard({
   last,
   customs,
   locked,
+  restShowing,
+  holdRunning,
+  activeHoldSet,
   finishAttempt,
   dispatch,
+  onStartHold,
   onReplace,
   onRest,
   onToggleActions,
@@ -195,8 +200,12 @@ export function ExerciseCard({
   /** Exercises outside the catalogue, for Replace. */
   customs: readonly ExerciseDefinition[];
   locked: boolean;
+  restShowing: boolean;
+  holdRunning: boolean;
+  activeHoldSet: string | null;
   finishAttempt: number;
   dispatch: (action: DraftAction) => void;
+  onStartHold: (set: LocalSet) => void;
   onReplace: (substitute: ExerciseDefinition) => void;
   onRest: (seconds: number) => void;
   onToggleActions: (setKey: string) => void;
@@ -351,8 +360,12 @@ export function ExerciseCard({
                       row={rows[i] ?? null}
                       open={openSet === set.key}
                       locked={locked}
+                      restShowing={restShowing}
+                      holdRunning={holdRunning}
+                      holdActive={activeHoldSet === set.key}
                       finishAttempt={finishAttempt}
                       dispatch={dispatch}
+                      onStartHold={() => onStartHold(set)}
                       onToggleActions={() => onToggleActions(set.key)}
                     />
                   </Fragment>

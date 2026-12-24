@@ -9,6 +9,7 @@ import {
   type LocalExercise,
   type LocalSet,
 } from "@/domain/draft";
+import { holdDuration, isHoldButtonDisabled } from "@/domain/hold-timer";
 import { formatLoadWithUnit, formatSet } from "@/domain/format";
 
 // One grid for the column labels and every row: Set, Previous, load, count,
@@ -25,6 +26,33 @@ const input =
   "min-h-[44px] min-w-0 rounded-md border border-neutral-400 bg-white px-1.5 text-right text-lg tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-70 aria-invalid:border-red-700 aria-invalid:inset-ring-1 aria-invalid:inset-ring-red-700 dark:border-neutral-600 dark:bg-neutral-900 dark:focus-visible:outline-emerald-400 dark:aria-invalid:border-red-400 dark:aria-invalid:inset-ring-red-400";
 const smallButton =
   "inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-400 px-3 text-sm font-medium focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-60 dark:border-neutral-600 dark:focus-visible:outline-emerald-400";
+const holdButton =
+  "inline-flex min-h-[44px] items-center justify-center rounded-md border text-base font-semibold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 dark:focus-visible:outline-emerald-400";
+const holdIdleTone =
+  "border-neutral-400 text-neutral-800 hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-100 dark:hover:bg-neutral-800";
+const holdActiveTone =
+  "border-emerald-700 bg-emerald-50 text-emerald-800 disabled:opacity-90 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-300";
+
+function PlayIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+      className="size-4"
+      fill="currentColor"
+    >
+      <path d="M7 5v14l12-7z" />
+    </svg>
+  );
+}
+
+function holdButtonLabel(entry: LocalExercise, name: string, seconds: number | null): string {
+  if (seconds === null || entry.metric_type !== "duration") return `Start ${name} hold`;
+  return entry.timing === "per_side"
+    ? `Start ${name} hold, ${seconds} seconds per side`
+    : `Start ${name} hold, ${seconds} seconds`;
+}
 
 /** The line under a row once it is done: a record, or a first at this load. The PR to beat sits in the card header. */
 export function comparisonText(entry: LocalExercise, row: RowComparison | null): string | null {
@@ -56,8 +84,12 @@ export function SetRow({
   row,
   open,
   locked,
+  restShowing,
+  holdRunning,
+  holdActive,
   finishAttempt,
   dispatch,
+  onStartHold,
   onToggleActions,
 }: {
   entry: LocalExercise;
@@ -65,8 +97,12 @@ export function SetRow({
   row: RowComparison | null;
   open: boolean;
   locked: boolean;
+  restShowing: boolean;
+  holdRunning: boolean;
+  holdActive: boolean;
   finishAttempt: number;
   dispatch: (action: DraftAction) => void;
+  onStartHold: () => void;
   onToggleActions: () => void;
 }) {
   const [loadFocused, setLoadFocused] = useState(false);
@@ -97,6 +133,8 @@ export function SetRow({
   const isRecord = row?.status === "exercise_record" || row?.status === "position_record";
   const previousText = !row ? "Warm-up" : row.previous ? formatSet(entry.metric_type, row.previous) : "–";
   const assisted = set.weight.trim().startsWith("-");
+  const holdSec = holdDuration(entry, set);
+  const holdOff = isHoldButtonDisabled(entry, set, { locked, restShowing, holdRunning });
 
   const rowSurface =
     rowState.status === "valid_done"
@@ -134,7 +172,19 @@ export function SetRow({
         </p>
         <div className={fieldsLine}>
           {timed ? (
-            <span aria-hidden="true" className="hidden @min-[19rem]:block" />
+            set.done ? (
+              <span aria-hidden="true" className="hidden @min-[19rem]:block" />
+            ) : (
+              <button
+                type="button"
+                className={`${holdButton} ${loadWidth} ${holdActive ? holdActiveTone : holdIdleTone}`}
+                aria-label={holdButtonLabel(entry, name, holdSec)}
+                onClick={onStartHold}
+                disabled={holdOff}
+              >
+                <PlayIcon />
+              </button>
+            )
           ) : (
             <input
               className={`${input} ${loadWidth}`}
