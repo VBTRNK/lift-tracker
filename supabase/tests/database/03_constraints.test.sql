@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path to extensions, public;
 
-select plan(38);
+select plan(65);
 
 insert into auth.users (id, instance_id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 values
@@ -68,7 +68,15 @@ select throws_ok(
   pg_temp.workout_sql('a0000000-0000-4000-8000-000000000011', 'preset', 'A', 'strong:x'),
   '23514', null, 'B7: preset has no import_key'
 );
-select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000012', 'preset', 'C'), '23514', null, 'B7: routine_key is A or B');
+select lives_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000012', 'preset', 'C'), '#33: preset accepts arbitrary slug routine_key');
+select lives_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000018', 'preset', 'r_1234abcd'), '#33: preset accepts generated routine_key');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000101', 'preset', ''), '23514', null, '#33: workout routine_key is not empty');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000102', 'preset', ' A'), '23514', null, '#33: workout routine_key has no leading space');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000103', 'preset', 'A '), '23514', null, '#33: workout routine_key has no trailing space');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000104', 'preset', 'A B'), '23514', null, '#33: workout routine_key has no internal space');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000105', 'preset', 'A/B'), '23514', null, '#33: workout routine_key allows only slug characters');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000106', 'preset', E'A\n'), '23514', null, '#33: workout routine_key rejects newline');
+select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000107', 'preset', repeat('a', 65)), '23514', null, '#33: workout routine_key is at most 64 characters');
 select throws_ok(pg_temp.workout_sql('a0000000-0000-4000-8000-000000000013', 'custom', 'A'), '23514', null, 'B7: custom has no routine_key');
 select throws_ok(
   pg_temp.workout_sql('a0000000-0000-4000-8000-000000000014', 'custom', null, 'strong:x'),
@@ -179,13 +187,72 @@ select lives_ok(
   'B7: another owner may log the same date'
 );
 
+-- routine_templates (#33).
+create function pg_temp.template_sql(
+  p_routine_key text default 'A',
+  p_owner text default '11111111-1111-4111-8111-111111111111',
+  p_title text default 'Workout A',
+  p_position integer default 0,
+  p_in_rotation boolean default true,
+  p_slots text default '[{"slot":"1","kind":"main","exercise_ids":["incline_db_press"],"sets":3,"target":{"min":8,"max":10,"unit":"reps"},"rest_sec":150}]',
+  p_revision integer default 1
+)
+returns text
+language sql
+as $$
+  select format(
+    'insert into lift_tracker.routine_templates (owner_id, routine_key, title, position, in_rotation, slots, revision) values (%L, %L, %L, %s, %L, %L, %s)',
+    p_owner, p_routine_key, p_title, p_position, p_in_rotation, p_slots, p_revision
+  );
+$$;
+
+select lives_ok(pg_temp.template_sql('A'), '#33: valid routine template');
+select lives_ok(
+  pg_temp.template_sql(
+    'r_a1b2c3d4',
+    p_title => 'Upper body',
+    p_position => 2,
+    p_in_rotation => false,
+    p_slots => (select jsonb_agg(jsonb_build_object('slot', 'slot-' || g, 'kind', 'main', 'exercise_ids', jsonb_build_array('leg_press'), 'sets', 2, 'target', null, 'rest_sec', 90))::text from generate_series(1, 30) as g)
+  ),
+  '#33: custom key, non-rotating, and 30 slots fit'
+);
+select throws_ok(pg_temp.template_sql('A'), '23505', null, '#33: one routine_key per owner');
+select lives_ok(pg_temp.template_sql('A', '22222222-2222-4222-8222-222222222222'), '#33: another owner may use the same routine_key');
+select throws_ok(pg_temp.template_sql(''), '23514', null, '#33: template routine_key is not empty');
+select throws_ok(pg_temp.template_sql(' A'), '23514', null, '#33: template routine_key has no surrounding space');
+select throws_ok(pg_temp.template_sql('A B'), '23514', null, '#33: template routine_key has no internal space');
+select throws_ok(pg_temp.template_sql('A/B'), '23514', null, '#33: template routine_key allows only slug characters');
+select throws_ok(pg_temp.template_sql(E'A\n'), '23514', null, '#33: template routine_key rejects newline');
+select throws_ok(pg_temp.template_sql(repeat('k', 65)), '23514', null, '#33: template routine_key is at most 64 characters');
+select throws_ok(pg_temp.template_sql('B', p_title => '   '), '23514', null, '#33: template title is not blank');
+select throws_ok(pg_temp.template_sql('B', p_title => repeat('t', 201)), '23514', null, '#33: template title is at most 200 characters');
+select throws_ok(pg_temp.template_sql('B', p_position => -1), '23514', null, '#33: template position is at least 0');
+select throws_ok(pg_temp.template_sql('B', p_slots => '{}'), '23514', null, '#33: template slots is an array');
+select throws_ok(pg_temp.template_sql('B', p_slots => '[]'), '23514', null, '#33: template slots has at least 1 slot');
+select throws_ok(
+  pg_temp.template_sql(
+    'B',
+    p_slots => (select jsonb_agg(jsonb_build_object('slot', 'slot-' || g))::text from generate_series(1, 31) as g)
+  ),
+  '23514', null, '#33: template slots has at most 30 slots'
+);
+select throws_ok(pg_temp.template_sql('B', p_revision => 0), '23514', null, '#33: template revision is at least 1');
+select throws_ok(pg_temp.template_sql('B', p_owner => '99999999-9999-4999-8999-999999999999'), '23503', null, '#33: template owner_id is an existing auth user');
+select throws_ok(
+  $$insert into lift_tracker.routine_templates (routine_key, title, position, in_rotation, slots)
+    values ('B', 'No owner', 0, true, '[{}]')$$,
+  '23502', null, '#33: template without a signed-in user has no owner_id'
+);
+
 -- Deleting an auth user takes their rows with them.
 delete from auth.users where id = '22222222-2222-4222-8222-222222222222';
 select is(
   (select count(*)::integer from lift_tracker.workouts where owner_id = '22222222-2222-4222-8222-222222222222')
-    + (select count(*)::integer from lift_tracker.body_metrics where owner_id = '22222222-2222-4222-8222-222222222222'),
+    + (select count(*)::integer from lift_tracker.body_metrics where owner_id = '22222222-2222-4222-8222-222222222222')
+    + (select count(*)::integer from lift_tracker.routine_templates where owner_id = '22222222-2222-4222-8222-222222222222'),
   0,
-  'B7: deleting an auth user deletes their workouts and weigh-ins'
+  'B7: deleting an auth user deletes their workouts, weigh-ins and routine templates'
 );
 
 select * from finish();

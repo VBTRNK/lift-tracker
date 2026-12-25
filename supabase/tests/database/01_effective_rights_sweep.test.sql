@@ -23,7 +23,7 @@ select is(
     where n.nspname = 'lift_tracker'
       and c.relkind in ('r', 'p')
   ),
-  array['allowed_users', 'body_metrics', 'workouts'],
+  array['allowed_users', 'body_metrics', 'routine_templates', 'workouts'],
   'T8: the table inventory matches the checked-in list'
 );
 
@@ -115,6 +115,10 @@ select is(
     'body_metrics:INSERT',
     'body_metrics:SELECT',
     'body_metrics:UPDATE',
+    'routine_templates:DELETE',
+    'routine_templates:INSERT',
+    'routine_templates:SELECT',
+    'routine_templates:UPDATE',
     'workouts:DELETE',
     'workouts:INSERT',
     'workouts:SELECT'
@@ -233,6 +237,10 @@ select is(
     'body_metrics:body_metrics_owner_insert:INSERT:PERMISSIVE:authenticated',
     'body_metrics:body_metrics_owner_select:SELECT:PERMISSIVE:authenticated',
     'body_metrics:body_metrics_owner_update:UPDATE:PERMISSIVE:authenticated',
+    'routine_templates:routine_templates_owner_delete:DELETE:PERMISSIVE:authenticated',
+    'routine_templates:routine_templates_owner_insert:INSERT:PERMISSIVE:authenticated',
+    'routine_templates:routine_templates_owner_select:SELECT:PERMISSIVE:authenticated',
+    'routine_templates:routine_templates_owner_update:UPDATE:PERMISSIVE:authenticated',
     'workouts:workouts_owner_delete:DELETE:PERMISSIVE:authenticated',
     'workouts:workouts_owner_insert:INSERT:PERMISSIVE:authenticated',
     'workouts:workouts_owner_select:SELECT:PERMISSIVE:authenticated',

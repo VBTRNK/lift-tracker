@@ -10,7 +10,16 @@ import { formatDecimal } from "./format.ts";
 import { compareByStart } from "./history.ts";
 import { previousFor, type PreviousPerformance } from "./previous.ts";
 import { repeatCustom } from "./rotation.ts";
-import type { Routine, RoutineSlot, Target } from "./routines.ts";
+import {
+  DEFAULT_REST_SEC,
+  MAX_REST_SEC,
+  MIN_REST_SEC,
+  REST_STEP_SEC,
+  slotExerciseDefinition,
+  type Routine,
+  type RoutineSlot,
+  type Target,
+} from "./routines.ts";
 import type {
   DraftExercise,
   ExerciseEntry,
@@ -30,12 +39,7 @@ import {
 } from "./validate.ts";
 
 export const DRAFT_VERSION = 1;
-/** Rest after an exercise that the routine doesn't list (§5's short rest). */
-export const DEFAULT_REST_SEC = 90;
-/** Bounds and step of an exercise's rest, in seconds (ADR-013). */
-export const MIN_REST_SEC = 15;
-export const MAX_REST_SEC = 600;
-export const REST_STEP_SEC = 15;
+export { DEFAULT_REST_SEC, MAX_REST_SEC, MIN_REST_SEC, REST_STEP_SEC };
 /** What the timer's +15 s and −15 s buttons move it by. */
 export const TIMER_STEP_SEC = 15;
 
@@ -123,6 +127,13 @@ export type LocalDraft = WorkoutOrigin & {
   timer: RestTimer | null;
   /** The frozen finish (B9). While set, the draft can't be edited. */
   submission: Workout | null;
+  /**
+   * Revision of the routine template when this preset draft started (`0` for
+   * built-in defaults; omitted on custom drafts, #33 R1-3). Dropped silently
+   * if malformed on read so a prompt hint can never make a draft unreadable
+   * (R2-N5).
+   */
+  template_revision?: number;
   /** Last removal Undo can restore (single durable slot, ADR-013). */
   undo: Removal | null;
   /** The last Replace, while Undo can take it back; never beside `undo` (#45, ADR-013). */
@@ -276,9 +287,9 @@ function exerciseFrom(
     : { ...base, metric_type: entry.metric_type, sets, ...cascade };
 }
 
-function definition(id: string): ExerciseDefinition {
-  const entry = catalogueDefinition(id);
-  if (!entry) throw new Error(`Not in the catalogue: ${id}`);
+function definition(slot: RoutineSlot, id: string): ExerciseDefinition {
+  const entry = slotExerciseDefinition(slot, id);
+  if (!entry) throw new Error(`Unknown exercise in routine slot ${slot.slot}: ${id}`);
   return entry;
 }
 
@@ -352,7 +363,7 @@ export function presetPlan(routine: Routine, history: readonly HomeWorkoutSummar
           {
             slot: slot.slot,
             label: slot.choice?.label ?? `Slot ${slot.slot}`,
-            options: slot.exercise_ids.map((id) => ({ id, label: definition(id).label })),
+            options: slot.exercise_ids.map((id) => ({ id, label: definition(slot, id).label })),
             ...rememberedVariant(history, routine, slot),
             ask_first: slot.choice?.ask_first === true,
           },
@@ -396,6 +407,7 @@ export function templateFromPlan(
   routine: Routine,
   plan: PresetPlan,
   picked: Readonly<Record<string, string>> = {},
+  templateRevision?: number,
 ): DraftTemplate | null {
   if (plan.routine_key !== routine.key) throw new Error("The plan is for another routine");
   const chosen = chosenVariants(plan, picked);
@@ -405,6 +417,8 @@ export function templateFromPlan(
     if (!id) return null;
     ids.push(id);
   }
+  const hasRevision =
+    typeof templateRevision === "number" && Number.isInteger(templateRevision) && templateRevision >= 0;
   return {
     version: DRAFT_VERSION,
     source: "preset",
@@ -415,9 +429,10 @@ export function templateFromPlan(
     prefill: plan.prefill,
     timer: null,
     submission: null,
+    ...(hasRevision ? { template_revision: templateRevision } : {}),
     exercises: routine.slots.map((slot, i) => {
       const previous = plan.prefill ? (plan.previous[ids[i]] ?? null) : null;
-      return exerciseFrom(`e${i}`, definition(ids[i]), slot.sets, previous, {
+      return exerciseFrom(`e${i}`, definition(slot, ids[i]), slot.sets, previous, {
         target: slot.target,
         rest_sec: slot.rest_sec,
       });
@@ -1641,5 +1656,16 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     rev: typeof value.rev === "number" ? value.rev : 0,
     undo: value.undo === undefined ? null : (value.undo as Removal | null),
   };
+  const rawTemplateRev = value.template_revision;
+  if (
+    value.source === "preset" &&
+    typeof rawTemplateRev === "number" &&
+    Number.isInteger(rawTemplateRev) &&
+    rawTemplateRev >= 0
+  ) {
+    draft.template_revision = rawTemplateRev;
+  } else {
+    delete draft.template_revision;
+  }
   return isUsableReplacement(value.replaced, draft) ? draft : withoutReplaced(draft);
 }

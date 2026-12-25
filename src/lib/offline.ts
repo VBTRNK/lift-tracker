@@ -8,7 +8,7 @@ import { hasUnstoredDraft } from "./draft-storage.ts";
 import {
   dropSnapshotOf,
   dropSnapshotsExcept,
-  readSnapshot,
+  readSnapshotHeader,
   snapshotKey,
   type OfflineSnapshot,
 } from "./offline-snapshot.ts";
@@ -48,7 +48,7 @@ function isOff(): boolean {
 export function writeSnapshot(snapshot: OfflineSnapshot): boolean {
   try {
     if (isOff() || isSignedOut(snapshot.sessionId)) return false;
-    const stored = readSnapshot();
+    const stored = readSnapshotHeader();
     if (stored && stored.readAt > snapshot.readAt) return false;
     globalThis.localStorage.setItem(snapshotKey(snapshot.sessionId), JSON.stringify(snapshot));
     // A sign-out in another tab doesn't take the lock, so it may have come in between.
@@ -182,7 +182,7 @@ export async function keepOffline(snapshot: OfflineSnapshot): Promise<void> {
 /** Whether `/offline` would open now and lose nothing: a snapshot, a cached page, and a stored workout. */
 export async function offlineReady(): Promise<boolean> {
   try {
-    const snapshot = readSnapshot();
+    const snapshot = readSnapshotHeader();
     if (!snapshot || isSignedOut(snapshot.sessionId) || hasUnstoredDraft()) return false;
     return (await listShells()).complete.length > 0;
   } catch {

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { buttonPrimary } from "@/components/styles";
-import { readSnapshot } from "@/lib/offline-snapshot";
+import { readSnapshotHeader } from "@/lib/offline-snapshot";
 import {
   askAgainHref,
   checkSignedOut,
@@ -93,7 +93,7 @@ export function MarkSignedOut({ sessionId }: { sessionId: string }) {
  */
 export function AskAboutSnapshot() {
   useEffect(() => {
-    const snapshot = readSnapshot();
+    const snapshot = readSnapshotHeader();
     if (snapshot) window.location.replace(askAgainHref(snapshot.sessionId));
   }, []);
   return null;

@@ -15,7 +15,8 @@ export type MetricType =
 /** Whether a timed hold's seconds count per side or once. */
 export type TimingConvention = "per_side" | "single";
 
-export type RoutineKey = "A" | "B";
+/** Stable slug identifying a routine template (`^[A-Za-z0-9_-]{1,64}$`, #33). */
+export type RoutineKey = string;
 
 export type WorkoutSource = "preset" | "custom" | "strong_import";
 

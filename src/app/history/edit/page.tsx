@@ -4,11 +4,13 @@ import { EditWorkout } from "@/components/edit-workout";
 import { NavLink } from "@/components/nav-link";
 import { PageShell } from "@/components/page-shell";
 import { buttonSecondary } from "@/components/styles";
-import { customExercises } from "@/domain/exercises";
+import { customExercises, mergeCustomExercises } from "@/domain/exercises";
+import { templateCustomExercises } from "@/domain/routines";
 import { readAsOwner } from "@/lib/access";
 import { loadEditable } from "@/lib/edit";
 import { loadWorkoutSummaries } from "@/lib/history";
 import { historyHref } from "@/lib/history-navigation";
+import { loadRoutinesBestEffort } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "Edit workout · Lift Tracker" };
 
@@ -20,15 +22,16 @@ export default async function EditPage({
 }) {
   const { workout: id } = await searchParams;
   const read = await readAsOwner(async (supabase) => {
-    const [target, summaries] = await Promise.all([
+    const [target, summaries, routines] = await Promise.all([
       loadEditable(supabase, typeof id === "string" ? id : ""),
       loadWorkoutSummaries(supabase),
+      loadRoutinesBestEffort(supabase),
     ]);
-    return { target, summaries };
+    return { target, summaries, routines };
   });
   if (read.state !== "owner") return <NotOwner access={read} />;
 
-  const { target, summaries } = read.data;
+  const { target, summaries, routines } = read.data;
   if (target.status === "error" || !summaries.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   return (
@@ -38,7 +41,7 @@ export default async function EditPage({
           userId={read.userId}
           workout={target.workout}
           revision={target.revision}
-          customs={customExercises(summaries.rows)}
+          customs={mergeCustomExercises(customExercises(summaries.rows), templateCustomExercises(routines))}
         />
       ) : (
         <div className="flex flex-col gap-3">

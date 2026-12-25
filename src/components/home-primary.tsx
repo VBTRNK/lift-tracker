@@ -15,12 +15,13 @@ import {
   type PresetPlan,
 } from "@/domain/draft";
 import { formatShortDate, formatTime } from "@/domain/format";
-import { ROUTINES } from "@/domain/routines";
+import type { Routine } from "@/domain/routines";
 import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
 import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
+import { RetryButton } from "@/components/retry-button";
 import { SavedBanner } from "@/components/saved-banner";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
@@ -39,9 +40,15 @@ import { hasSavedParam, stripSavedParam } from "@/lib/history-navigation";
 
 interface Props {
   userId: string;
-  plans: Record<RoutineKey, PresetPlan>;
-  /** The opposite of the latest finished preset; null before the first. */
+  routines: readonly Routine[];
+  revisions: Readonly<Record<string, number>>;
+  plans: Readonly<Record<string, PresetPlan>>;
+  /** The next rotating routine; null before the first or when none rotate. */
   suggested: RoutineKey | null;
+  /** Stored routines that failed read validation on live `/` (R2-N3). */
+  invalidRoutines?: readonly { key: string; title: string }[];
+  /** True when `loadRoutines` failed on live `/`, keeping Resume & Custom usable (R1-1). */
+  routinesError?: boolean;
   /** The workout `?saved=` names; absent when it wasn't found, and on `/offline`. */
   recap?: { id: string; text: string } | null;
 }
@@ -74,7 +81,16 @@ function startedLabel(startedAt: string): string {
 
 type StartTarget = RoutineKey | "custom";
 
-function Primary({ userId, plans, suggested, recap = null }: Props) {
+function Primary({
+  userId,
+  routines,
+  revisions,
+  plans,
+  suggested,
+  invalidRoutines = [],
+  routinesError = false,
+  recap = null,
+}: Props) {
   const router = useRouter();
   const go = useGo();
   const offline = useOffline();
@@ -307,10 +323,13 @@ function Primary({ userId, plans, suggested, recap = null }: Props) {
     );
   }
 
+  const suggestedRoutine =
+    !routinesError && suggested ? routines.find((routine) => routine.key === suggested) : undefined;
+
   return (
     <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
       <h2 id="primary-heading" className="text-lg font-semibold">
-        {suggested ? `Next: ${ROUTINES[suggested].title}` : "Choose a workout"}
+        {suggestedRoutine ? `Next: ${suggestedRoutine.title}` : "Choose a workout"}
       </h2>
       {noticeBlock}
       {saved ? <SavedBanner recap={saved.recap} /> : null}
@@ -323,8 +342,13 @@ function Primary({ userId, plans, suggested, recap = null }: Props) {
         </>
       ) : null}
       <StartOptions
+        routines={routines}
+        revisions={revisions}
         plans={plans}
-        suggested={suggested}
+        suggested={suggestedRoutine?.key ?? null}
+        invalidRoutines={invalidRoutines}
+        routinesError={routinesError}
+        offline={offline}
         starting={starting}
         activeStart={activeStart}
         onStart={start}
@@ -333,57 +357,132 @@ function Primary({ userId, plans, suggested, recap = null }: Props) {
   );
 }
 
-const ORDER: readonly RoutineKey[] = ["A", "B"];
-
 function StartOptions({
+  routines,
+  revisions,
   plans,
   suggested,
+  invalidRoutines,
+  routinesError,
+  offline,
   starting,
   activeStart,
   onStart,
 }: {
-  plans: Record<RoutineKey, PresetPlan>;
+  routines: readonly Routine[];
+  revisions: Readonly<Record<string, number>>;
+  plans: Readonly<Record<string, PresetPlan>>;
   suggested: RoutineKey | null;
+  invalidRoutines: readonly { key: string; title: string }[];
+  routinesError: boolean;
+  offline: boolean;
   starting: boolean;
   activeStart: StartTarget | null;
   onStart: (template: DraftTemplate, target: StartTarget) => void;
 }) {
-  const keys = suggested ? [suggested, ...ORDER.filter((key) => key !== suggested)] : ORDER;
+  const rotating = routines.filter((routine) => routine.in_rotation);
+  const nonRotating = routines.filter((routine) => !routine.in_rotation);
+  const orderedRotating = suggested
+    ? [
+        ...rotating.filter((routine) => routine.key === suggested),
+        ...rotating.filter((routine) => routine.key !== suggested),
+      ]
+    : rotating;
+
   return (
     <div className="flex flex-col gap-4">
-      {keys.map((key) => (
-        <PresetStart
-          key={key}
-          plan={plans[key]}
-          primary={suggested === null || key === suggested}
-          starting={starting}
-          active={activeStart === key}
-          onStart={(template) => onStart(template, key)}
-        />
-      ))}
+      {routinesError ? (
+        <div role="alert" className="flex flex-col gap-3 rounded-xl border-2 border-amber-600 p-3">
+          <p className="font-medium">Routines can&apos;t be loaded right now.</p>
+          <RetryButton />
+        </div>
+      ) : (
+        <>
+          {orderedRotating.map((routine) => (
+            <PresetStart
+              key={routine.key}
+              routine={routine}
+              revision={revisions[routine.key] ?? 0}
+              plan={plans[routine.key]}
+              primary={suggested === null || routine.key === suggested}
+              starting={starting}
+              active={activeStart === routine.key}
+              onStart={(template) => onStart(template, routine.key)}
+            />
+          ))}
+          {invalidRoutines.map((bad) => (
+            <div key={bad.key} role="alert" className="flex flex-col gap-2 rounded-xl border-2 border-amber-600 p-3">
+              <p className="font-medium">{bad.title} couldn&apos;t be read.</p>
+              {offline ? null : (
+                <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
+                  Edit routines
+                </NavLink>
+              )}
+            </div>
+          ))}
+          {nonRotating.length > 0 ? (
+            <details
+              open={orderedRotating.length === 0}
+              className="group rounded-xl border border-neutral-300 dark:border-neutral-700"
+            >
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-3 font-medium focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
+                Other templates
+                <span
+                  aria-hidden="true"
+                  className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400"
+                >
+                  ▾
+                </span>
+              </summary>
+              <div className="flex flex-col gap-3 border-t border-neutral-300 p-3 dark:border-neutral-700">
+                {nonRotating.map((routine) => (
+                  <PresetStart
+                    key={routine.key}
+                    routine={routine}
+                    revision={revisions[routine.key] ?? 0}
+                    plan={plans[routine.key]}
+                    primary={false}
+                    starting={starting}
+                    active={activeStart === routine.key}
+                    onStart={(template) => onStart(template, routine.key)}
+                  />
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </>
+      )}
       <CustomStart
         starting={starting}
         active={activeStart === "custom"}
         onStart={(template) => onStart(template, "custom")}
       />
+      {offline ? null : (
+        <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
+          Edit routines
+        </NavLink>
+      )}
     </div>
   );
 }
 
 function PresetStart({
+  routine,
+  revision,
   plan,
   primary,
   starting,
   active,
   onStart,
 }: {
+  routine: Routine;
+  revision: number;
   plan: PresetPlan;
   primary: boolean;
   starting: boolean;
   active: boolean;
   onStart: (template: DraftTemplate) => void;
 }) {
-  const routine = ROUTINES[plan.routine_key];
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [asked, setAsked] = useState(false);
   const group = useId();
@@ -391,7 +490,7 @@ function PresetStart({
   const missing = missingChoices(plan, picked);
 
   function start() {
-    const template = templateFromPlan(routine, plan, picked);
+    const template = templateFromPlan(routine, plan, picked, revision);
     if (!template) {
       setAsked(true);
       return;

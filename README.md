@@ -8,40 +8,47 @@ In production for its owner.
 ## What it is now
 
 A phone-first workout logger for one owner, installable as a web app, split
-into three top-level screens (`Home`, `History`, `Weight`). Home (`/`)
-resumes a workout in progress on this device first; otherwise it suggests
-Workout A or B, whichever didn't come last, offers the other one and a
-custom workout, and remembers each preset's variant choices (such as the
-dip) from history. History (`/history`) counts attendance by week, month or
-year, shows Weight (7-day rolling average) and Waist trends (30 days, 90
-days, 6 months or everything) above the swipe-to-delete weigh-ins list, and
-lists finished workouts with duration (omitted on zero-length Strong
-imports), working sets, a star on each new PR and, for Workouts A and B, what
-changed since the last one: each can be deleted, those logged here can be
-edited (title, note, exercises and sets), custom sessions can be repeated,
-and choosing an exercise (grouped by Workout A, B, both or other) charts
-its estimated one-rep max per workout (best reps or added load for
-bodyweight lifts, best seconds for holds) above a dated log linking back to
-each full session. A collapsed Export panel at the bottom of History copies
-or downloads an AI-ready Markdown digest (30 days, 90 days or all history)
-or downloads a full JSON backup. Weight (`/weight`) takes a quick weigh-in (weight, waist or
-both, one per day, blank fields kept, or clear one field when both are
-stored) with the latest reading and 7-day
+into three top-level screens (`Home`, `History`, `Weight`) plus a live-only
+routine editor (`/routines`). Home (`/`) resumes a workout in progress on
+this device first; otherwise it suggests the next routine in the owner's
+configured rotation, offers the other rotating routines, any non-rotating
+saved templates under `Other templates`, a custom workout, and `Edit
+routines`, remembering each preset's variant choices (such as the dip) from
+history. `/routines` creates, edits, reorders, toggles rotation on, resets
+(for built-in A and B), or deletes stored routine templates (exercises,
+variants, sets, optional targets and rest, with catalogue or custom
+exercises) without touching active drafts or past finished workouts. History
+(`/history`) counts attendance by week, month or year, shows Weight (7-day
+rolling average) and Waist trends (30 days, 90 days, 6 months or everything)
+above the swipe-to-delete weigh-ins list, and lists finished workouts with
+duration (omitted on zero-length Strong imports), working sets, a star on
+each new PR and, for presets, what changed since the previous session of the
+same routine: each can be deleted, those logged here can be edited (title,
+note, exercises and sets), custom sessions can be repeated, and choosing an
+exercise (grouped by routine, shared routines or other) charts its estimated
+one-rep max per workout (best reps or added load for bodyweight lifts, best
+seconds for holds) above a dated log linking back to each full session. A
+collapsed Export panel at the bottom of History copies or downloads an
+AI-ready Markdown digest (30 days, 90 days or all history) or downloads a
+full JSON backup (routines, workouts and weigh-ins). Weight (`/weight`) takes
+a quick weigh-in (weight, waist or both, one per day, blank fields kept, or
+clear one field when both are stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
-prefills loads from the last time (the first A and the first B start
-blank), adds catalogue or custom exercises, moves them up or down, replaces
-one in place for that day only, keeps every edit on the device through a
-reload, runs rest and timed-hold timers and finishes idempotently, so a
-retried save is never stored twice and an unconfirmed one stays locked until
-the server answers. Home then shows the duration, sets and PRs, linking to
-the session. A local script imports a Strong export (dry run by default). Everything runs behind email and password sign-in and a strict
+prefills loads from the last time (each routine's first prescribed session
+starts blank), adds catalogue or custom exercises, moves them up or down,
+replaces one in place for that day only, keeps every edit on the device
+through a reload, runs rest and timed-hold timers and finishes idempotently,
+so a retried save is never stored twice and an unconfirmed one stays locked
+until the server answers. Home then shows the duration, sets and PRs, linking
+to the session. A local script imports a Strong export (dry run by default).
+Everything runs behind email and password sign-in and a strict
 Content-Security-Policy; any account but the owner's sees "No access", and
 signing out hides every open page of that session at once, even without
 signal. Without signal the installed app still opens: Home and the logger
 work from a copy on the phone, made each time Home loads, and a finished
-workout waits there until `Try again` reaches the server. History and Weight
-need a connection. If the browser refuses to store a sign-out, the other
-open tabs hide at their next clear answer from the server.
+workout waits there until `Try again` reaches the server. History, Weight and
+Routines need a connection. If the browser refuses to store a sign-out, the
+other open tabs hide at their next clear answer from the server.
 
 ## Local development
 

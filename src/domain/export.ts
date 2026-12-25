@@ -22,8 +22,9 @@ import {
 } from "./lift-graph.ts";
 import { recaps } from "./recap.ts";
 import { recordsFor } from "./records.ts";
-import { ROUTINES, type Routine } from "./routines.ts";
+import { DEFAULT_ROUTINE_LIST, sortRoutines, type Routine } from "./routines.ts";
 import type { BodyMetric, ExerciseEntry, LoggedSet, Workout } from "./types.ts";
+import { normalizeRoutine } from "./validate-routine.ts";
 import { rollingAverage, roundWeight } from "./weight.ts";
 
 export type ExportRange = "30d" | "90d" | "all";
@@ -71,6 +72,7 @@ export interface JsonBackup {
   schema_version: 1;
   exported_at: string;
   time_zone: typeof TIME_ZONE;
+  routines: Routine[];
   workouts: Workout[];
   body_metrics: BodyMetric[];
 }
@@ -141,20 +143,23 @@ function sortMetrics(metrics: readonly BodyMetric[]): BodyMetric[] {
 }
 
 /**
- * Full lossless JSON backup of all workouts and body metrics (W4-2, R1-4).
- * Never filtered by range; explicitly projects training fields and omits
- * database/concurrency metadata (`owner_id`, `workouts.revision`,
- * `body_metrics.id`).
+ * Full lossless JSON backup of all routines, workouts and body metrics (W4-2,
+ * R1-4, #33). Never filtered by range; explicitly projects training fields and
+ * omits database/concurrency metadata (`owner_id`, `workouts.revision`,
+ * `body_metrics.id`, `routine_templates.revision`, and
+ * `routine_templates.updated_at`).
  */
 export function buildJsonBackup(
   workouts: readonly Workout[],
   bodyMetrics: readonly BodyMetric[],
   now: Date,
+  routines: readonly Routine[] = DEFAULT_ROUTINE_LIST,
 ): JsonBackup {
   return {
     schema_version: 1,
     exported_at: now.toISOString(),
     time_zone: TIME_ZONE,
+    routines: sortRoutines(routines).map(normalizeRoutine),
     workouts: deduplicateWorkouts(workouts).map(projectWorkout),
     body_metrics: sortMetrics(bodyMetrics).map(projectBodyMetric),
   };
@@ -164,8 +169,9 @@ export function formatJsonBackup(
   workouts: readonly Workout[],
   bodyMetrics: readonly BodyMetric[],
   now: Date,
+  routines: readonly Routine[] = DEFAULT_ROUTINE_LIST,
 ): string {
-  return `${JSON.stringify(buildJsonBackup(workouts, bodyMetrics, now), null, 2)}\n`;
+  return `${JSON.stringify(buildJsonBackup(workouts, bodyMetrics, now, routines), null, 2)}\n`;
 }
 
 function formatSignedDelta(delta: number, unit: string): string {
@@ -207,10 +213,13 @@ function rangeDescription(range: ExportRange, from: string | null, to: string): 
 
 function formatRoutinesSection(routines: readonly Routine[]): string[] {
   const lines = ["## Routines"];
-  for (const routine of routines) {
-    lines.push("", `### ${routine.title}`);
+  for (const routine of sortRoutines(routines)) {
+    const rotationNote = routine.in_rotation ? "" : " (not in rotation)";
+    lines.push("", `### ${routine.title}${rotationNote}`);
     for (const slot of routine.slots) {
-      const names = slot.exercise_ids.map((id) => exerciseLabel(id, id)).join(" / ");
+      const names = slot.exercise_ids
+        .map((id) => exerciseLabel(id, slot.custom_exercises?.[id]?.label ?? id))
+        .join(" / ");
       const kind = slot.kind === "main" ? "" : ` (${slot.kind})`;
       const target = formatTarget(slot.target);
       const prescription = target ? `${slot.sets} × ${target}` : `${slot.sets} ${slot.sets === 1 ? "set" : "sets"}`;
@@ -472,7 +481,7 @@ export function formatMarkdownDigest(
   bodyMetrics: readonly BodyMetric[],
   range: ExportRange,
   now: Date,
-  routines: readonly Routine[] = [ROUTINES.A, ROUTINES.B],
+  routines: readonly Routine[] = DEFAULT_ROUTINE_LIST,
 ): string {
   const today = localDate(now);
   const workoutsAsOf = deduplicateWorkouts(workouts).filter((workout) => localDate(workout.started_at) <= today);

@@ -31,6 +31,8 @@ export function ExercisePicker({
   catalogue,
   customs,
   replacing = false,
+  label,
+  actionLabel,
   onAdd,
 }: {
   catalogue: readonly ExerciseDefinition[];
@@ -41,6 +43,8 @@ export function ExercisePicker({
   customs: readonly ExerciseDefinition[];
   /** Inside a card, where the choice takes that exercise's place. */
   replacing?: boolean;
+  label?: string;
+  actionLabel?: string;
   onAdd: (exercise: ExerciseDefinition) => void;
 }) {
   const [adding, setAdding] = useState("");
@@ -102,7 +106,7 @@ export function ExercisePicker({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 grow flex-col gap-1">
-          <span className="font-medium">{replacing ? "Replace with" : "Add an exercise"}</span>
+          <span className="font-medium">{label ?? (replacing ? "Replace with" : "Add an exercise")}</span>
           <select
             className={field}
             value={adding}
@@ -120,7 +124,7 @@ export function ExercisePicker({
         </label>
         {adding === NEW ? null : (
           <button type="button" className={buttonSecondary} disabled={adding === ""} onClick={addChosen}>
-            {replacing ? "Replace" : "Add"}
+            {actionLabel ?? (replacing ? "Replace" : "Add")}
           </button>
         )}
       </div>
@@ -160,7 +164,7 @@ export function ExercisePicker({
           </p>
           {problem ? message : null}
           <button type="button" className={`${buttonSecondary} self-start`} onClick={create}>
-            {replacing ? "Replace" : "Add new exercise"}
+            {actionLabel ?? (replacing ? "Replace" : "Add new exercise")}
           </button>
         </div>
       ) : null}

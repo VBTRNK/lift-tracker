@@ -4,7 +4,13 @@ import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { exportHistory, type ExportResult } from "@/app/actions/export";
 import { useSession } from "@/components/session-gate";
 import { buttonSecondary, toggleButton } from "@/components/styles";
-import { EXPORT_RANGES, type ExportRange } from "@/domain/export";
+import type { ExportRange } from "@/domain/export";
+
+const RANGES: readonly { id: ExportRange; label: string }[] = [
+  { id: "30d", label: "30D" },
+  { id: "90d", label: "90D" },
+  { id: "all", label: "All" },
+];
 
 const BLOB_REVOKE_DELAY_MS = 10_000;
 const muted = "text-sm text-neutral-600 dark:text-neutral-400";
@@ -181,7 +187,7 @@ export function ExportSection() {
           <div className="flex flex-col gap-3">
             <h2 className="text-base font-semibold">AI digest</h2>
             <div role="group" aria-label="Digest range" className="flex flex-wrap gap-1">
-              {EXPORT_RANGES.map((option) => (
+              {RANGES.map((option) => (
                 <button
                   key={option.id}
                   type="button"

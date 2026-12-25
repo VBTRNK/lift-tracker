@@ -2,21 +2,31 @@
 // action", "Custom").
 
 import { compareByStart } from "./history.ts";
+import { DEFAULT_ROUTINE_LIST, sortRoutines, type Routine } from "./routines.ts";
 import type { Draft, HomeWorkoutSummary, RoutineKey, Workout } from "./types.ts";
 
 /**
- * The preset to suggest: the opposite of the latest finished preset. Imported
- * and custom sessions don't change it. `null` when no preset was finished
- * yet: the owner chooses the first.
+ * The preset to suggest: the routine after the latest finished rotating preset
+ * in `(position, key)` order (wrapping around). Non-rotating templates,
+ * deleted templates, custom sessions and Strong imports never disrupt the
+ * rotation. `null` when no rotating routine exists or none was finished yet:
+ * the owner chooses the first (ADR-014, #33).
  */
-export function nextPreset(history: readonly HomeWorkoutSummary[]): RoutineKey | null {
+export function nextPreset(
+  history: readonly HomeWorkoutSummary[],
+  routines: readonly Routine[] = DEFAULT_ROUTINE_LIST,
+): RoutineKey | null {
+  const rotating = sortRoutines(routines.filter((routine) => routine.in_rotation));
+  if (rotating.length === 0) return null;
+  const indexByKey = new Map(rotating.map((routine, index) => [routine.key, index]));
   let latest: HomeWorkoutSummary | null = null;
   for (const workout of history) {
-    if (workout.source !== "preset") continue;
+    if (workout.source !== "preset" || !indexByKey.has(workout.routine_key)) continue;
     if (latest === null || compareByStart(workout, latest) > 0) latest = workout;
   }
   if (latest === null || latest.source !== "preset") return null;
-  return latest.routine_key === "A" ? "B" : "A";
+  const index = indexByKey.get(latest.routine_key)!;
+  return rotating[(index + 1) % rotating.length].key;
 }
 
 /**

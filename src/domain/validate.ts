@@ -14,6 +14,14 @@ export const MAX_DURATION_SEC = 24 * 60 * 60;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_NOTE_LENGTH = 5000;
 export const MAX_IMPORT_KEY_LENGTH = 200;
+export const MAX_ROUTINE_KEY_LENGTH = 64;
+
+const ROUTINE_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Bounded slug accepted by `routine_templates.routine_key` and `workouts.routine_key` (#33). */
+export function isValidRoutineKey(value: unknown): value is string {
+  return typeof value === "string" && ROUTINE_KEY_PATTERN.test(value);
+}
 
 // Stored workouts have `substitute_for`, so undoing #45 leaves this file and the rest of src/domain alone (ADR-014).
 const EXERCISE_KEYS = new Set(["exercise_id", "label", "metric_type", "timing", "substitute_for", "sets"]);
@@ -39,7 +47,7 @@ export function validateWorkout(workout: unknown): string[] {
 
   const { source, routine_key, import_key } = workout;
   if (source === "preset") {
-    if (routine_key !== "A" && routine_key !== "B") fail("routine_key", "A or B for a preset");
+    if (!isValidRoutineKey(routine_key)) fail("routine_key", "1 to 64 letters, digits, hyphens or underscores");
     if (import_key !== null) fail("import_key", "null unless imported");
   } else if (source === "custom") {
     if (routine_key !== null) fail("routine_key", "null for a custom workout");

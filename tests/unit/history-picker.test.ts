@@ -79,17 +79,46 @@ test("#21: Other sorts by name, then ID, without relying on the caller's order",
   );
 });
 
-test("#21: minimal slot shapes work, so templates (#33) can reuse the grouping", () => {
-  const routines = {
-    A: { slots: [{ exercise_ids: ["y", "x"] }, { exercise_ids: ["both"] }, { exercise_ids: ["y"] }] },
-    B: { slots: [{ exercise_ids: ["both", "z"] }] },
-  };
+test("#21, #33: minimal slot shapes work for 1, 2 (default & renamed), and 3+ routines", () => {
+  const twoDefault = [
+    { title: "Workout A", slots: [{ exercise_ids: ["y", "x"] }, { exercise_ids: ["both"] }, { exercise_ids: ["y"] }] },
+    { title: "Workout B", slots: [{ exercise_ids: ["both", "z"] }] },
+  ];
   const exercises = ["both", "pull_up", "x", "y", "z"].map((id) => entry(id, id.toUpperCase()));
-  assert.deepEqual(ids(groupLoggedExercises(exercises, routines)), [
+  assert.deepEqual(ids(groupLoggedExercises(exercises, twoDefault)), [
     ["Workout A", ["y", "x"]],
     ["Workout B", ["z"]],
     ["Workout A & B", ["both"]],
     ["Other", ["pull_up"]],
+  ]);
+
+  const twoRenamed = [
+    { title: "Upper", slots: [{ exercise_ids: ["x", "both"] }] },
+    { title: "Lower", slots: [{ exercise_ids: ["both", "z"] }] },
+  ];
+  assert.deepEqual(ids(groupLoggedExercises(exercises, twoRenamed)), [
+    ["Upper", ["x"]],
+    ["Lower", ["z"]],
+    ["Shared across routines", ["both"]],
+    ["Other", ["pull_up", "y"]],
+  ]);
+
+  const three = [
+    { title: "Workout A", slots: [{ exercise_ids: ["x", "both"] }] },
+    { title: "Workout B", slots: [{ exercise_ids: ["y", "both"] }] },
+    { title: "Workout C", slots: [{ exercise_ids: ["z", "y"] }] },
+  ];
+  assert.deepEqual(ids(groupLoggedExercises(exercises, three)), [
+    ["Workout A", ["x"]],
+    ["Workout C", ["z"]],
+    ["Shared across routines", ["both", "y"]],
+    ["Other", ["pull_up"]],
+  ]);
+
+  const oneRoutine = [{ title: "Full Body", slots: [{ exercise_ids: ["x", "z"] }] }];
+  assert.deepEqual(ids(groupLoggedExercises(exercises, oneRoutine)), [
+    ["Full Body", ["x", "z"]],
+    ["Other", ["both", "pull_up", "y"]],
   ]);
 });
 
