@@ -10,6 +10,7 @@ import { formatDate, formatSet, formatShortDate } from "@/domain/format";
 import { instant } from "@/domain/history";
 import { groupLoggedExercises, loggedExercises, workoutsWith, type LoggedExercise } from "@/domain/lift-graph";
 import { liftPlots, type LiftPlot } from "@/domain/lift-plot";
+import { DEFAULT_ROUTINE_LIST, type Routine } from "@/domain/routines";
 import type { Workout } from "@/domain/types";
 import { historyHref, workoutHref } from "@/lib/history-navigation";
 
@@ -23,12 +24,14 @@ const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 export function HistorySection({
   userId,
   workouts,
+  routines = DEFAULT_ROUTINE_LIST,
   exercise,
   workout = null,
   showAll,
 }: {
   userId: string;
   workouts: readonly Workout[];
+  routines?: readonly Routine[];
   exercise: string | null;
   workout?: string | null;
   showAll: boolean;
@@ -52,7 +55,7 @@ export function HistorySection({
         ) : null}
       </div>
       {exercises.length > 0 ? (
-        <ExercisePicker groups={groupLoggedExercises(exercises)} selectedId={selected?.id ?? ""} />
+        <ExercisePicker groups={groupLoggedExercises(exercises, routines)} selectedId={selected?.id ?? ""} />
       ) : null}
       {exercise && !selected ? (
         <p role="status" className="rounded-lg border border-amber-600 p-3">

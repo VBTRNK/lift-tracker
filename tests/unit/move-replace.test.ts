@@ -22,8 +22,8 @@ import {
 import { catalogueDefinition, type ExerciseDefinition } from "../../src/domain/exercises.ts";
 import { compareFinishPayloads } from "../../src/domain/finish-equality.ts";
 import { previousFor } from "../../src/domain/previous.ts";
-import { ROUTINES } from "../../src/domain/routines.ts";
-import type { RoutineKey, Workout } from "../../src/domain/types.ts";
+import { ROUTINES, type DefaultRoutineKey } from "../../src/domain/routines.ts";
+import type { Workout } from "../../src/domain/types.ts";
 import { validateWorkout } from "../../src/domain/validate.ts";
 import { editWith } from "../../src/lib/edit.ts";
 import { finishWith } from "../../src/lib/finish.ts";
@@ -50,7 +50,7 @@ const reload = (draft: LocalDraft) => {
   assert.ok(read, "the draft always opens");
   return read;
 };
-const start = (routine: RoutineKey, history: Workout[] = [], picked = {}) =>
+const start = (routine: DefaultRoutineKey, history: Workout[] = [], picked = {}) =>
   createDraft(presetTemplate(ROUTINES[routine], history, picked), "11111111-1111-4111-8111-111111111111", new Date(T0).toISOString());
 const ids = (draft: LocalDraft) => draft.exercises.map((entry) => entry.exercise_id);
 const replace = (exercise: string, substitute: ExerciseDefinition, history: Workout[] = [], rest_sec?: number): DraftAction => ({
@@ -289,10 +289,10 @@ test("#45: a broken `replaced` is dropped by itself; a draft without one opens a
 // One-off swaps (Decision 3B)
 
 /** The variant the next session of the routine preselects in `slot`. */
-const remembered = (routine: RoutineKey, slot: string, history: Workout[]) =>
+const remembered = (routine: DefaultRoutineKey, slot: string, history: Workout[]) =>
   presetPlan(ROUTINES[routine], history).choices.find((choice) => choice.slot === slot)?.remembered;
 /** The variant Home marks "last time": none when a substitute was done. */
-const lastTime = (routine: RoutineKey, slot: string, history: Workout[]) => {
+const lastTime = (routine: DefaultRoutineKey, slot: string, history: Workout[]) => {
   const choice = presetPlan(ROUTINES[routine], history).choices.find((one) => one.slot === slot);
   return choice?.substituted ? null : choice?.remembered;
 };
@@ -304,7 +304,7 @@ const later = (w: Workout, day: number): Workout => ({
 });
 
 test("#45: a one-off swap doesn't change the next preset's choice, but counts as the exercise done", () => {
-  const swaps: [RoutineKey, string, string, string][] = [
+  const swaps: [DefaultRoutineKey, string, string, string][] = [
     ["B", "2", "chest_dip_machine", "chest_dip_bw"],
     ["B", "6", "standing_calf_raise", "leg_press_calf_raise"],
     ["A", "finisher", "copenhagen_plank", "adductor_squeeze"],
@@ -369,7 +369,7 @@ test("#45: the swap survives a reload, a retried finish and an edit", async () =
 });
 
 test("#45: an edit of just the note keeps the swap, so the next preset still offers the usual variant", async () => {
-  const swaps: [RoutineKey, string, ReturnType<typeof lift>][] = [
+  const swaps: [DefaultRoutineKey, string, ReturnType<typeof lift>][] = [
     ["B", "2", { ...lift("chest_dip_bw", sets(0, 10), "bw_plus"), substitute_for: "chest_dip_machine" }],
     ["B", "6", { ...lift("leg_press_calf_raise", sets(60, 12)), substitute_for: "standing_calf_raise" }],
     ["A", "finisher", { exercise_id: "adductor_squeeze", label: "Adductor squeeze", metric_type: "duration", timing: "single", sets: [hold(20)], substitute_for: "copenhagen_plank" }],
@@ -396,7 +396,7 @@ test("#45: an edit of just the note keeps the swap, so the next preset still off
 
 test("#45: the server takes the swap on presets only, and only another exercise's ID", () => {
   const entry = (extra: object) => ({ ...lift("chest_dip_bw", sets(0, 10), "bw_plus"), ...extra });
-  const problems = (kind: RoutineKey | "custom" | "import", substitute_for: unknown) =>
+  const problems = (kind: DefaultRoutineKey | "custom" | "import", substitute_for: unknown) =>
     validateWorkout(workout("2026-01-05T18:00:00Z", [entry({ substitute_for })] as never, kind));
   assert.deepEqual(problems("B", "chest_dip_machine"), []);
   for (const value of ["", null, 7, undefined, "chest_dip_bw"]) assert.equal(problems("B", value).length, 1, String(value));

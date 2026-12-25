@@ -9,7 +9,7 @@ import { shellFrame, tabClass, TABS } from "@/components/page-frame";
 import { SessionGate } from "@/components/session-gate";
 import { useIsClient } from "@/components/ui";
 import { offlineView, type OfflineView } from "@/lib/offline-path";
-import { readSnapshot } from "@/lib/offline-snapshot";
+import { readSnapshot } from "@/lib/offline-snapshot-read";
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener("hashchange", listener);
@@ -55,7 +55,13 @@ function Loaded() {
           <Frame shows={shows}>
             <NoConnection />
             {view === "home" ? (
-              <HomePrimary userId={snapshot.userId} plans={snapshot.plans} suggested={snapshot.suggested} />
+              <HomePrimary
+                userId={snapshot.userId}
+                routines={snapshot.routines}
+                revisions={snapshot.revisions}
+                plans={snapshot.plans}
+                suggested={snapshot.suggested}
+              />
             ) : null}
           </Frame>
         )}

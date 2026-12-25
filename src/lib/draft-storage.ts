@@ -222,3 +222,27 @@ export function writeRestDefault(userId: string, exerciseId: string, seconds: nu
     // Not remembered; this workout still uses it.
   }
 }
+
+/**
+ * Clears remembered phone rests for the named exercise IDs (clear-only rule,
+ * #33 R1-5, R2-N6). Never writes overrides across routines; removing the last
+ * entry drops the storage key cleanly.
+ */
+export function clearRestDefaults(userId: string, exerciseIds: readonly string[]): void {
+  if (exerciseIds.length === 0) return;
+  try {
+    const current = readRestDefaults(userId);
+    let changed = false;
+    for (const id of exerciseIds) {
+      if (Object.hasOwn(current, id)) {
+        delete current[id];
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    if (Object.keys(current).length === 0) storage()?.removeItem(restKey(userId));
+    else storage()?.setItem(restKey(userId), JSON.stringify(current));
+  } catch {
+    // Storage unavailable; ignore cleanly.
+  }
+}

@@ -6,8 +6,8 @@ import { CATALOGUE } from "./catalogue.ts";
 import { loadKey, toHundredths } from "./decimal.ts";
 import { catalogueDefinition, customExercises, type ExerciseDefinition } from "./exercises.ts";
 import { compareByStart, setValue, workingSets } from "./history.ts";
-import { ROUTINES } from "./routines.ts";
-import type { LoggedSet, RoutineKey, Workout } from "./types.ts";
+import { DEFAULT_ROUTINE_LIST } from "./routines.ts";
+import type { LoggedSet, Workout } from "./types.ts";
 
 export type LoggedExercise = ExerciseDefinition & {
   /** Finished workouts that log this exercise. */
@@ -38,10 +38,11 @@ export function loggedExercises(history: readonly Workout[]): LoggedExercise[] {
     .sort(byLabel);
 }
 
-/** What grouping needs from a routine: the exercise IDs each slot can hold. */
-export type RoutineSlots = Readonly<
-  Record<RoutineKey, { slots: readonly { exercise_ids: readonly string[] }[] }>
->;
+/** What grouping needs from a routine: its title and the exercise IDs each slot can hold. */
+export interface RoutineSlotSource {
+  title: string;
+  slots: readonly { exercise_ids: readonly string[] }[];
+}
 
 export interface ExerciseGroup {
   label: string;
@@ -49,28 +50,53 @@ export interface ExerciseGroup {
 }
 
 /**
- * The History picker's groups (#21): the logged exercises of Workout A, of
- * Workout B and of both, in slot and variant order, then every other one by
- * name. Each is listed once and empty groups are left out. Exercises that
- * share a label, in any group, also show their unit.
+ * The History picker's groups (#21, #33): one `<optgroup>` per routine in
+ * `(position, key)` order for exercises unique to that routine, one shared
+ * group (`"Workout A & B"` when the owner has only the default two titles,
+ * else `"Shared across routines"`) for exercises appearing in >= 2 routines,
+ * then `"Other"` by name. Each logged exercise is listed once and empty groups
+ * are left out. Exercises that share a label, in any group, also show their
+ * unit.
  */
 export function groupLoggedExercises(
   exercises: readonly Pick<LoggedExercise, "id" | "label" | "unit_label">[],
-  routines: RoutineSlots = ROUTINES,
+  routines: readonly RoutineSlotSource[] = DEFAULT_ROUTINE_LIST,
 ): ExerciseGroup[] {
   const logged = new Map(exercises.map((entry) => [entry.id, entry]));
   const labelCounts = new Map<string, number>();
   for (const { label } of logged.values()) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
 
-  const inRoutine = (key: RoutineKey) => new Set(routines[key].slots.flatMap((slot) => slot.exercise_ids));
-  const a = inRoutine("A");
-  const b = inRoutine("B");
-  const others = [...logged.values()].filter(({ id }) => !a.has(id) && !b.has(id)).sort(byLabel);
+  const perRoutine = routines.map((routine) => ({
+    title: routine.title,
+    ids: [...new Set(routine.slots.flatMap((slot) => slot.exercise_ids))],
+  }));
+  const countById = new Map<string, number>();
+  for (const routine of perRoutine) {
+    for (const id of routine.ids) countById.set(id, (countById.get(id) ?? 0) + 1);
+  }
+
+  const sharedIds: string[] = [];
+  const seenShared = new Set<string>();
+  for (const routine of perRoutine) {
+    for (const id of routine.ids) {
+      if ((countById.get(id) ?? 0) >= 2 && !seenShared.has(id)) {
+        seenShared.add(id);
+        sharedIds.push(id);
+      }
+    }
+  }
+  const sharedLabel =
+    perRoutine.length === 2 && perRoutine[0].title === "Workout A" && perRoutine[1].title === "Workout B"
+      ? "Workout A & B"
+      : "Shared across routines";
+  const others = [...logged.values()].filter(({ id }) => !countById.has(id)).sort(byLabel);
 
   const groups: [label: string, ids: string[]][] = [
-    ["Workout A", [...a].filter((id) => !b.has(id))],
-    ["Workout B", [...b].filter((id) => !a.has(id))],
-    ["Workout A & B", [...a].filter((id) => b.has(id))],
+    ...perRoutine.map((routine): [string, string[]] => [
+      routine.title,
+      routine.ids.filter((id) => countById.get(id) === 1),
+    ]),
+    [sharedLabel, sharedIds],
     ["Other", others.map(({ id }) => id)],
   ];
   return groups

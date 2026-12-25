@@ -40,6 +40,7 @@ test("routines hold no loads", () => {
       if (slot.exercise_ids.length > 1) keys.unshift("choice");
       assert.deepEqual(Object.keys(slot).sort(), keys);
       if (slot.choice) assert.deepEqual(Object.keys(slot.choice).filter((key) => key !== "ask_first"), ["label"]);
+      assert.ok(slot.target);
       assert.deepEqual(Object.keys(slot.target).sort(), ["max", "min", "unit"]);
     }
   }

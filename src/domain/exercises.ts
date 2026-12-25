@@ -71,6 +71,25 @@ export const LOGGABLE_CATALOGUE: readonly ExerciseDefinition[] = [...CATALOGUE.v
   return definition ? [definition] : [];
 });
 
+/**
+ * Merges two custom-exercise lists (such as finished workouts and routine
+ * templates), preserving `primary` definitions when an ID appears in both,
+ * excluding catalogue IDs, and sorting by label then ID (#33, ADR-014).
+ */
+export function mergeCustomExercises(
+  primary: readonly ExerciseDefinition[],
+  secondary: readonly ExerciseDefinition[],
+): ExerciseDefinition[] {
+  const byId = new Map<string, ExerciseDefinition>();
+  for (const entry of primary) {
+    if (!CATALOGUE.has(entry.id)) byId.set(entry.id, entry);
+  }
+  for (const entry of secondary) {
+    if (!CATALOGUE.has(entry.id) && !byId.has(entry.id)) byId.set(entry.id, entry);
+  }
+  return [...byId.values()].sort((a, b) => a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : 1));
+}
+
 /** `customs` plus the exercises outside the catalogue that the open workout adds to them, by name. */
 export function withOpenExercises(
   customs: readonly ExerciseDefinition[],

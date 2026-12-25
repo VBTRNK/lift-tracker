@@ -9,6 +9,7 @@ import { PageShell } from "@/components/page-shell";
 import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
 import { readAsOwner } from "@/lib/access";
 import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
+import { loadRoutinesBestEffort } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "History · Lift Tracker" };
 
@@ -28,17 +29,21 @@ export default async function HistoryPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [read, params] = await Promise.all([
-    readAsOwner((supabase) =>
-      loadHistoryPageData(
-        () => loadHistory(supabase),
-        () => loadBodyMetrics(supabase),
-      ),
-    ),
+    readAsOwner(async (supabase) => {
+      const [pageData, routines] = await Promise.all([
+        loadHistoryPageData(
+          () => loadHistory(supabase),
+          () => loadBodyMetrics(supabase),
+        ),
+        loadRoutinesBestEffort(supabase),
+      ]);
+      return { ...pageData, routines };
+    }),
     searchParams,
   ]);
   if (read.state !== "owner") return <NotOwner access={read} />;
 
-  const { history, metrics } = read.data;
+  const { history, metrics, routines } = read.data;
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const now = new Date();
@@ -60,6 +65,7 @@ export default async function HistoryPage({
       <HistorySection
         userId={read.userId}
         workouts={history.workouts}
+        routines={routines}
         exercise={exercise}
         workout={workout}
         showAll={showAll}

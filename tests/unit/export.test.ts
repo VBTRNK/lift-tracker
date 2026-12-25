@@ -10,9 +10,11 @@ import {
   formatMarkdownDigest,
   parseExportRequest,
 } from "../../src/domain/export.ts";
+import { DEFAULT_ROUTINES, type Routine } from "../../src/domain/routines.ts";
 import type { BodyMetric, Workout } from "../../src/domain/types.ts";
 import { exportWith, type ExportAccess } from "../../src/lib/export-action.ts";
 import { readAllPages } from "../../src/lib/history.ts";
+import type { RoutinesRead } from "../../src/lib/routines.ts";
 import { hold, lift, sets, timed, warmup, workout } from "./helpers.ts";
 
 const NOW = new Date("2026-12-25T12:00:00Z"); // 2026-12-25 in Europe/Amsterdam
@@ -223,6 +225,8 @@ test("#37: JSON backup is always complete history and omits database metadata (R
   assert.equal(backup.schema_version, 1);
   assert.equal(backup.exported_at, NOW.toISOString());
   assert.equal(backup.time_zone, "Europe/Amsterdam");
+  assert.equal(backup.routines.length, 2);
+  assert.equal(backup.routines[0].key, "A");
   assert.equal(backup.workouts.length, 2);
   assert.equal(backup.workouts[0].id, veryOld.id);
   assert.equal(backup.workouts[1].id, recent.id);
@@ -230,12 +234,18 @@ test("#37: JSON backup is always complete history and omits database metadata (R
   assert.equal(backup.body_metrics.length, 2);
   assert.equal(backup.body_metrics[0].logged_date, "2024-01-10");
 
-  // Explicitly omits owner_id, workouts.revision, and body_metrics.id.
-  const serialized = formatJsonBackup([recent, veryOld], metrics, NOW);
+  // Explicitly omits owner_id, workouts.revision, body_metrics.id, and routine_templates revision/updated_at.
+  const storedStyleRoutines = [
+    { ...DEFAULT_ROUTINES.A, owner_id: "example-owner-id", revision: 4, updated_at: "2026-12-24T10:00:00Z" },
+    { ...DEFAULT_ROUTINES.B, owner_id: "example-owner-id", revision: 2, updated_at: "2026-12-24T10:00:00Z" },
+  ] as unknown as Routine[];
+  const serialized = formatJsonBackup([recent, veryOld], metrics, NOW, storedStyleRoutines);
   assert.doesNotMatch(serialized, /"owner_id"/);
   assert.doesNotMatch(serialized, /"revision"/);
+  assert.doesNotMatch(serialized, /"updated_at"/);
   assert.doesNotMatch(serialized, /metric-row-/);
   const parsed = JSON.parse(serialized);
+  assert.deepEqual(Object.keys(parsed.routines[0]).sort(), ["in_rotation", "key", "position", "slots", "title"]);
   assert.deepEqual(Object.keys(parsed.workouts[0]).sort(), [
     "ended_at",
     "exercises",
@@ -492,4 +502,66 @@ test("#37 R1-1: strict readAllPages succeeds on stable multi-page reads and fail
     { strict: true, keyOf: (row) => row.id },
   );
   assert.deepEqual(noCount, { ok: false });
+});
+
+test("#37 + #33: export includes custom stored routines, custom exercise labels, and fails closed on routine read errors", async () => {
+  const customC: Routine = {
+    key: "r_12345678",
+    title: "Arms & Core",
+    position: 0,
+    in_rotation: false,
+    slots: [
+      {
+        slot: "slot-1",
+        kind: "main",
+        exercise_ids: ["custom:reps:hipthrust"],
+        custom_exercises: {
+          "custom:reps:hipthrust": {
+            id: "custom:reps:hipthrust",
+            label: "Hip thrust",
+            unit_label: "kg",
+            metric_type: "weight_reps",
+          },
+        },
+        sets: 3,
+        target: null,
+        rest_sec: 120,
+      },
+    ],
+  };
+
+  const md = formatMarkdownDigest([], [], "90d", NOW, [customC]);
+  assert.match(md, /### Arms & Core \(not in rotation\)/);
+  assert.match(md, /- Hip thrust: 3 sets, rest 2:00/);
+  assert.doesNotMatch(md, /custom:reps:hipthrust/);
+
+  const runWithRoutines = (read: () => Promise<RoutinesRead>) =>
+    exportWith({ format: "json" }, NOW, async () => ({ state: "owner", supabase: {} }), {
+      loadHistory: async () => ({ ok: true, workouts: [], requests: 1 }),
+      loadBodyMetrics: async () => ({ ok: true, rows: [], requests: 1 }),
+      loadRoutines: read,
+    });
+
+  // Unsupported falls back to A & B defaults.
+  const unsupported = await runWithRoutines(async () => ({
+    status: "unsupported",
+    routines: [DEFAULT_ROUTINES.A, DEFAULT_ROUTINES.B],
+    revisions: { A: 0, B: 0 },
+  }));
+  assert.equal(unsupported.status, "ok");
+  assert.equal(JSON.parse(unsupported.content).routines.length, 2);
+
+  // Error or invalid stored row fails closed.
+  assert.deepEqual(await runWithRoutines(async () => ({ status: "error" })), { status: "error" });
+  assert.deepEqual(
+    await runWithRoutines(async () => ({
+      status: "ok",
+      seeded: true,
+      items: [
+        { status: "ok", routine: DEFAULT_ROUTINES.A, revision: 1 },
+        { status: "invalid", key: "B", title: "Workout B", position: 1, inRotation: true, revision: 1 },
+      ],
+    })),
+    { status: "error" },
+  );
 });

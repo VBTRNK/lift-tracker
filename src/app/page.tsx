@@ -3,23 +3,29 @@ import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { HomePrimary } from "@/components/home-primary";
 import { KeepOffline } from "@/components/offline-mode";
 import { PageShell } from "@/components/page-shell";
-import { readAsOwner } from "@/lib/access";
 import { savedRecap } from "@/domain/recap";
+import { readAsOwner } from "@/lib/access";
 import { loadHomeWorkouts } from "@/lib/history";
 import { legacyHistoryRedirect } from "@/lib/history-navigation";
 import { buildSnapshot } from "@/lib/offline-data";
+import { loadRoutines, splitHomeRoutines, type RoutinesRead } from "@/lib/routines";
 
 /**
- * Home (#16, ADR-013, ADR-014, ADR-015): Start or resume a workout only.
- * Reads the slimmed `HomeWorkoutSummary` projection across every source with
- * zero body-metrics reads; legacy `/?exercise=…` and `/?history=all` links
- * redirect to `/history?…#history`. The same rows fill the phone's copy for
- * use without signal; this page is its only writer.
+ * Home (#16, #33, ADR-013, ADR-014, ADR-015): Start or resume a workout only.
+ * Reads the slimmed `HomeWorkoutSummary` projection and stored routines in
+ * parallel while isolating routine read errors so Resume and Custom workout
+ * still work and a good offline snapshot is never overwritten on failure.
  */
-/** The time is taken before the read: it orders the phone's copies (`OfflineSnapshot.readAt`). */
-async function readHistory(supabase: Parameters<typeof loadHomeWorkouts>[0]) {
+async function readHome(supabase: Parameters<typeof loadHomeWorkouts>[0]) {
   const readAt = Date.now();
-  return { readAt, history: await loadHomeWorkouts(supabase) };
+  const [historyResult, routinesResult] = await Promise.allSettled([
+    loadHomeWorkouts(supabase),
+    loadRoutines(supabase),
+  ]);
+  if (historyResult.status === "rejected") throw historyResult.reason;
+  const routines: RoutinesRead =
+    routinesResult.status === "fulfilled" ? routinesResult.value : { status: "error" };
+  return { readAt, history: historyResult.value, routines };
 }
 
 export default async function Home({
@@ -31,25 +37,53 @@ export default async function Home({
   const legacy = legacyHistoryRedirect(params);
   if (legacy) redirect(legacy);
 
-  const read = await readAsOwner(readHistory);
+  const read = await readAsOwner(readHome);
   if (read.state !== "owner") return <NotOwner access={read} />;
-  const { readAt, history } = read.data;
+  const { readAt, history, routines } = read.data;
   // `saved` stays in the address here, so Retry can still bring the recap.
   const savedId = typeof params.saved === "string" ? params.saved : "";
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} saved={savedId !== ""} />;
 
-  const snapshot = buildSnapshot(read.userId, read.sessionId, readAt, history.rows);
   const recap = savedRecap(history.rows, savedId);
+  const homeRoutines = splitHomeRoutines(routines);
+  if (homeRoutines.status === "error") {
+    return (
+      <PageShell sessionId={read.sessionId} activeTab="home">
+        <HomePrimary
+          userId={read.userId}
+          routines={[]}
+          revisions={{}}
+          plans={{}}
+          suggested={null}
+          routinesError
+          recap={recap}
+        />
+      </PageShell>
+    );
+  }
+
+  const snapshot = buildSnapshot(
+    read.userId,
+    read.sessionId,
+    readAt,
+    history.rows,
+    homeRoutines.routines,
+    homeRoutines.revisions,
+  );
+  const cacheable = homeRoutines.invalid.length === 0 && homeRoutines.routines.length > 0;
 
   return (
     <PageShell sessionId={read.sessionId} activeTab="home">
       <HomePrimary
         userId={snapshot.userId}
+        routines={snapshot.routines}
+        revisions={snapshot.revisions}
         plans={snapshot.plans}
         suggested={snapshot.suggested}
+        invalidRoutines={homeRoutines.invalid}
         recap={recap}
       />
-      <KeepOffline snapshot={snapshot} />
+      {cacheable ? <KeepOffline snapshot={snapshot} /> : null}
     </PageShell>
   );
 }

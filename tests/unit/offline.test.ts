@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
 import { createDraft, presetPlan, presetTemplate, templateFromPlan } from "../../src/domain/draft.ts";
-import { ROUTINES } from "../../src/domain/routines.ts";
+import { DEFAULT_ROUTINES, ROUTINES, type Routine } from "../../src/domain/routines.ts";
 import { dropUnstoredDraft, subscribeUnstoredDraft, writeDraft } from "../../src/lib/draft-storage.ts";
 import {
   keepOffline,
@@ -19,7 +19,8 @@ import {
 } from "../../src/lib/offline.ts";
 import { buildSnapshot as build, loggerData } from "../../src/lib/offline-data.ts";
 import { offlineView } from "../../src/lib/offline-path.ts";
-import { dropSnapshotOf, parseSnapshot, readSnapshot, snapshotKey, type OfflineSnapshot } from "../../src/lib/offline-snapshot.ts";
+import { dropSnapshotOf, snapshotKey, type OfflineSnapshot } from "../../src/lib/offline-snapshot.ts";
+import { parseSnapshot, readSnapshot } from "../../src/lib/offline-snapshot-read.ts";
 import { askAgainHref, isSignedOut, markSignedOut, SIGNED_OUT_KEY } from "../../src/lib/signed-out.ts";
 import { lift, sets, workout } from "./helpers.ts";
 
@@ -98,10 +99,16 @@ test("another version, broken text or a missing part is no snapshot", () => {
   assert.ok(parseSnapshot(JSON.stringify(good)));
   for (const text of [null, "", "{oops", "null", "[]", "1"]) assert.equal(parseSnapshot(text), null, String(text));
   for (const [key, value] of [
-    ["version", 2],
+    ["version", 1],
+    ["version", 3],
     ["readAt", "now"],
     ["userId", ""],
     ["sessionId", undefined],
+    ["routines", []],
+    ["routines", [{ key: "A", title: "Bad" }]],
+    ["routines", [good.routines[0], good.routines[0]]],
+    ["revisions", {}],
+    ["revisions", { A: -1, B: 0 }],
     ["plans", {}],
     ["plans", { A: good.plans.A, B: {} }],
     ["suggested", "C"],
@@ -110,6 +117,43 @@ test("another version, broken text or a missing part is no snapshot", () => {
   ] as const) {
     assert.equal(parseSnapshot(JSON.stringify({ ...good, [key]: value })), null, `${key}: ${JSON.stringify(value)}`);
   }
+});
+
+test("#33: v2 snapshot round-trips N routines with custom exercises and rejects non-rotating suggested", () => {
+  const customC: Routine = {
+    key: "r_cafebabe",
+    title: "Workout C",
+    position: 2,
+    in_rotation: false,
+    slots: [
+      {
+        slot: "slot-1",
+        kind: "main",
+        exercise_ids: ["custom:reps:hipthrust"],
+        custom_exercises: {
+          "custom:reps:hipthrust": {
+            id: "custom:reps:hipthrust",
+            label: "Hip thrust",
+            unit_label: "kg",
+            metric_type: "weight_reps",
+          },
+        },
+        sets: 3,
+        target: null,
+        rest_sec: 120,
+      },
+    ],
+  };
+  const routines = [DEFAULT_ROUTINES.A, DEFAULT_ROUTINES.B, customC];
+  const revisions = { A: 2, B: 1, r_cafebabe: 3 };
+  const snapshot = build(USER, nextSession(), ++reads, history, routines, revisions);
+  assert.equal(snapshot.version, 2);
+  assert.deepEqual(snapshot.revisions, revisions);
+  assert.ok(snapshot.customs.some((c) => c.id === "custom:reps:hipthrust"));
+  const parsed = parseSnapshot(JSON.stringify(snapshot));
+  assert.deepEqual(parsed, JSON.parse(JSON.stringify(snapshot)));
+  // Non-rotating routine cannot be suggested.
+  assert.equal(parseSnapshot(JSON.stringify({ ...snapshot, suggested: "r_cafebabe" })), null);
 });
 
 test("an older read never replaces a newer one's; a full phone keeps the last", () => {
@@ -454,6 +498,7 @@ test("only the app's own pages are accepted from the address", () => {
     ["#/history", "none", "/history"],
     ["#/history?exercise=custom%3Areps%3Ahipthrust", "none", "/history?exercise=custom%3Areps%3Ahipthrust"],
     ["#/history/edit?workout=x", "none", "/history/edit?workout=x"],
+    ["#/routines", "none", "/routines"],
     ["#/weight", "none", "/weight"],
     ["#/login", "none", "/"],
     ["#/nowhere", "none", "/"],

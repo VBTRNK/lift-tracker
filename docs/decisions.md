@@ -87,7 +87,8 @@ offline copy and its worker added 2026-12-23 (#38)
 ## ADR-003 — Owner-only data, no secret key
 
 Date: 2026-12-18 (scaffold; owner's Decision 1: A); the copy on the phone
-added 2026-12-23 (#38); export added 2026-12-25 (#37)
+added 2026-12-23 (#38); export added 2026-12-25 (#37); routine templates
+added 2026-12-25 (#33)
 
 - App data is private to its owner: every table in `lift_tracker` has a user
   column tied to `auth.uid()`, and RLS lets only that user select, insert,
@@ -100,10 +101,12 @@ added 2026-12-23 (#38); export added 2026-12-25 (#37)
 - Personal data on the phone: the draft, and one snapshot for use without
   signal (`lift-tracker:offline:v1:<session id>`,
   `src/lib/offline-snapshot.ts`). It holds the user id, the session id and
-  what Home and the logger show (past sets, records, exercise names), and no
-  notes, workout titles or weigh-ins. Only a verified render of `/` writes
-  it, and the end of its session removes it (ADR-009). It is not encrypted:
-  the phone's own lock protects it, as it does the draft.
+  what Home and the logger show (stored routine titles and templates, past
+  sets, records, exercise names), and no notes, finished workout titles or
+  weigh-ins. Only a verified render of `/` writes it (skipping when routine
+  reads fail or any stored routine is unreadable), and the end of its session
+  removes it (ADR-009). It is not encrypted: the phone's own lock protects
+  it, as it does the draft.
 - The snapshot carries the time its history read began. A read that began
   after a save contains it, so the later start wins, whichever answer arrives
   last. Two servers' clocks can disagree by a little; the next Home corrects
@@ -111,10 +114,12 @@ added 2026-12-23 (#38); export added 2026-12-25 (#37)
 - On-demand export (`exportHistory` in `src/app/actions/export.ts`, #37) runs
   as a live-only, session-bound Server Action (ADR-009, ADR-012) over strict
   paged reads of history and weigh-ins (verifying the exact row count and
-  one-row page boundary on every page), validates its request at runtime
-  before querying Supabase, fails closed if either read fails or shifts
-  concurrently, never logs exported data or arguments, and never stores
-  exported content in `localStorage` or any Service Worker cache.
+  one-row page boundary on every page) plus stored routine templates (falling
+  back to defaults on an unmigrated schema), validates its request at runtime
+  before querying Supabase, fails closed if any read fails, shifts
+  concurrently, or returns an unreadable routine, never logs exported data or
+  arguments, and never stores exported content in `localStorage` or any
+  Service Worker cache.
 - Consequence: `.env.example` lists only the URL and publishable key. Who
   may use the app: ADR-005.
 
@@ -186,7 +191,8 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 ## ADR-007 — Workout data and records
 
 Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
-`revision` added 2026-12-23 (#34); `substitute_for` added 2026-12-23 (#45)
+`revision` added 2026-12-23 (#34); `substitute_for` added 2026-12-23 (#45);
+stored routine templates and widened `routine_key` added 2026-12-25 (#33)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -196,9 +202,18 @@ Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
   `is_warmup`, inapplicable values null. Only completed sets are stored.
   In a preset, an exercise may carry `substitute_for`, the ID it stood in
   for once (ADR-014).
-- `source` fixes the rest: `preset` has `routine_key` A or B and no
+- `source` fixes the rest: `preset` has a bounded slug `routine_key`
+  (`^[A-Za-z0-9_-]{1,64}$`, such as `A`, `B`, or `r_<8hex>`) and no
   `import_key`; `custom` has neither; `strong_import` has an `import_key` and
   no `routine_key`.
+- Stored routine templates live in `lift_tracker.routine_templates` (#33,
+  ADR-012, ADR-014) with `routine_key`, `title`, `position`, `in_rotation`,
+  `slots` (jsonb validated on write and read by `validateRoutine`),
+  `revision`, and `updated_at`. Catalogue exercises in slots resolve live from
+  `CATALOGUE` so catalogue label renames keep working; non-catalogue exercises
+  embed their `ExerciseDefinition` in `slot.custom_exercises`. Starting loads
+  are still never stored (D2): templates hold exercises, variants, sets,
+  optional targets and rest only.
 - `revision` counts a row's edits (ADR-008), from 1. Only editing reads or
   writes it: finish, the importer and their comparison leave it out.
 - `bw_plus` covers BW (0), added load (positive) and assistance (negative),
@@ -434,11 +449,15 @@ Date: 2026-12-18 (#7)
 ## ADR-012 — The `lift_tracker` schema and its access rules
 
 Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30);
-`UPDATE` on workouts added 2026-12-23 (#34). Applies
-ADR-003, ADR-005 and ADR-007.
+`UPDATE` on workouts added 2026-12-23 (#34); `routine_templates` added
+2026-12-25 (#33). Applies ADR-003, ADR-005 and ADR-007.
 
 - `supabase/migrations/20261218120000_lift_tracker_init.sql` creates the
   schema, `allowed_users`, `workouts`, `body_metrics` and `is_allowed()`.
+  `20261225120000_lift_tracker_routine_templates.sql` (#33) adds
+  `routine_templates` (`primary key (owner_id, routine_key)`, `revision >= 1`,
+  `position >= 0`, `in_rotation`, `slots` 1..30) and widens
+  `workouts.routine_key` to the same bounded slug check.
   Every object is first revoked from `PUBLIC`, `anon`, `authenticated` and
   `service_role`; shared default privileges stay untouched.
 - The allow-list is `allowed_users`, with no grants and no policies, so only
@@ -448,9 +467,10 @@ ADR-003, ADR-005 and ADR-007.
   whether they are on it, on every call.
 - `authenticated` gets schema usage, `SELECT`/`INSERT`/`DELETE` on
   `workouts`, `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `body_metrics` (a
-  same-day upsert needs `UPDATE`) and `EXECUTE` on `is_allowed()`. `anon` and
-  `service_role` get nothing. Every policy requires
-  `owner_id = auth.uid()` and `is_allowed()`.
+  same-day upsert needs `UPDATE`), `SELECT`/`INSERT`/`UPDATE`/`DELETE` on
+  `routine_templates` (with four `PERMISSIVE` owner + `is_allowed()` policies),
+  and `EXECUTE` on `is_allowed()`. `anon` and `service_role` get nothing.
+  Every policy requires `owner_id = auth.uid()` and `is_allowed()`.
 - `workouts` has no table-level `UPDATE`
   (`20261223120000_lift_tracker_edit_workouts.sql`, #34). Column grants on
   `title`, `note`, `exercises` and `revision` make the rest of a finished row
@@ -464,9 +484,9 @@ ADR-003, ADR-005 and ADR-007.
   too, so the server refuses first.
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
-  pages (`/`, `/history`, `/history/edit`, `/weight` and `/workout`)
-  pre-check verified JWT claims with `getClaims()` (ADR-009) so rejected or
-  missing claims never reach the parallel
+  pages (`/`, `/history`, `/history/edit`, `/routines`, `/weight` and
+  `/workout`) pre-check verified JWT claims with `getClaims()` (ADR-009) so
+  rejected or missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
   session, or fall back to `getUser()` on symmetric tokens). For verified
@@ -538,8 +558,18 @@ Applies ADR-007 and ADR-008.
   The check runs in the root layout and marks `<html>`, and the stylesheet
   does the timing, because a stalled page's loading screen runs no effects.
 - `SNAPSHOT_VERSION` goes up with any change to the props of Home or the
-  logger that an older cached page can't show. The page then has no snapshot
-  until it is refreshed too.
+  logger that an older cached page can't show (bumped to `2` in #33 when
+  snapshots added N stored `routines` and `revisions`). The page then has no
+  snapshot until it is refreshed too. Preset drafts also carry an optional
+  `template_revision` (dropped silently if invalid on read, never making a
+  draft unreadable).
+- Phone rest defaults (`lift-tracker:rest:v1:<user id>`) follow a clear-only
+  rule with `/routines` (#33): opening a routine shows the phone's effective
+  rest on single-exercise and uniform-rest slots (and notes differing
+  per-variant overrides inline on multi-variant slots). Saving clears the
+  phone entries for single-exercise/uniform slots, and clears a differing
+  multi-variant slot only when its rest was edited (or on `Reset to default`),
+  never writing overrides across routines.
 - Several tabs may hold the draft. Each stored write carries a revision
   and lands only over the revision that tab last stored; a new draft never
   replaces one that exists, and a clear (discard, or the end of a saved
@@ -717,13 +747,42 @@ Applies ADR-007 and ADR-008.
 
 ## ADR-014 — Presets, variant choices and custom workouts
 
-Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45). Applies
-ADR-007 and ADR-013.
+Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45); stored
+arbitrary-N routine templates and `/routines` editor added 2026-12-25 (#33,
+Decision 2B). Applies ADR-007 and ADR-013.
 
-- Without a draft, Home suggests the opposite of the latest finished preset
-  (`nextPreset`) and offers the other one and a custom workout. Before any
-  preset is finished, the owner picks. Custom and imported sessions never
-  change the turn.
+- Routine templates live in `lift_tracker.routine_templates` (up to 20 per
+  owner, immutable keys `A`/`B` or generated `r_<8hex>`, explicit `position`
+  and `in_rotation`). With zero stored rows, reads synthesize the built-in
+  `Workout A` and `Workout B` defaults at revision `0`; the first write seeds
+  remaining untouched defaults atomically in one statement so deleted defaults
+  do not resurrect on stale saves. Deleted `Workout A` or `Workout B` can be
+  explicitly restored anytime under its original key (`restoreDefaultRoutine`),
+  starting again at revision `1` (accepted two-tab limit: a tab or draft opened
+  at revision `1` before a delete-plus-restore sees a matching revision `1`,
+  noted for Slice 2b's `template_revision` check),
+  and `Reset to default` resets title and slots while preserving the routine's
+  `position` and `in_rotation`. Deleting the last remaining template is refused
+  in normal single-tab use (two simultaneous deletes from separate tabs within
+  milliseconds can still race without a database trigger/RPC, in which case an
+  empty table falls back safely to defaults rather than stranding the owner),
+  in-app recovery is available if a sole non-default row fails read validation,
+  and deleting a template never alters past finished workouts or an active draft.
+  Before the migration runs (`PGRST205` / `42P01`), reads degrade to the A/B
+  defaults and `/routines` says editing isn't available right now. If the
+  table read fails, `/workout`, `/history` and `/history/edit` keep working
+  with defaults, and Home keeps Resume, Discard and Custom workout working
+  while skipping snapshot writes. Rolling back after any non-A/B workout is
+  logged keeps the widened `routine_key` check in `src/domain/validate.ts`
+  and `src/domain/types.ts` so waiting finishes and edits stay accepted.
+- Without a draft, Home suggests the next rotating routine in `(position,
+  key)` order after the latest finished rotating preset (`nextPreset`),
+  renders rotating routines directly, groups non-rotating saved templates
+  under `Other templates` above `Custom workout`, and links quietly to
+  `/routines` (`Edit routines`, live-only). Before any rotating preset is
+  finished (or when none rotate), the owner picks. Non-rotating templates,
+  deleted templates, custom workouts and imported sessions never disrupt the
+  rotation.
 - A routine slot with variants names its choice (B's dip and calf raise,
   A's finisher). Home preselects the variant the latest finished session of
   that routine logged, marked "last time", derived from history with
@@ -763,10 +822,13 @@ ADR-007 and ADR-013.
   its own ID; several are listed with their units for the owner to pick;
   a name that means only the import-only dip (D5) is refused.
 - There is no exercises table. The picker is the catalogue, the owner's
-  custom exercises and the imported ones the catalogue doesn't map, each
-  in its own group and as last logged (`customExercises`), so it is the
-  same on every device once a workout with it is finished. Entries that
-  share a name show their unit. Historical catalogue IDs are never offered.
+  custom exercises (from finished workouts and stored routine templates,
+  merged on `/`, `/workout`, `/history/edit` and `/routines` so template-only
+  custom exercises cannot collide with another metric) and the imported ones
+  the catalogue doesn't map, each in its own group and as last logged
+  (`customExercises`), so it is the same on every device once saved. Entries
+  that share a name show their unit. Historical catalogue IDs are never
+  offered.
 - Repeat (finished custom sessions only) makes a new unchecked draft with
   the title, order, set counts, warm-up flags and values, under a new ID and
   start; the note and empty exercises are left out, and the original is
@@ -779,7 +841,8 @@ revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
-recap (#44) 2026-12-23; export (#37) 2026-12-25. Applies ADR-007, ADR-009 and ADR-013.
+recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25.
+Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -832,9 +895,12 @@ recap (#44) 2026-12-23; export (#37) 2026-12-25. Applies ADR-007, ADR-009 and AD
     back. Custom workouts and imports show no change.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
-  revalidate `/`, `/history` and `/workout`; `saveWeighIn`, `deleteWeighIn`
-  and `clearWeighInMetric` (when `cleared` or `stale`) revalidate `/weight`
-  and `/history`.
+  revalidate `/`, `/history`, `/routines` and `/workout`; `saveWeighIn`,
+  `deleteWeighIn` and `clearWeighInMetric` (when `cleared` or `stale`)
+  revalidate `/weight` and `/history`; `saveRoutineTemplate`,
+  `deleteRoutineTemplate`, `reorderRoutines`, `restoreDefaultRoutine` and
+  `restoreDefaultRoutines` revalidate `/`, `/routines`, `/history`,
+  `/history/edit` and `/workout`.
 - Attendance counts every source (ADR-007's function) by Week, Month or
   Year, switched on the device. Only the chart shows: the last 12 periods,
   empty ones read 0, and the current one is a dashed bar (its text label
@@ -895,16 +961,17 @@ recap (#44) 2026-12-23; export (#37) 2026-12-25. Applies ADR-007, ADR-009 and AD
   - The header names the shown graph's latest and best points with their
     sets, and the log bolds each workout's set behind its point, adding the
     estimate for a load-and-reps lift.
-- The exercise picker (#21) is a native select that opens a choice at once,
-  with no submit button. `All workouts` comes first, then the logged
-  exercises once each under `Workout A`, `Workout B`, `Workout A & B` (slot
-  and variant order, every variant and the optional slot included) and
-  `Other` (by name); empty groups are left out and labels shared across
-  groups show their unit (`groupLoggedExercises`). The URL owns the choice,
-  so Back and Forward move the select too; a new choice drops `workout` and
-  `history=all`. A full-session link and the expanded list already show
-  `All workouts`, which can't be chosen again, so both offer `Show recent`
-  (`/history#history`) beside the heading.
+- The exercise picker (#21, #33) is a native select that opens a choice at
+  once, with no submit button. `All workouts` comes first, then the logged
+  exercises once each under each stored routine in `(position, key)` order,
+  one shared group (`Workout A & B` when only those default titles exist,
+  else `Shared across routines`) for exercises appearing in two or more
+  routines, and `Other` (by name); empty groups are left out and labels
+  shared across groups show their unit (`groupLoggedExercises`). The URL owns
+  the choice, so Back and Forward move the select too; a new choice drops
+  `workout` and `history=all`. A full-session link and the expanded list
+  already show `All workouts`, which can't be chosen again, so both offer
+  `Show recent` (`/history#history`) beside the heading.
 - Charts are SVG built from geometry, presentation attributes and classes
   (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
   attribute (B8), each with a text label that states its range and values.
@@ -926,8 +993,9 @@ recap (#44) 2026-12-23; export (#37) 2026-12-25. Applies ADR-007, ADR-009 and AD
   rolling weight average carry-in (`rollingAverage`), and dividing
   fixed-range attendance by the full printed range. Visually separate below
   it, `Download full JSON backup` (`schema_version: 1`) always exports
-  complete workouts and weigh-ins (including valid rows dated after today)
-  regardless of the digest range, omitting only database metadata
-  (`owner_id`, `workouts.revision`, `body_metrics.id`). Temporary download
-  `Blob` URLs revoke after 10 s or on unmount so mobile browsers never abort
-  the download.
+  complete stored routines, workouts and weigh-ins (including valid rows
+  dated after today) regardless of the digest range, omitting only database
+  metadata (`owner_id`, `workouts.revision`, `body_metrics.id`,
+  `routine_templates.revision`, `routine_templates.updated_at`). Temporary
+  download `Blob` URLs revoke after 10 s or on unmount so mobile browsers
+  never abort the download.
