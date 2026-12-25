@@ -25,6 +25,20 @@ export type PagedRead<T> = { ok: true; rows: T[]; requests: number } | { ok: fal
 
 type Page = PromiseLike<{ data: unknown[] | null; error: unknown; count: number | null }>;
 
+export interface PagedReadOptions<T = unknown> {
+  /**
+   * When true, request the exact count on every page, overlap subsequent pages
+   * by one row (when `keyOf` is provided and `pageSize >= 2`), and fail closed
+   * if the table count is missing or changes between pages, if the boundary
+   * overlap key shifts, if an empty/short page arrives before `total` rows are
+   * collected, if a duplicate row key appears across pages, or if the final
+   * row count differs from `total` (#37, R1-1).
+   */
+  strict?: boolean;
+  /** Unique row key used in strict mode to reject shifted/duplicate pages. */
+  keyOf?: (row: T) => string;
+}
+
 /**
  * Calls `page(from, to, countRows)` until it has every row. `page` must order
  * by a unique key, so pages neither overlap nor skip.
@@ -32,21 +46,56 @@ type Page = PromiseLike<{ data: unknown[] | null; error: unknown; count: number 
 export async function readAllPages<T>(
   page: (from: number, to: number, countRows: boolean) => Page,
   pageSize = HISTORY_PAGE_SIZE,
+  options: PagedReadOptions<T> = {},
 ): Promise<PagedRead<T>> {
+  const { strict = false, keyOf } = options;
   const rows: T[] = [];
+  const seen = strict && keyOf ? new Set<string>() : null;
+  let lastKey: string | null = null;
   let total: number | null = null;
   let requests = 0;
   while (total === null || rows.length < total) {
-    const from = rows.length;
-    const { data, error, count } = await page(from, from + pageSize - 1, requests === 0);
+    // In strict mode with a row key, overlap subsequent pages by 1 row so any
+    // shift before the boundary (even a simultaneous delete + insert that
+    // leaves the total count unchanged) is detected and fails closed (R1-1).
+    const overlap = strict && keyOf && rows.length > 0 && pageSize >= 2 ? 1 : 0;
+    const from = rows.length - overlap;
+    const { data, error, count } = await page(from, from + pageSize - 1, strict || requests === 0);
     requests++;
     if (error || !data) return { ok: false };
-    if (total === null) total = count ?? 0;
+    if (total === null) {
+      if (strict && (count === null || count === undefined)) return { ok: false };
+      total = count ?? 0;
+    } else if (strict && count !== total) {
+      return { ok: false };
+    }
     // A smaller `max_rows` returns short pages; an empty one means the table
-    // shrank meanwhile.
-    if (data.length === 0) break;
-    rows.push(...(data as T[]));
+    // shrank meanwhile. Strict callers (exports) fail closed instead of
+    // returning a partial snapshot.
+    if (data.length === 0) {
+      if (strict && rows.length !== total) return { ok: false };
+      break;
+    }
+    if (overlap === 1) {
+      if (keyOf!(data[0] as T) !== lastKey) return { ok: false };
+      if (data.length === 1) {
+        if (rows.length !== total) return { ok: false };
+        break;
+      }
+    }
+    for (let i = overlap; i < data.length; i++) {
+      const row = data[i] as T;
+      if (seen && keyOf) {
+        const key = keyOf(row);
+        if (seen.has(key)) return { ok: false };
+        seen.add(key);
+        lastKey = key;
+      }
+      rows.push(row);
+    }
+    if (strict && rows.length > total) return { ok: false };
   }
+  if (strict && rows.length !== total) return { ok: false };
   return { ok: true, rows, requests };
 }
 
@@ -57,6 +106,7 @@ export type HistoryRead =
 export async function loadHistory(
   supabase: SupabaseClient,
   pageSize = HISTORY_PAGE_SIZE,
+  options: Pick<PagedReadOptions<Workout>, "strict"> = {},
 ): Promise<HistoryRead> {
   const read = await readAllPages<Workout>(
     (from, to, countRows) =>
@@ -68,6 +118,7 @@ export async function loadHistory(
         .order("id", { ascending: true })
         .range(from, to),
     pageSize,
+    options.strict ? { strict: true, keyOf: (row) => row.id } : undefined,
   );
   return read.ok ? { ok: true, workouts: read.rows, requests: read.requests } : read;
 }
@@ -117,6 +168,7 @@ function toNumber(value: unknown): number | null {
 export async function loadBodyMetrics(
   supabase: SupabaseClient,
   pageSize = HISTORY_PAGE_SIZE,
+  options: Pick<PagedReadOptions<{ logged_date: string }>, "strict"> = {},
 ): Promise<PagedRead<BodyMetric>> {
   const read = await readAllPages<{ logged_date: string; weight_kg: unknown; waist_cm: unknown }>(
     (from, to, countRows) =>
@@ -127,6 +179,7 @@ export async function loadBodyMetrics(
         .order("logged_date", { ascending: true })
         .range(from, to),
     pageSize,
+    options.strict ? { strict: true, keyOf: (row) => row.logged_date } : undefined,
   );
   if (!read.ok) return read;
   return {

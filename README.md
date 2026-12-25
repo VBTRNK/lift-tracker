@@ -22,7 +22,9 @@ edited (title, note, exercises and sets), custom sessions can be repeated,
 and choosing an exercise (grouped by Workout A, B, both or other) charts
 its estimated one-rep max per workout (best reps or added load for
 bodyweight lifts, best seconds for holds) above a dated log linking back to
-each full session. Weight (`/weight`) takes a quick weigh-in (weight, waist or
+each full session. A collapsed Export panel at the bottom of History copies
+or downloads an AI-ready Markdown digest (30 days, 90 days or all history)
+or downloads a full JSON backup. Weight (`/weight`) takes a quick weigh-in (weight, waist or
 both, one per day, blank fields kept, or clear one field when both are
 stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous,
