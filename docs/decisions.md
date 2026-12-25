@@ -87,7 +87,7 @@ offline copy and its worker added 2026-12-23 (#38)
 ## ADR-003 — Owner-only data, no secret key
 
 Date: 2026-12-18 (scaffold; owner's Decision 1: A); the copy on the phone
-added 2026-12-23 (#38)
+added 2026-12-23 (#38); export added 2026-12-25 (#37)
 
 - App data is private to its owner: every table in `lift_tracker` has a user
   column tied to `auth.uid()`, and RLS lets only that user select, insert,
@@ -108,6 +108,13 @@ added 2026-12-23 (#38)
   after a save contains it, so the later start wins, whichever answer arrives
   last. Two servers' clocks can disagree by a little; the next Home corrects
   that.
+- On-demand export (`exportHistory` in `src/app/actions/export.ts`, #37) runs
+  as a live-only, session-bound Server Action (ADR-009, ADR-012) over strict
+  paged reads of history and weigh-ins (verifying the exact row count and
+  one-row page boundary on every page), validates its request at runtime
+  before querying Supabase, fails closed if either read fails or shifts
+  concurrently, never logs exported data or arguments, and never stores
+  exported content in `localStorage` or any Service Worker cache.
 - Consequence: `.env.example` lists only the URL and publishable key. Who
   may use the app: ADR-005.
 
@@ -772,7 +779,7 @@ revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
-recap (#44) 2026-12-23. Applies ADR-007, ADR-009 and ADR-013.
+recap (#44) 2026-12-23; export (#37) 2026-12-25. Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`) directly under the
@@ -907,3 +914,20 @@ recap (#44) 2026-12-23. Applies ADR-007, ADR-009 and ADR-013.
   `Promise.allSettled` isolates weigh-in read failures (returned `{ ok: false }`
   or rejected) from workouts and access: Body metrics shows an unavailable
   notice, and everything else on the page keeps working.
+- Export (#37, `src/domain/export.ts`, `src/components/export-section.tsx`)
+  sits in a collapsed `Export` disclosure at the bottom of `/history` (no new
+  top-level tab; live-only). The AI Markdown digest (`30D | 90D | All`,
+  default `90D`, anchored on `Europe/Amsterdam`) offers `Copy AI digest`
+  (with a synchronous `Tap to copy` fallback cleared on range change, panel
+  close or sign-out when mobile clipboard activation expires after the Server
+  Action) and `Download .md`, applying a consistent `Europe/Amsterdam`
+  as-of-today upper bound across every digest section while keeping earlier
+  lifetime PRs (`recordsFor`), `★` new-PR markers (`recaps`) and 7-day
+  rolling weight average carry-in (`rollingAverage`), and dividing
+  fixed-range attendance by the full printed range. Visually separate below
+  it, `Download full JSON backup` (`schema_version: 1`) always exports
+  complete workouts and weigh-ins (including valid rows dated after today)
+  regardless of the digest range, omitting only database metadata
+  (`owner_id`, `workouts.revision`, `body_metrics.id`). Temporary download
+  `Blob` URLs revoke after 10 s or on unmount so mobile browsers never abort
+  the download.

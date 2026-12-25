@@ -50,19 +50,31 @@ export function addDays(date: string, days: number): string {
   return fromUtc(next);
 }
 
-function periodStart(date: string, unit: AttendanceUnit): string {
+export function periodStart(date: string, unit: AttendanceUnit): string {
   if (unit === "year") return `${date.slice(0, 4)}-01-01`;
   if (unit === "month") return `${date.slice(0, 7)}-01`;
   const weekday = (toUtc(date).getUTCDay() + 6) % 7; // Monday is 0
   return addDays(date, -weekday);
 }
 
-function nextPeriod(start: string, unit: AttendanceUnit): string {
+export function nextPeriod(start: string, unit: AttendanceUnit): string {
   if (unit === "week") return addDays(start, 7);
   const next = toUtc(start);
   if (unit === "year") next.setUTCFullYear(next.getUTCFullYear() + 1);
   else next.setUTCMonth(next.getUTCMonth() + 1);
   return fromUtc(next);
+}
+
+/** Number of `unit` periods overlapping the inclusive local date range `[from, to]`. */
+export function countPeriods(from: string, to: string, unit: AttendanceUnit): number {
+  if (from > to) return 0;
+  const first = periodStart(from, unit);
+  const last = periodStart(to, unit);
+  let count = 0;
+  for (let start = first; start <= last; start = nextPeriod(start, unit)) {
+    count++;
+  }
+  return count;
 }
 
 export interface AttendanceSummary {

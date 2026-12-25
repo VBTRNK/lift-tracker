@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { AttendanceCard } from "@/components/attendance-card";
 import { BodyMetricsCard } from "@/components/body-metrics-card";
+import { ExportSection } from "@/components/export-section";
 import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
 import { PageShell } from "@/components/page-shell";
@@ -63,6 +64,7 @@ export default async function HistoryPage({
         workout={workout}
         showAll={showAll}
       />
+      <ExportSection />
       <HashScroll scrollKey={scrollKey} />
     </PageShell>
   );
