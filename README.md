@@ -35,24 +35,26 @@ AI-ready Markdown digest (30 days, 90 days or all history) or downloads a
 full JSON backup (routines, workouts and weigh-ins). Weight (`/weight`) takes
 a quick weigh-in (weight, waist or both, one per day, blank fields kept, or
 clear one field when both are stored) with the latest reading and 7-day
-average. The logger (`/workout`) shows each exercise's PR and Previous,
-prefills loads from the last time (each routine's first prescribed session
-starts blank), adds catalogue or custom exercises, moves them up or down,
-replaces one in place for that day only, keeps every edit on the device
-through a reload, runs rest and timed-hold timers and finishes idempotently,
-so a retried save is never stored twice and an unconfirmed one stays locked
-until the server answers. Home then shows the duration, sets and PRs, linking
-to the session, and when a preset gained exercises or working sets it offers
-an inline prompt to update that routine template (with one-tap Undo). A local
-script imports a Strong export (dry run by default).
-Everything runs behind email and password sign-in and a strict
-Content-Security-Policy; any account but the owner's sees "No access", and
-signing out hides every open page of that session at once, even without
-signal. Without signal the installed app still opens: Home and the logger
-work from a copy on the phone, made each time Home loads, and a finished
-workout waits there until `Try again` reaches the server. History, Weight and
-Routines need a connection. If the browser refuses to store a sign-out, the
-other open tabs hide at their next clear answer from the server.
+average. The logger (`/workout`) shows each exercise's PR and Previous (plus
+a terse advisory progression cue such as `Try 22 kg` or `Try +5 s` when every
+working set last time hit the top of the target range), prefills loads from
+the last time (each routine's first prescribed session starts blank), adds
+catalogue or custom exercises, moves them up or down, replaces one in place
+for that day only, keeps every edit on the device through a reload, runs rest
+and timed-hold timers and finishes idempotently, so a retried save is never
+stored twice and an unconfirmed one stays locked until the server answers.
+Home then shows the duration, sets and PRs, linking to the session, and when
+a preset gained exercises or working sets it offers an inline prompt to update
+that routine template (with one-tap Undo). A local script imports a Strong
+export (dry run by default). Everything runs behind email and password sign-in
+and a strict Content-Security-Policy; any account but the owner's sees "No
+access", and signing out hides every open page of that session at once, even
+without signal. Without signal the installed app still opens: Home and the
+logger work from a copy on the phone, made each time Home loads, and a
+finished workout waits there until `Try again` reaches the server. History,
+Weight and Routines need a connection. If the browser refuses to store a
+sign-out, the other open tabs hide at their next clear answer from the
+server.
 
 ## Local development
 

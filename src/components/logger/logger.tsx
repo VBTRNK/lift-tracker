@@ -33,6 +33,7 @@ import {
   type LocalSet,
 } from "@/domain/draft";
 import { formatElapsed } from "@/domain/format";
+import { progressionCue } from "@/domain/progression";
 import {
   createHoldTimer,
   holdDuration,
@@ -749,6 +750,7 @@ function Session({
             ) : null}
             <ExerciseCard
               entry={entry}
+              cue={progressionCue(draft.prefill, entry, summaries[entry.exercise_id]?.previous ?? null)}
               rows={rows[i] ?? []}
               summary={summaries[entry.exercise_id]}
               undo={undo}

@@ -193,7 +193,7 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
 `revision` added 2026-12-23 (#34); `substitute_for` added 2026-12-23 (#45);
 stored routine templates and widened `routine_key` added 2026-12-25 (#33);
-primary muscle-group mapping added 2026-12-26 (#36)
+primary muscle-group mapping and progression steps added 2026-12-26 (#36, #41)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -240,7 +240,12 @@ primary muscle-group mapping added 2026-12-26 (#36)
   no strength group and stays excluded from volume. Custom (`custom:`) and
   unmapped imported (`strong:`) exercises—including any unmapped imported
   cardio—fall under `Other` because unknown IDs count toward records by
-  default (`countsTowardRecords`). There is no "best three-set session" (D6).
+  default (`countsTowardRecords`). Every strength catalogue entry also carries
+  its fixed default `progression_step` (#41, Decision `6b-A`: `2 kg` for DB
+  presses, `1 kg` for DB lateral raise and curl, `5 kg` for leg press,
+  `2,5 kg` for machines/cables/weighted BW, `+5 s` for timed strength holds;
+  absent on `treadmill`, with custom fallbacks of `2,5 kg` / `+5 s`). There
+  is no "best three-set session" (D6).
 - Weight is nullable, waist too, but a `body_metrics` row needs one (D4).
 - Starting loads are typed once and never stored: the first A and first B
   start blank (D2). Routines hold targets, sets and rest only.
@@ -522,7 +527,7 @@ S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
 unstored drafts revised, and use without signal added, 2026-12-23 (#38);
 move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
-(#48).
+(#48); advisory progression cues added 2026-12-26 (#41).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -724,6 +729,24 @@ Applies ADR-007 and ADR-008.
   reloading ends it without filling anything. On completion it fills the
   seconds only if the field is still blank and never checks the set: Done and
   rest keep their existing rules.
+- Advisory progression cues (#41, `src/domain/progression.ts`, Decisions
+  `6a-A` and `6b-A`): expanded incomplete logger cards compute a single terse
+  header line directly under `PR · Previous` (`Try 22 kg`, `Try 52,5 kg`,
+  `Try BW +2,5 kg`, `Try BW`, `Try BW −5 kg`, or `Try +5 s`) purely from
+  `draft.prefill`, the card's `entry` and `summaries[entry.exercise_id]?.previous`
+  — zero new draft fields and zero `SNAPSHOT_VERSION` bump, so `/offline`
+  works identically. A cue appears only when `draft.prefill` is true (never on
+  a routine's first prescribed session, D2), `entry.target` is non-null with a
+  matching unit, `countsTowardRecords(entry.exercise_id)` holds, `previous`
+  has at least as many working sets as the card's non-warm-up row count (at
+  least `1`), every set in `previous` met or beat `entry.target.max`, and (for
+  load lifts) every previous set shared one known load (`loadKey` match; mixed
+  or missing imported loads stay silent). Assisted `bw_plus` (`weight_kg < 0`)
+  steps by `+5 kg` toward `0` and clamps at `0` (`BW`). The cue is strictly
+  advisory (never mutates prefill, `#29` cascade, 1-tap Done or rest timers)
+  and hides as soon as the card is complete, collapsed (`#28`), or working
+  set 1's valid load already exceeds `previous`'s load (or valid hold duration
+  already exceeds `previous`'s minimum hold).
 - Finish follows ADR-008. The frozen finish is sent only once the device
   has stored it; when storage refuses, nothing is sent and the owner
   chooses Try again (store, then send) or Back to editing. There is no

@@ -131,3 +131,35 @@ test("#36: every catalogue strength entry carries a valid muscle_group; only tre
   assert.equal(CATALOGUE.get("copenhagen_plank")?.muscle_group, "Core");
   assert.equal(CATALOGUE.get("adductor_squeeze")?.muscle_group, "Core");
 });
+
+test("#41: every catalogue strength entry carries its Decision 6b-A progression_step; treadmill has none", () => {
+  const expected: Record<string, number> = {
+    incline_db_press: 2,
+    seated_db_overhead_press: 2,
+    db_overhead_press: 2,
+    db_lateral_raise: 1,
+    db_bicep_curl: 1,
+    leg_press: 5,
+    pull_up: 2.5,
+    seated_leg_curl: 2.5,
+    triceps_extension: 2.5,
+    seated_calf_raise: 2.5,
+    seated_machine_row: 2.5,
+    chest_dip_machine: 2.5,
+    chest_dip_bw: 2.5,
+    standing_calf_raise: 2.5,
+    leg_press_calf_raise: 2.5,
+    weighted_decline_crunch: 2.5,
+    chest_dip_unconfirmed: 2.5,
+    copenhagen_plank: 5,
+    adductor_squeeze: 5,
+  };
+  for (const entry of CATALOGUE.values()) {
+    if (entry.in_records) {
+      assert.equal(entry.progression_step, expected[entry.id], `${entry.id} progression_step`);
+    } else {
+      assert.equal(entry.progression_step, undefined, `${entry.id} must not have progression_step`);
+    }
+  }
+  assert.equal(Object.keys(expected).length, [...CATALOGUE.values()].filter((e) => e.in_records).length);
+});
