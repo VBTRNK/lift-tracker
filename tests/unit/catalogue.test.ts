@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CATALOGUE, countsTowardRecords, exerciseLabel } from "../../src/domain/catalogue.ts";
+import { CATALOGUE, countsTowardRecords, exerciseLabel, MUSCLE_GROUPS } from "../../src/domain/catalogue.ts";
 import { exerciseIcon, ICONS } from "../../src/domain/exercise-icons.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { STRONG_LABELS } from "../../src/import/strong.ts";
@@ -109,4 +109,25 @@ test("#32: Workout A slot 6 uses leg_press_calf_raise while seated_calf_raise st
   const seated = CATALOGUE.get("seated_calf_raise");
   assert.ok(seated && !seated.historical);
   assert.equal(exerciseIcon("seated_calf_raise", "weight_reps"), "seated_calf");
+});
+
+test("#36: every catalogue strength entry carries a valid muscle_group; only treadmill is excluded", () => {
+  const validGroups = new Set<string>(MUSCLE_GROUPS);
+  const nonRecordIds: string[] = [];
+  for (const entry of CATALOGUE.values()) {
+    if (entry.in_records) {
+      assert.ok(
+        entry.muscle_group && validGroups.has(entry.muscle_group),
+        `${entry.id} must have a valid muscle_group`,
+      );
+    } else {
+      nonRecordIds.push(entry.id);
+      assert.equal(entry.muscle_group, undefined, `${entry.id} must not have a strength muscle_group`);
+    }
+  }
+  assert.deepEqual(nonRecordIds, ["treadmill"]);
+  assert.equal(CATALOGUE.get("treadmill")?.muscle_group, undefined);
+  assert.equal(CATALOGUE.get("chest_dip_unconfirmed")?.muscle_group, "Chest");
+  assert.equal(CATALOGUE.get("copenhagen_plank")?.muscle_group, "Core");
+  assert.equal(CATALOGUE.get("adductor_squeeze")?.muscle_group, "Core");
 });

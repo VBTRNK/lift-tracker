@@ -192,7 +192,8 @@ Date: 2026-12-18 (#1, owner's Decision 3: A). As `VBTRNK/tfh-admin` ADR-007.
 
 Date: 2026-12-18 (#7, owner's D2, D4, D5, D6); D5 settled 2026-12-20 (#39);
 `revision` added 2026-12-23 (#34); `substitute_for` added 2026-12-23 (#45);
-stored routine templates and widened `routine_key` added 2026-12-25 (#33)
+stored routine templates and widened `routine_key` added 2026-12-25 (#33);
+primary muscle-group mapping added 2026-12-26 (#36)
 
 - One `workouts` row per finished workout; `exercises` is jsonb, validated on
   the server (`src/domain/validate.ts`): ordered exercises with
@@ -230,7 +231,16 @@ stored routine templates and widened `routine_key` added 2026-12-25 (#33)
 - Records and Previous are derived from the full finished history on every
   read, never stored. Loads compare at hundredths with -0 as 0; a missing
   load, BW, added load and assistance are distinct. The timed treadmill
-  entry is cardio, outside records and volume. There is no "best three-set session" (D6).
+  entry is cardio, outside records and volume. Every strength entry in
+  `src/domain/catalogue.ts` (including historical `chest_dip_unconfirmed`)
+  maps to one primary `muscle_group` across 8 coarse anatomical groups
+  (`Chest`, `Back`, `Shoulders`, `Arms`, `Quads`, `Hamstrings`, `Calves`,
+  `Core`, with `Copenhagen plank` and `Adductor squeeze` under `Core`;
+  `1 working set = 1 set`), while `treadmill` (`in_records: false`) carries
+  no strength group and stays excluded from volume. Custom (`custom:`) and
+  unmapped imported (`strong:`) exercises—including any unmapped imported
+  cardio—fall under `Other` because unknown IDs count toward records by
+  default (`countsTowardRecords`). There is no "best three-set session" (D6).
 - Weight is nullable, waist too, but a `body_metrics` row needs one (D4).
 - Starting loads are typed once and never stored: the first A and first B
   start blank (D2). Routines hold targets, sets and rest only.
@@ -864,7 +874,8 @@ and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
-yearly attendance heatmap (#46) 2026-12-26.
+yearly attendance heatmap (#46) and weekly muscle-group volume (#36)
+2026-12-26.
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -884,7 +895,8 @@ Applies ADR-007, ADR-009 and ADR-013.
     screen when the history can't be read for the verified owner; `saved` and
     `rev` stay in the address there, so `Retry` brings back both the recap and
     any prompt.
-  - `/history`: Attendance (Week, Month, Year, Days), Body metrics (`#body-metrics`,
+  - `/history`: Attendance (Week, Month, Year, Days), Volume (This week,
+    Last week, 4w avg), Body metrics (`#body-metrics`,
     with the `Weight | Waist` trend visible directly above the
     swipe-to-delete list), and Lift progress & Workouts (`#history`).
     Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
@@ -948,6 +960,28 @@ Applies ADR-007, ADR-009 and ADR-013.
   steppers jumping between logged training days (using `aria-disabled` at
   boundaries so keyboard focus stays in the detail bar; defaulting to the
   latest logged training day in the window, or `today` when none exist).
+- Weekly volume by muscle group (#36, `src/domain/volume.ts`,
+  `src/components/volume-card.tsx`, `HorizontalBarChart` in
+  `src/components/charts.tsx`) sits directly under `Attendance` on
+  `/history`. The server pre-aggregates working sets (all workout sources,
+  deduplicated by workout ID, warm-ups and `!countsTowardRecords` entries
+  such as `treadmill` excluded, using the performed `entry.exercise_id`
+  rather than `substitute_for`, and excluding workouts dated after `today`)
+  into three `Europe/Amsterdam` Monday-week windows: `This week` (current
+  Mon–`today`), `Last week` (previous complete Mon–Sun), and `4w avg`
+  (trailing 28 calendar days ending `today`, divided by `4` and rounded to 1
+  decimal). A single terse caption line directly under the `Volume` header
+  names the active unit and date span (`Working sets · …` for weekly totals,
+  `Sets / week · …` for `4w avg`). `HorizontalBarChart` draws proportional
+  emerald horizontal SVG bars (`viewBox="0 0 360 ..."`, zero inline styles,
+  ADR-009) with fixed
+  anatomical group order (`Chest`, `Back`, `Shoulders`, `Arms`, `Quads`,
+  `Hamstrings`, `Calves`, `Core`), comma-decimal `tabular-nums` counts at
+  each bar's end, and a descriptive `aria-label` listing all shown groups;
+  `Other` (custom and unmapped `strong:` exercises, including any unmapped
+  imported cardio via `countsTowardRecords`) appends only when its count in
+  the active window is greater than zero. Empty windows show `"No working
+  sets in this window."` and never draw an empty axis.
 - A weigh-in names only the fields typed: the upsert on `(owner_id,
   logged_date)` updates those columns, so a blank field keeps that day's
   stored value and a date never gets a second row. Weight and waist take
