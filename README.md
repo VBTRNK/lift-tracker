@@ -32,7 +32,12 @@ one-rep max per workout (best reps or added load for bodyweight lifts, best
 seconds for holds) above a dated log linking back to each full session. A
 collapsed Export panel at the bottom of History copies or downloads an
 AI-ready Markdown digest (30 days, 90 days or all history) or downloads a
-full JSON backup (routines, workouts and weigh-ins). Weight (`/weight`) takes
+full JSON backup (routines, workouts and weigh-ins), and a quiet `Monthly
+report` link near the top of History opens an on-demand monthly report
+(`/history/report?month=YYYY-MM`) summarizing workouts, active days, working
+sets, PR highlights, improved lifts, less frequent or absent regular
+exercises, and mean weight and waist against the preceding month (labelling
+the current month `In progress`). Weight (`/weight`) takes
 a quick weigh-in (weight, waist or both, one per day, blank fields kept, or
 clear one field when both are stored) with the latest reading and 7-day
 average. The logger (`/workout`) shows each exercise's PR and Previous (plus
@@ -52,9 +57,9 @@ access", and signing out hides every open page of that session at once, even
 without signal. Without signal the installed app still opens: Home and the
 logger work from a copy on the phone, made each time Home loads, and a
 finished workout waits there until `Try again` reaches the server. History,
-Weight and Routines need a connection. If the browser refuses to store a
-sign-out, the other open tabs hide at their next clear answer from the
-server.
+Monthly report, Weight and Routines need a connection. If the browser refuses
+to store a sign-out, the other open tabs hide at their next clear answer from
+the server.
 
 ## Local development
 

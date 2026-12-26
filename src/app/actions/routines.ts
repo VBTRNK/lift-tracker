@@ -16,12 +16,13 @@ import {
 } from "@/lib/routines";
 import { writeRefusal, type Denied } from "@/lib/write-refusal";
 
-/** Every route whose server render reads routine templates (#33, W4-6, N5). */
+/** Every route whose server render reads routine templates (#33, #50, W4-6, N5). */
 function revalidateRoutineRoutes() {
   revalidatePath("/");
   revalidatePath("/routines");
   revalidatePath("/history");
   revalidatePath("/history/edit");
+  revalidatePath("/history/report");
   revalidatePath("/workout");
 }
 

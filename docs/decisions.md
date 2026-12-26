@@ -499,9 +499,9 @@ Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30);
   too, so the server refuses first.
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
-  pages (`/`, `/history`, `/history/edit`, `/routines`, `/weight` and
-  `/workout`) pre-check verified JWT claims with `getClaims()` (ADR-009) so
-  rejected or missing claims never reach the parallel
+  pages (`/`, `/history`, `/history/edit`, `/history/report`, `/routines`,
+  `/weight` and `/workout`) pre-check verified JWT claims with `getClaims()`
+  (ADR-009) so rejected or missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
   session, or fall back to `getUser()` on symmetric tokens). For verified
@@ -897,8 +897,8 @@ and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
-yearly attendance heatmap (#46) and weekly muscle-group volume (#36)
-2026-12-26.
+yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
+on-demand monthly training report (#50) 2026-12-26.
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -956,12 +956,12 @@ Applies ADR-007, ADR-009 and ADR-013.
     back. Custom workouts and imports show no change.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
-  revalidate `/`, `/history`, `/routines` and `/workout`; `saveWeighIn`,
-  `deleteWeighIn` and `clearWeighInMetric` (when `cleared` or `stale`)
-  revalidate `/weight` and `/history`; `saveRoutineTemplate`,
-  `deleteRoutineTemplate`, `reorderRoutines`, `restoreDefaultRoutine` and
-  `restoreDefaultRoutines` revalidate `/`, `/routines`, `/history`,
-  `/history/edit` and `/workout`.
+  revalidate `/`, `/history`, `/history/report`, `/routines` and `/workout`;
+  `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when `cleared` or
+  `stale`) revalidate `/weight`, `/history` and `/history/report`;
+  `saveRoutineTemplate`, `deleteRoutineTemplate`, `reorderRoutines`,
+  `restoreDefaultRoutine` and `restoreDefaultRoutines` revalidate `/`,
+  `/routines`, `/history`, `/history/edit`, `/history/report` and `/workout`.
 - Attendance counts every source (ADR-007's function) by Week, Month, Year
   or Days, switched on the device. Week, Month and Year show only the bar
   chart of the last 12 periods: empty ones read 0, and the current one is a
@@ -1098,3 +1098,47 @@ Applies ADR-007, ADR-009 and ADR-013.
   `routine_templates.revision`, `routine_templates.updated_at`). Temporary
   download `Blob` URLs revoke after 10 s or on unmount so mobile browsers
   never abort the download.
+- On-demand monthly training report (#50, `src/domain/monthly-report.ts`,
+  `/history/report?month=YYYY-MM`, live-only in `LIVE_ONLY`, reached from a
+  quiet `Monthly report` link near the top of `/history` without adding a
+  top-level tab): derived on read with no schema migration, isolating
+  body-metrics and routines read failures (`loadHistoryPageData` +
+  `loadRoutinesBestEffort`, falling back to `DEFAULT_ROUTINES`).
+  - Month boundaries use `Europe/Amsterdam` local calendar dates; invalid,
+    out-of-bounds or future `?month=` values fall back cleanly to the current
+    month, and URL-backed `← Prev` / `<select>` / `Next →` controls preserve
+    the inspected month across Back navigation from workout/exercise links.
+  - Strict temporal cutoff: workouts and body metrics dated after the target
+    month's end (`today` when the month is in progress) are excluded before
+    any calculation so past reports never change from later training or
+    weigh-ins. Exercise grouping follows the **current** routine templates.
+  - Partial-month comparison (Decision 7A): the current calendar month is
+    labelled `In progress`; count comparisons (workouts, active days, working
+    sets, PR count and regular-exercise frequency) compare against the same
+    elapsed day span of the preceding calendar month
+    (`01..min(todayDay, daysInPrevMonth)`), while peak lift performance and
+    body-metric averages compare against the full preceding month. Completed
+    past months compare full month vs full preceding month, handling year
+    rollover (`Jan` vs `Dec`).
+  - Overview workout counts match `attendance()`, and PR counts and
+    `★` highlights (linking to `/history?workout=<id>#workout-<id>`) match
+    `recaps()` over all workouts up to the cutoff date. Missing preceding-month
+    baselines omit deltas and distinguish missing comparisons from declines.
+  - Improved lifts compare record-eligible exercises logged in both the
+    target month and full preceding month (`e1rmPoints` for `weight_reps`,
+    `bodyweightPoints` weighted then BW for `bw_plus` per `#20`, best seconds
+    with matching timing for `duration`), linking to
+    `/history?exercise=<id>#history`.
+  - Less frequent or absent regular exercises map each working entry (ignoring
+    warm-up-only entries) to its canonical ID
+    `entry.substitute_for ?? entry.exercise_id`, partition exercises by
+    transitive closure over all slots of all current routines (counting each
+    workout at most once per group, labelled by the unique shared slot
+    `choice.label` or else the most-logged member's label), require `>= 3`
+    sessions in the preceding count-comparison window (`R2-N1`), and flag
+    only groups at `0` (absent) or `<= prevCount / 2`. Omitted when no
+    preceding-month baseline exists.
+  - Body metrics report rounded 1-decimal monthly means (`roundWeight`) for
+    weight and waist with deltas vs the full preceding month only when both
+    months have `>= 1` reading; missing weight shows `"No weight readings"`,
+    missing waist is omitted, and missing values never become `0`.

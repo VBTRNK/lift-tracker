@@ -498,6 +498,8 @@ test("only the app's own pages are accepted from the address", () => {
     ["#/history", "none", "/history"],
     ["#/history?exercise=custom%3Areps%3Ahipthrust", "none", "/history?exercise=custom%3Areps%3Ahipthrust"],
     ["#/history/edit?workout=x", "none", "/history/edit?workout=x"],
+    ["#/history/report", "none", "/history/report"],
+    ["#/history/report?month=2026-11", "none", "/history/report?month=2026-11"],
     ["#/routines", "none", "/routines"],
     ["#/weight", "none", "/weight"],
     ["#/login", "none", "/"],
