@@ -18,7 +18,8 @@ history. `/routines` creates, edits, reorders, toggles rotation on, resets
 (for built-in A and B), or deletes stored routine templates (exercises,
 variants, sets, optional targets and rest, with catalogue or custom
 exercises) without touching active drafts or past finished workouts. History
-(`/history`) counts attendance by week, month or year, shows Weight (7-day
+(`/history`) counts attendance by week, month, year or a 52-week daily
+heatmap, shows Weight (7-day
 rolling average) and Waist trends (30 days, 90 days, 6 months or everything)
 above the swipe-to-delete weigh-ins list, and lists finished workouts with
 duration (omitted on zero-length Strong imports), working sets, a star on

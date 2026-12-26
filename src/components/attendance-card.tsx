@@ -1,27 +1,45 @@
 "use client";
 
 import { useState } from "react";
+import { AttendanceHeatmap } from "@/components/attendance-heatmap";
 import { BarChart } from "@/components/charts";
+import { toggleButton } from "@/components/styles";
 import {
   ATTENDANCE_CHART_PERIODS,
   type AttendancePeriod,
   type AttendanceUnit,
 } from "@/domain/attendance";
 import { formatDay, formatDayYear, formatMonth, formatMonthShort } from "@/domain/format";
+import type { HeatmapDaySummary } from "@/domain/heatmap";
 
-const UNITS: readonly AttendanceUnit[] = ["week", "month", "year"];
+type AttendanceView = AttendanceUnit | "days";
+
+const VIEWS: readonly { id: AttendanceView; label: string }[] = [
+  { id: "week", label: "Week" },
+  { id: "month", label: "Month" },
+  { id: "year", label: "Year" },
+  { id: "days", label: "Days" },
+];
 
 const WORDS = {
-  week: { button: "Week", one: "week", many: "weeks", of: (start: string) => `Week of ${formatDayYear(start)}`, tick: formatDay },
-  month: { button: "Month", one: "month", many: "months", of: formatMonth, tick: formatMonthShort },
-  year: { button: "Year", one: "year", many: "years", of: (start: string) => start.slice(0, 4), tick: (start: string) => start.slice(0, 4) },
+  week: { one: "week", many: "weeks", of: (start: string) => `Week of ${formatDayYear(start)}`, tick: formatDay },
+  month: { one: "month", many: "months", of: formatMonth, tick: formatMonthShort },
+  year: { one: "year", many: "years", of: (start: string) => start.slice(0, 4), tick: (start: string) => start.slice(0, 4) },
 } as const;
 
-/** Attendance by week, month or year, near the top of Home (§4 "Attendance", ADR-015). */
-export function AttendanceCard({ periods }: { periods: Record<AttendanceUnit, AttendancePeriod[]> }) {
-  const [unit, setUnit] = useState<AttendanceUnit>("week");
-  const words = WORDS[unit];
-  const shown = periods[unit].slice(-ATTENDANCE_CHART_PERIODS);
+/** Attendance by week, month, year or rolling 52-week daily heatmap (§4, #46, ADR-015). */
+export function AttendanceCard({
+  periods,
+  today,
+  heatmapDays,
+}: {
+  periods: Record<AttendanceUnit, AttendancePeriod[]>;
+  today: string;
+  heatmapDays: readonly HeatmapDaySummary[];
+}) {
+  const [view, setView] = useState<AttendanceView>("week");
+  const hasHistory = periods.week.length > 0;
+  const shown = view === "days" ? [] : periods[view].slice(-ATTENDANCE_CHART_PERIODS);
   // Few bars all fit a label; more get one every third, counted from the newest.
   const tickEvery = shown.length <= 6 ? 1 : 3;
 
@@ -31,33 +49,35 @@ export function AttendanceCard({ periods }: { periods: Record<AttendanceUnit, At
         <h2 id="attendance-heading" className="text-lg font-semibold">
           Attendance
         </h2>
-        {shown.length === 0 ? null : (
+        {!hasHistory ? null : (
           <div role="group" aria-label="Count by" className="flex flex-wrap gap-1">
-            {UNITS.map((option) => (
+            {VIEWS.map((option) => (
               <button
-                key={option}
+                key={option.id}
                 type="button"
-                aria-pressed={unit === option}
-                onClick={() => setUnit(option)}
-                className="min-h-[44px] rounded-lg border border-neutral-400 px-3 font-medium aria-pressed:border-2 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:aria-pressed:border-emerald-400 dark:aria-pressed:bg-emerald-950"
+                aria-pressed={view === option.id}
+                onClick={() => setView(option.id)}
+                className={toggleButton}
               >
-                {WORDS[option].button}
+                {option.label}
               </button>
             ))}
           </div>
         )}
       </div>
-      {shown.length === 0 ? (
+      {!hasHistory ? (
         <p className="text-neutral-600 dark:text-neutral-400">Attendance appears here once you finish a workout.</p>
+      ) : view === "days" ? (
+        <AttendanceHeatmap days={heatmapDays} today={today} />
       ) : (
         <BarChart
-          label={`Workouts per ${words.one}, last ${shown.length} ${shown.length === 1 ? words.one : words.many}: ${shown
-            .map((period) => `${words.of(period.start)}, ${period.count}${period.partial ? " so far" : ""}`)
+          label={`Workouts per ${WORDS[view].one}, last ${shown.length} ${shown.length === 1 ? WORDS[view].one : WORDS[view].many}: ${shown
+            .map((period) => `${WORDS[view].of(period.start)}, ${period.count}${period.partial ? " so far" : ""}`)
             .join("; ")}`}
           bars={shown.map((period, i) => ({
             count: period.count,
             partial: period.partial,
-            tick: (shown.length - 1 - i) % tickEvery === 0 ? words.tick(period.start) : null,
+            tick: (shown.length - 1 - i) % tickEvery === 0 ? WORDS[view].tick(period.start) : null,
           }))}
         />
       )}
