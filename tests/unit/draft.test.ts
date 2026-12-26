@@ -10,6 +10,7 @@ import {
   buildSubmission,
   checkedRowProblems,
   createDraft,
+  customTemplate,
   discardedText,
   finishHint,
   isExerciseComplete,
@@ -29,7 +30,7 @@ import {
   type DraftAction,
   type LocalDraft,
 } from "../../src/domain/draft.ts";
-import { catalogueDefinition } from "../../src/domain/exercises.ts";
+import { catalogueDefinition, type ExerciseDefinition } from "../../src/domain/exercises.ts";
 import { formatClock, formatElapsed, formatTarget } from "../../src/domain/format.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { summarize } from "../../src/domain/summaries.ts";
@@ -169,7 +170,7 @@ test("T6: a 150 s rest locked for 45 s has 105 s left, recomputed from the store
     { type: "set_value", exercise: press.key, set: set.key, field: "reps", text: "10" },
     { type: "toggle_done", exercise: press.key, set: set.key },
   );
-  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key });
+  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key, exercise_id: "incline_db_press" });
   const reloaded = parseStoredDraft(JSON.stringify(state)) as LocalDraft;
   assert.equal(restRemaining(reloaded.timer!, T0 + 45_000), 105);
   assert.equal(restRemaining(reloaded.timer!, T0 + 200_000), 0, "clamped to zero");
@@ -231,6 +232,7 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     duration_sec: pull.rest_sec,
     exercise_label: "Pull-up",
     exercise_key: pull.key,
+    exercise_id: "pull_up",
   });
 
   // Ordinary corrections on an already-complete checked set—including clearing to blank or typing a
@@ -309,6 +311,7 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     duration_sec: curl.rest_sec,
     exercise_label: "Seated leg curl",
     exercise_key: entry(state, legCurl).key,
+    exercise_id: legCurl,
   });
 
   // Unmarking a checked incomplete warm-up waits until its missing field is entered.
@@ -1273,7 +1276,7 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     { type: "set_value", exercise: press.key, set: p1.key, field: "reps", text: "10" },
     [{ type: "toggle_done", exercise: press.key, set: p1.key }, T0],
   );
-  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key });
+  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key, exercise_id: "incline_db_press" });
 
   // 1. Active overshoot: +15 s 5 s into 150 s leaves 160 s -> display max rises to 160 so the next tick moves (159/160).
   const overshot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 5_000]);
@@ -1336,6 +1339,7 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     duration_sec: 180,
     exercise_label: "Incline DB press",
     exercise_key: press.key,
+    exercise_id: "incline_db_press",
   });
 
   // 6. parseStoredDraft rejects malformed timer bounds (non-positive duration_sec or non-finite values).
@@ -1424,6 +1428,10 @@ test("#76: a malformed or inconsistent timer key keeps the draft and countdown, 
     ["another card's key", { exercise_key: curl.key }],
     ["another card's label", { exercise_label: curl.label }],
     ["a key without a label", { exercise_label: undefined }],
+    ...[123, null, {}].map((id): [string, object] => [`ID ${JSON.stringify(id)}`, { exercise_id: id }]),
+    ["another card's ID", { exercise_id: legCurl }],
+    ["a key without an ID", { exercise_id: undefined }],
+    ["another card's key and label", { exercise_key: curl.key, exercise_label: curl.label }],
   ];
   for (const [name, timer] of cases) {
     const draft = stored(timer);
@@ -1441,6 +1449,55 @@ test("#76: a malformed or inconsistent timer key keeps the draft and countdown, 
   // A key that isn't text is dropped; the same draft with its own key still finds its card.
   assert.equal("exercise_key" in stored({ exercise_key: 123 })!.timer!, false);
   assert.equal(timerExercise(stored({})!)?.key, press.key);
+});
+
+test("#76: a shared label never lets a wrong key change another exercise's rest", () => {
+  const pairs: [ExerciseDefinition, ExerciseDefinition][] = [
+    [
+      { id: "custom:reps:boxmarch", label: "Box march", unit_label: "kg", metric_type: "weight_reps" },
+      { id: "custom:hold:boxmarch", label: "Box march", unit_label: "s", metric_type: "duration", timing: "single" },
+    ],
+    [
+      catalogueDefinition("incline_db_press")!,
+      { ...catalogueDefinition("incline_db_press")!, id: "strong:incline_db_press" },
+    ],
+  ];
+  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
+  for (const [first, other] of pairs) {
+    assert.equal(first.label, other.label);
+    let state = run(
+      createDraft(customTemplate("Test"), "44444444-4444-4444-8444-444444444444", new Date(T0).toISOString()),
+      { type: "add_exercise", exercise: first, previous: null },
+      { type: "add_exercise", exercise: other, previous: null },
+    );
+    const own = entry(state, first.id);
+    const wrong = entry(state, other.id);
+    state = run(state, { type: "add_set", exercise: own.key });
+    const [set] = entry(state, first.id).sets;
+    state = run(
+      state,
+      { type: "set_value", exercise: own.key, set: set.key, field: "weight", text: "20" },
+      { type: "set_value", exercise: own.key, set: set.key, field: "reps", text: "10" },
+      { type: "toggle_done", exercise: own.key, set: set.key },
+    );
+    const reload = (timer: object) => parseStoredDraft(JSON.stringify({ ...state, timer: { ...state.timer, ...timer } }))!;
+
+    const corrupted = reload({ exercise_key: wrong.key });
+    const adjusted = run(corrupted, plus);
+    assert.equal(adjusted.timer!.ends_at, state.timer!.ends_at + 15_000, `${other.id}: the countdown moves`);
+    assert.deepEqual(adjusted.exercises, state.exercises, `${other.id}: no rest changes`);
+    assert.equal(timerExercise(adjusted), null);
+
+    // The valid key changes its own card only, also once Undo brings it back after a reload.
+    const removed = run(reload({}), { type: "remove_exercise", exercise: own.key });
+    const back = run(parseStoredDraft(JSON.stringify(removed))!, { type: "undo" });
+    for (const valid of [reload({}), back]) {
+      const next = run(valid, plus);
+      assert.equal(timerExercise(next)?.exercise_id, first.id);
+      assert.equal(entry(next, first.id).rest_sec, own.rest_sec + 15);
+      assert.equal(entry(next, other.id).rest_sec, wrong.rest_sec);
+    }
+  }
 });
 
 test("#76: after Undo of Remove or Replace, also across a reload, the bar changes its own card again", () => {

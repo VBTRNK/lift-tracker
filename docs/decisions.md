@@ -712,9 +712,10 @@ Applies ADR-007 and ADR-008.
   checked again). The bar's ±15 s move the time left and, like the card's, the
   rest of the exercise that started it, for its next sets and later workouts
   (#76). When that card can't be identified (removed, replaced, or a stored
-  key that is malformed or disagrees with the countdown's label), only the
-  countdown moves and the draft still opens. At zero it vibrates once if the
-  page is visible; nothing rings on a locked screen.
+  key that is malformed or disagrees with the countdown's exercise ID or
+  label), only the countdown moves and the draft still opens. The ID is
+  needed because two exercises can share a label. At zero it vibrates once if
+  the page is visible; nothing rings on a locked screen.
 - Timed holds (#48, `src/domain/hold-timer.ts`) offer a `▶` button in the
   empty load column of each unchecked timed row, using the typed seconds or
   the exercise's target minimum when blank. `▶` is off when the seconds are

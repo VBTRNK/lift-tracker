@@ -107,6 +107,8 @@ export interface RestTimer {
   exercise_label?: string;
   /** Its card, whose rest the bar's ±15 s also change (#76); absent on older drafts. */
   exercise_key?: string;
+  /** That card's exercise: a label can name several, so only the ID confirms the key. */
+  exercise_id?: string;
 }
 
 export type LocalDraft = WorkoutOrigin & {
@@ -856,14 +858,14 @@ export function finishHint(doneSets: number): string {
 
 /**
  * The card whose set started the countdown, for the bar's ±15 s (#76); null
- * when it is gone or its key and label don't agree, so no other exercise's
- * rest changes. Checked on use: Undo can bring a removed card back.
+ * when it is gone or its key, exercise ID and label don't agree, so no other
+ * exercise's rest changes. Checked on use: Undo can bring a removed card back.
  */
 export function timerExercise(draft: LocalDraft): LocalExercise | null {
   const { timer } = draft;
   if (timer?.exercise_key === undefined) return null;
   const entry = draft.exercises.find((e) => e.key === timer.exercise_key);
-  return entry && entry.label === timer.exercise_label ? entry : null;
+  return entry && entry.exercise_id === timer.exercise_id && entry.label === timer.exercise_label ? entry : null;
 }
 
 /** Seconds left, clamped to zero. */
@@ -1197,6 +1199,7 @@ function updateSetAndTimer(
         duration_sec: nextEntry.rest_sec,
         exercise_label: nextEntry.label,
         exercise_key: nextEntry.key,
+        exercise_id: nextEntry.exercise_id,
       }
     : null;
   return { ...nextDraft, timer };
@@ -1676,10 +1679,11 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     rev: typeof value.rev === "number" ? value.rev : 0,
     undo: value.undo === undefined ? null : (value.undo as Removal | null),
   };
-  // A key that isn't text only loses the link to its card: the workout and countdown stay (#76).
-  if (draft.timer && typeof draft.timer.exercise_key !== "string") {
+  // A key or ID that isn't text only loses the link to its card: the workout and countdown stay (#76).
+  if (draft.timer && (typeof draft.timer.exercise_key !== "string" || typeof draft.timer.exercise_id !== "string")) {
     draft.timer = { ...draft.timer };
     delete draft.timer.exercise_key;
+    delete draft.timer.exercise_id;
   }
   const rawTemplateRev = value.template_revision;
   if (
