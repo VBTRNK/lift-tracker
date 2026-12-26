@@ -168,6 +168,7 @@ function ColumnLabels({ entry }: { entry: LocalExercise }) {
 
 export function ExerciseCard({
   entry,
+  cue,
   rows,
   summary,
   undo,
@@ -189,6 +190,7 @@ export function ExerciseCard({
   onToggleCollapsed,
 }: {
   entry: LocalExercise;
+  cue: string | null;
   rows: (RowComparison | null)[];
   summary: ExerciseSummary | undefined;
   undo: Removal | null;
@@ -299,6 +301,9 @@ export function ExerciseCard({
                 {targetSpan}
               </h2>
               <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+              {cue ? (
+                <p className="text-sm font-medium tabular-nums text-emerald-800 dark:text-emerald-300">{cue}</p>
+              ) : null}
             </div>
             <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
           </div>
