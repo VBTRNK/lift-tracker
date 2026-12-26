@@ -5,7 +5,9 @@ import { BodyMetricsCard } from "@/components/body-metrics-card";
 import { ExportSection } from "@/components/export-section";
 import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
+import { NavLink } from "@/components/nav-link";
 import { PageShell } from "@/components/page-shell";
+import { buttonQuiet } from "@/components/styles";
 import { VolumeCard } from "@/components/volume-card";
 import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
 import { summarizeHeatmapDays } from "@/domain/heatmap";
@@ -58,6 +60,11 @@ export default async function HistoryPage({
 
   return (
     <PageShell sessionId={read.sessionId} activeTab="history">
+      <div className="-my-2 flex items-center justify-end">
+        <NavLink href="/history/report" pendingLabel="Opening report…" className={`${buttonQuiet} -mr-3`}>
+          Monthly report
+        </NavLink>
+      </div>
       <AttendanceCard
         periods={{
           week: attendance(history.workouts, "week", now).slice(-ATTENDANCE_CHART_PERIODS),

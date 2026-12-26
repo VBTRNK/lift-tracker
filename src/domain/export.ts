@@ -9,9 +9,10 @@ import {
   formatDuration,
   formatLoadWithUnit,
   formatSet,
+  formatSignedDelta,
   formatTarget,
 } from "./format.ts";
-import { compareByStart } from "./history.ts";
+import { deduplicateWorkouts } from "./history.ts";
 import {
   beatsBodyweightSet,
   bodyweightPoints,
@@ -124,18 +125,6 @@ function projectBodyMetric(metric: BodyMetric): BodyMetric {
   };
 }
 
-function deduplicateWorkouts(workouts: readonly Workout[]): Workout[] {
-  const ordered = [...workouts].sort(compareByStart);
-  const seen = new Set<string>();
-  const unique: Workout[] = [];
-  for (const workout of ordered) {
-    if (seen.has(workout.id)) continue;
-    seen.add(workout.id);
-    unique.push(workout);
-  }
-  return unique;
-}
-
 function sortMetrics(metrics: readonly BodyMetric[]): BodyMetric[] {
   return [...metrics].sort((a, b) =>
     a.logged_date < b.logged_date ? -1 : a.logged_date > b.logged_date ? 1 : 0,
@@ -172,13 +161,6 @@ export function formatJsonBackup(
   routines: readonly Routine[] = DEFAULT_ROUTINE_LIST,
 ): string {
   return `${JSON.stringify(buildJsonBackup(workouts, bodyMetrics, now, routines), null, 2)}\n`;
-}
-
-function formatSignedDelta(delta: number, unit: string): string {
-  const rounded = roundWeight(delta);
-  if (rounded === 0) return `0 ${unit}`;
-  const sign = rounded > 0 ? "+" : "−";
-  return `${sign}${formatDecimal(Math.abs(rounded))} ${unit}`;
 }
 
 function formatKgOneDecimal(value: number): string {
@@ -304,7 +286,7 @@ function formatBodyMetricsSection(
       const firstAvg = trend[0];
       const lastAvg = trend[trend.length - 1];
       if (firstAvg.date < lastAvg.date) {
-        const delta = roundWeight(lastAvg.average) - roundWeight(firstAvg.average);
+        const delta = roundWeight(roundWeight(lastAvg.average) - roundWeight(firstAvg.average));
         lines.push(
           `- 7-day average trend: ${formatKgOneDecimal(firstAvg.average)} (${firstAvg.date}) → ${formatKgOneDecimal(lastAvg.average)} (${lastAvg.date}), ${formatSignedDelta(delta, "kg")}`,
         );
@@ -316,7 +298,7 @@ function formatBodyMetricsSection(
     if (windowWeights.length >= 2) {
       const first = windowWeights[0];
       const last = windowWeights[windowWeights.length - 1];
-      const delta = roundWeight(last.weight_kg) - roundWeight(first.weight_kg);
+      const delta = roundWeight(roundWeight(last.weight_kg) - roundWeight(first.weight_kg));
       lines.push(
         `- Weight change in range: ${formatSignedDelta(delta, "kg")} (${formatKgOneDecimal(first.weight_kg)} on ${first.logged_date} → ${formatKgOneDecimal(last.weight_kg)} on ${last.logged_date})`,
       );
@@ -329,7 +311,7 @@ function formatBodyMetricsSection(
     if (windowWaists.length >= 2) {
       const first = windowWaists[0];
       const last = windowWaists[windowWaists.length - 1];
-      const delta = roundWeight(last.waist_cm) - roundWeight(first.waist_cm);
+      const delta = roundWeight(roundWeight(last.waist_cm) - roundWeight(first.waist_cm));
       lines.push(
         `- Waist change in range: ${formatSignedDelta(delta, "cm")} (${formatDecimal(first.waist_cm)} cm on ${first.logged_date} → ${formatDecimal(last.waist_cm)} cm on ${last.logged_date})`,
       );

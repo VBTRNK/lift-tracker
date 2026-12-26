@@ -22,6 +22,21 @@ export function compareByStart(
   );
 }
 
+/** Sorts workouts oldest first and keeps the first occurrence of each distinct ID. */
+export function deduplicateWorkouts<T extends Pick<Workout, "id" | "started_at">>(
+  workouts: readonly T[],
+): T[] {
+  const ordered = [...workouts].sort(compareByStart);
+  const seen = new Set<string>();
+  const unique: T[] = [];
+  for (const workout of ordered) {
+    if (seen.has(workout.id)) continue;
+    seen.add(workout.id);
+    unique.push(workout);
+  }
+  return unique;
+}
+
 /**
  * The working sets of one exercise in one workout, in the exercise's overall
  * working order: repeated instances continue the numbering in display order,

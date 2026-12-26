@@ -25,6 +25,12 @@ export function editHref(workoutId: string): string {
   return `/history/edit?${new URLSearchParams({ workout: workoutId }).toString()}`;
 }
 
+/** The on-demand monthly training report (#50, W4-18). */
+export function reportHref(month?: string): string {
+  if (!month) return "/history/report";
+  return `/history/report?${new URLSearchParams({ month }).toString()}`;
+}
+
 /**
  * Extracts the DOM element ID from a URL hash fragment (`#history` -> `"history"`,
  * `#workout-abc` -> `"workout-abc"`). Safely decodes percent-encoding and

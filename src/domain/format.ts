@@ -13,6 +13,14 @@ export function formatDecimal(value: number): string {
   return String(toHundredths(value)).replace(".", ",");
 }
 
+/** Signed delta with comma decimals and true minus sign: "+2,5 kg", "−0,6 kg", "0 kg". */
+export function formatSignedDelta(delta: number, unit: string): string {
+  const value = toHundredths(delta);
+  if (value === 0) return `0 ${unit}`;
+  const sign = value > 0 ? "+" : "−";
+  return `${sign}${formatDecimal(Math.abs(value))} ${unit}`;
+}
+
 /** A load as a short label: "26", "BW", "BW +2,5", "BW −10", "–" when missing. */
 export function formatLoad(metric: MetricType, weightKg: number | null): string {
   if (weightKg === null) return metric === "bw_plus" ? "BW ?" : "–";
