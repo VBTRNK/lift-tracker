@@ -15,12 +15,20 @@ export type ExerciseChange =
   | { kind: "seconds"; by: number; per_side: boolean }
   | { kind: "load"; by: number };
 
+/** An exercise's place in the workout, counted from 1, now and last time. */
+export interface LaterPlace {
+  place: number;
+  was: number;
+}
+
 export interface Recap {
   working_sets: number;
   /** New PRs: per exercise and load, the one best set that beat every earlier workout. */
   prs: ReadonlySet<LoggedSet>;
   /** Keyed by the exercise's first entry; exercises without a fair comparison are left out. */
   changes: ReadonlyMap<ExerciseEntry, ExerciseChange>;
+  /** The changes whose exercise came later than last time (#77), under the same keys. */
+  later: ReadonlyMap<ExerciseEntry, LaterPlace>;
 }
 
 function sum(values: readonly number[]): number {
@@ -73,6 +81,11 @@ function changeBetween(
   return loads.every((load, i) => toHundredths(load - oldLoads[i]) === by) ? { kind: "load", by } : null;
 }
 
+/** Where an exercise first comes in a workout, counted from 1. */
+function placeOf(id: string, workout: HomeWorkoutSummary): number {
+  return workout.exercises.findIndex((entry) => entry.exercise_id === id) + 1;
+}
+
 /** The sets that get the star, by the logger's own PR rules (`liveFeedback`). */
 function prSets(workout: HomeWorkoutSummary, records: ReadonlyMap<string, ExerciseRecords>): Set<LoggedSet> {
   const feedback = liveFeedback(
@@ -110,17 +123,22 @@ export function recaps(history: readonly HomeWorkoutSummary[]): Map<string, Reca
     for (const workout of together) {
       const previous = workout.source === "preset" ? lastOf.get(workout.routine_key) : undefined;
       const changes = new Map<ExerciseEntry, ExerciseChange>();
+      const later = new Map<ExerciseEntry, LaterPlace>();
       for (const id of new Set(previous ? workout.exercises.map((entry) => entry.exercise_id) : [])) {
         const [before, now] = [previous!, workout].map((one) =>
           one.exercises.filter((entry) => entry.exercise_id === id),
         );
         const change = changeBetween(id, before, now);
-        if (change) changes.set(now[0], change);
+        if (!change) continue;
+        changes.set(now[0], change);
+        const [was, place] = [placeOf(id, previous!), placeOf(id, workout)];
+        if (place > was) later.set(now[0], { place, was });
       }
       result.set(workout.id, {
         working_sets: sum(workout.exercises.map((entry) => entry.sets.filter((set) => !set.is_warmup).length)),
         prs: prSets(workout, records),
         changes,
+        later,
       });
     }
 
@@ -164,4 +182,14 @@ export function formatChange(change: ExerciseChange): string {
   if (change.kind === "reps") return `${amount} ${size === 1 ? "rep" : "reps"}`;
   if (change.kind === "seconds") return `${amount} ${change.per_side ? "s/side" : "s"}`;
   return `${amount} kg`;
+}
+
+function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  return `${n}${(teen ? undefined : ["th", "st", "nd", "rd"][n % 10]) ?? "th"}`;
+}
+
+/** "4th, was 1st": context for a change, never its cause. */
+export function formatLater({ place, was }: LaterPlace): string {
+  return `${ordinal(place)}, was ${ordinal(was)}`;
 }

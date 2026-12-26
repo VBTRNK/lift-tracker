@@ -6,7 +6,7 @@ import { RepeatWorkout } from "@/components/repeat-workout";
 import { buttonQuiet, buttonSecondary } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
 import { formatDate, formatDuration, formatSet } from "@/domain/format";
-import { formatChange, recaps, setsText } from "@/domain/recap";
+import { formatChange, formatLater, recaps, setsText } from "@/domain/recap";
 import type { ExerciseEntry, LoggedSet, Workout } from "@/domain/types";
 import {
   editHref,
@@ -93,6 +93,7 @@ export function HistoryList({
                     <ul className="flex flex-col gap-2">
                       {workout.exercises.map((entry, i) => {
                         const change = recap.changes.get(entry);
+                        const later = recap.later.get(entry);
                         return (
                           <li key={i}>
                             <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -100,6 +101,7 @@ export function HistoryList({
                               {change ? (
                                 <span className="text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
                                   {formatChange(change)}
+                                  {later ? ` · ${formatLater(later)}` : ""}
                                 </span>
                               ) : null}
                             </p>

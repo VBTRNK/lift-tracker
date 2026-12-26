@@ -158,6 +158,7 @@ test("#37: digest formats bodyweight, timed, cardio, notes, and zero-length Stro
 
   // Routines header included with targets and base rest.
   assert.match(digest, /## Routines/);
+  assert.match(digest, /## Workouts\n\nExercises are listed in the order of the workout\.\n\n### /);
   assert.match(digest, /- Incline DB press: 3 × 8–10, rest 2:30/);
   assert.match(digest, /- Copenhagen plank \/ Adductor squeeze \(finisher\): 1 × 15–20s, rest 1:30/);
 
