@@ -7,6 +7,7 @@ import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
 import { PageShell } from "@/components/page-shell";
 import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
+import { summarizeHeatmapDays } from "@/domain/heatmap";
 import { readAsOwner } from "@/lib/access";
 import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
 import { loadRoutinesBestEffort } from "@/lib/routines";
@@ -18,10 +19,10 @@ function param(value: string | string[] | undefined): string | null {
 }
 
 /**
- * History & Trends (#16, ADR-015): Attendance (Week/Month/Year), Body metrics
- * (trend directly visible + swipe-to-delete list), and Lift progress &
- * Workouts. `loadHistoryPageData` isolates body-metrics read failures from
- * workouts and auth.
+ * History & Trends (#16, #46, ADR-015): Attendance (Week/Month/Year/Days),
+ * Body metrics (trend directly visible + swipe-to-delete list), and Lift
+ * progress & Workouts. `loadHistoryPageData` isolates body-metrics read
+ * failures from workouts and auth.
  */
 export default async function HistoryPage({
   searchParams,
@@ -47,6 +48,7 @@ export default async function HistoryPage({
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const now = new Date();
+  const today = localDate(now);
   const exercise = param(params.exercise);
   const workout = param(params.workout);
   const showAll = params.history === "all";
@@ -60,8 +62,10 @@ export default async function HistoryPage({
           month: attendance(history.workouts, "month", now).slice(-ATTENDANCE_CHART_PERIODS),
           year: attendance(history.workouts, "year", now).slice(-ATTENDANCE_CHART_PERIODS),
         }}
+        today={today}
+        heatmapDays={summarizeHeatmapDays(history.workouts, now)}
       />
-      <BodyMetricsCard today={localDate(now)} metrics={metrics.ok ? metrics.rows : null} />
+      <BodyMetricsCard today={today} metrics={metrics.ok ? metrics.rows : null} />
       <HistorySection
         userId={read.userId}
         workouts={history.workouts}

@@ -863,7 +863,8 @@ revised 2026-12-19 by the owner (#7, S7; the graph per #15); screen split
 and history links revised 2026-12-20 (#16, F14); waist trend and clearing
 one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
-recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25.
+recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
+yearly attendance heatmap (#46) 2026-12-26.
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -883,7 +884,7 @@ Applies ADR-007, ADR-009 and ADR-013.
     screen when the history can't be read for the verified owner; `saved` and
     `rev` stay in the address there, so `Retry` brings back both the recap and
     any prompt.
-  - `/history`: Attendance (Week, Month, Year), Body metrics (`#body-metrics`,
+  - `/history`: Attendance (Week, Month, Year, Days), Body metrics (`#body-metrics`,
     with the `Weight | Waist` trend visible directly above the
     swipe-to-delete list), and Lift progress & Workouts (`#history`).
     Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
@@ -926,11 +927,27 @@ Applies ADR-007, ADR-009 and ADR-013.
   `deleteRoutineTemplate`, `reorderRoutines`, `restoreDefaultRoutine` and
   `restoreDefaultRoutines` revalidate `/`, `/routines`, `/history`,
   `/history/edit` and `/workout`.
-- Attendance counts every source (ADR-007's function) by Week, Month or
-  Year, switched on the device. Only the chart shows: the last 12 periods,
-  empty ones read 0, and the current one is a dashed bar (its text label
-  says "so far"). The domain still totals complete periods
-  (`summarizeAttendance`), for T2, but the screen shows no summary or list.
+- Attendance counts every source (ADR-007's function) by Week, Month, Year
+  or Days, switched on the device. Week, Month and Year show only the bar
+  chart of the last 12 periods: empty ones read 0, and the current one is a
+  dashed bar (its text label says "so far"). The domain still totals complete
+  periods (`summarizeAttendance`), for T2, but the bar views show no summary
+  or list. Days (#46, `src/domain/heatmap.ts`, `src/components/attendance-heatmap.tsx`)
+  renders a rolling 52-week (`364`-day) Monday-to-Sunday daily SVG heatmap
+  ending with the current week in `Europe/Amsterdam` (51 full prior weeks plus
+  the current week; no calendar-year picker and no streak counters). The server
+  projects only compact per-day `{ date, workouts: { id, title }[] }` summaries
+  for `[startDate, today]` (deduplicated by workout ID and covering all sources
+  so daily counts reconcile with `attendance()`); intensity encodes `0`, `1`,
+  and `2+` workouts per day, while cells strictly after `today` draw as dashed
+  outlines (`future`, never counted as workouts or missed days). Tapping the
+  SVG maps pointer coordinates via `getBoundingClientRect()` to select any
+  cell, highlights it with a high-contrast ring, and updates the detail bar
+  below with the date, status/count, and `SafeLink` session links to
+  `/history?workout=<id>#workout-<id>` alongside `←` / `→` (`>= 44 px`)
+  steppers jumping between logged training days (using `aria-disabled` at
+  boundaries so keyboard focus stays in the detail bar; defaulting to the
+  latest logged training day in the window, or `today` when none exist).
 - A weigh-in names only the fields typed: the upsert on `(owner_id,
   logged_date)` updates those columns, so a blank field keeps that day's
   stored value and a date never gets a second row. Weight and waist take
