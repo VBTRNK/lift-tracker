@@ -55,9 +55,24 @@ export function legacyHistoryRedirect(
   return historyHref({ exercise, all: showAll });
 }
 
-/** Home, right after a finish the server confirmed (F14, #44). */
-export function savedHref(workoutId: string): string {
-  return `/?${new URLSearchParams({ saved: workoutId }).toString()}`;
+/** Home, right after a finish the server confirmed (F14, #44, #33 W4-10). */
+export function savedHref(workoutId: string, templateRevision?: number): string {
+  const query = new URLSearchParams({ saved: workoutId });
+  if (
+    typeof templateRevision === "number" &&
+    Number.isSafeInteger(templateRevision) &&
+    templateRevision >= 0
+  ) {
+    query.set("rev", String(templateRevision));
+  }
+  return `/?${query.toString()}`;
+}
+
+/** Parses `?rev=<n>` carried from a preset finish into a non-negative integer, else null (#33 W4-9). */
+export function parseSavedRev(raw: string | string[] | undefined): number | null {
+  if (typeof raw !== "string" || !/^(0|[1-9]\d*)$/.test(raw)) return null;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 /** True when the URL's query string names a workout just saved (F14, #44). */
@@ -66,8 +81,8 @@ export function hasSavedParam(search: string): boolean {
 }
 
 /**
- * Removes only `saved` from the URL when it is present, preserving any other
- * query parameters and hash fragment (F14). Returns null when unchanged.
+ * Removes `saved` and `rev` from the URL when either is present, preserving any
+ * other query parameters and hash fragment (F14, #33 W4-10). Returns null when unchanged.
  */
 export function stripSavedParam(
   pathname: string,
@@ -75,8 +90,9 @@ export function stripSavedParam(
   hash: string,
 ): string | null {
   const query = new URLSearchParams(search);
-  if (!query.has("saved")) return null;
+  if (!query.has("saved") && !query.has("rev")) return null;
   query.delete("saved");
+  query.delete("rev");
   const nextSearch = query.toString();
   return `${pathname}${nextSearch ? `?${nextSearch}` : ""}${hash}`;
 }

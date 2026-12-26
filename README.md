@@ -40,7 +40,9 @@ replaces one in place for that day only, keeps every edit on the device
 through a reload, runs rest and timed-hold timers and finishes idempotently,
 so a retried save is never stored twice and an unconfirmed one stays locked
 until the server answers. Home then shows the duration, sets and PRs, linking
-to the session. A local script imports a Strong export (dry run by default).
+to the session, and when a preset gained exercises or working sets it offers
+an inline prompt to update that routine template (with one-tap Undo). A local
+script imports a Strong export (dry run by default).
 Everything runs behind email and password sign-in and a strict
 Content-Security-Policy; any account but the owner's sees "No access", and
 signing out hides every open page of that session at once, even without

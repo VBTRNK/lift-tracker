@@ -25,6 +25,7 @@ import { RetryButton } from "@/components/retry-button";
 import { SavedBanner } from "@/components/saved-banner";
 import { useSession } from "@/components/session-gate";
 import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
+import { TemplateUpdatePrompt } from "@/components/template-update-prompt";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { editDraft, HANDOVER_PATIENCE_MS } from "@/lib/draft-editor";
 import {
@@ -37,6 +38,7 @@ import {
   type DraftRead,
 } from "@/lib/draft-storage";
 import { hasSavedParam, stripSavedParam } from "@/lib/history-navigation";
+import type { TemplateUpdatePromptData } from "@/lib/routines";
 
 interface Props {
   userId: string;
@@ -51,6 +53,8 @@ interface Props {
   routinesError?: boolean;
   /** The workout `?saved=` names; absent when it wasn't found, and on `/offline`. */
   recap?: { id: string; text: string } | null;
+  /** Post-workout template update prompt for live `/` only; absent on `/offline` (#33 W4-10). */
+  templatePrompt?: TemplateUpdatePromptData | null;
 }
 
 /**
@@ -90,6 +94,7 @@ function Primary({
   invalidRoutines = [],
   routinesError = false,
   recap = null,
+  templatePrompt = null,
 }: Props) {
   const router = useRouter();
   const go = useGo();
@@ -97,11 +102,13 @@ function Primary({
   const session = useSession();
   const searchParams = useSearchParams();
   // Latch one-shot save confirmation only when arriving with ?saved=<id> in the
-  // actual URL, then strip only `saved` via replaceState so reload and
-  // Back/Forward do not replay the banner (F14). On `/offline` it is in the
-  // hash: the save was confirmed, and then Home didn't load.
+  // actual URL, then strip `saved` and `rev` via replaceState so reload and
+  // Back/Forward do not replay the banner or prompt (F14, #33 W4-10). On `/offline`
+  // it is in the hash: the save was confirmed, and then Home didn't load.
   const [saved] = useState(() =>
-    hasSavedParam(offline ? (window.location.hash.split("?")[1] ?? "") : searchParams.toString()) ? { recap } : null,
+    hasSavedParam(offline ? (window.location.hash.split("?")[1] ?? "") : searchParams.toString())
+      ? { recap, templatePrompt: offline ? null : templatePrompt }
+      : null,
   );
   const [read, setRead] = useState<DraftRead>(() => readDraft(userId));
   /** From the first tap on Discard until it is confirmed or cancelled. */
@@ -126,7 +133,10 @@ function Primary({
       window.location.hash,
     );
     if (nextUrl !== null) {
-      window.history.replaceState(window.history.state, "", nextUrl);
+      // Pass `null`, not `window.history.state`: Next.js skips syncing its
+      // router `canonicalUrl` when `state.__NA` is already set, which would
+      // restore `?saved=&rev=` after a Server Action revalidates `/`.
+      window.history.replaceState(null, "", nextUrl);
     }
   }, [go, offline]);
 
@@ -332,7 +342,14 @@ function Primary({
         {suggestedRoutine ? `Next: ${suggestedRoutine.title}` : "Choose a workout"}
       </h2>
       {noticeBlock}
-      {saved ? <SavedBanner recap={saved.recap} /> : null}
+      {saved ? (
+        <div className="flex flex-col gap-2">
+          <SavedBanner recap={saved.recap} />
+          {!offline && saved.templatePrompt ? (
+            <TemplateUpdatePrompt prompt={saved.templatePrompt} />
+          ) : null}
+        </div>
+      ) : null}
       {starting ? (
         <>
           <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">

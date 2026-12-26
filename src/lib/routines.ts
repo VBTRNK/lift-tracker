@@ -11,6 +11,8 @@ import {
   type Routine,
   type RoutineSlot,
 } from "../domain/routines.ts";
+import { diffWorkoutAgainstTemplate } from "../domain/template-diff.ts";
+import type { HomeWorkoutSummary, RoutineKey } from "../domain/types.ts";
 import { isValidRoutineKey } from "../domain/validate.ts";
 import {
   compareRoutines,
@@ -213,6 +215,48 @@ export function routinesForExport(read: RoutinesRead): { ok: true; routines: Rou
     routines.push(item.routine);
   }
   return { ok: true, routines: sortRoutines(routines) };
+}
+
+/** Serializable data for Home's inline post-workout template update prompt (#33, W4-9, W4-10). */
+export interface TemplateUpdatePromptData {
+  routineKey: RoutineKey;
+  title: string;
+  revision: number;
+  summary: string[];
+  previousTemplate: Routine;
+  nextTemplate: Routine;
+}
+
+/**
+ * Resolves the post-workout template update prompt for live `/` (W4-9, R1-1,
+ * R1-3, Decision 8A as amended in Rev 4). Runs only when `?saved=<id>&rev=<n>`
+ * names a finished preset whose routine read `ok` at the exact same revision `n`
+ * and whose working structure added exercises or increased working sets.
+ */
+export function resolveTemplatePrompt(
+  history: readonly HomeWorkoutSummary[],
+  savedId: string,
+  savedRev: number | null,
+  routines: RoutinesRead,
+): TemplateUpdatePromptData | null {
+  if (savedId === "" || savedRev === null || routines.status !== "ok") return null;
+  const workout = history.find((row) => row.id === savedId);
+  if (!workout || workout.source !== "preset") return null;
+  const item = routines.items.find(
+    (one): one is Extract<RoutineReadItem, { status: "ok" }> =>
+      one.status === "ok" && one.routine.key === workout.routine_key,
+  );
+  if (!item || item.revision !== savedRev) return null;
+  const diff = diffWorkoutAgainstTemplate(workout, item.routine);
+  if (!diff) return null;
+  return {
+    routineKey: item.routine.key,
+    title: item.routine.title,
+    revision: item.revision,
+    summary: diff.summary,
+    previousTemplate: item.routine,
+    nextTemplate: diff.nextTemplate,
+  };
 }
 
 // ---------------------------------------------------------------------------

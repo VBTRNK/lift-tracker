@@ -6,9 +6,14 @@ import { PageShell } from "@/components/page-shell";
 import { savedRecap } from "@/domain/recap";
 import { readAsOwner } from "@/lib/access";
 import { loadHomeWorkouts } from "@/lib/history";
-import { legacyHistoryRedirect } from "@/lib/history-navigation";
+import { legacyHistoryRedirect, parseSavedRev } from "@/lib/history-navigation";
 import { buildSnapshot } from "@/lib/offline-data";
-import { loadRoutines, splitHomeRoutines, type RoutinesRead } from "@/lib/routines";
+import {
+  loadRoutines,
+  resolveTemplatePrompt,
+  splitHomeRoutines,
+  type RoutinesRead,
+} from "@/lib/routines";
 
 /**
  * Home (#16, #33, ADR-013, ADR-014, ADR-015): Start or resume a workout only.
@@ -40,11 +45,13 @@ export default async function Home({
   const read = await readAsOwner(readHome);
   if (read.state !== "owner") return <NotOwner access={read} />;
   const { readAt, history, routines } = read.data;
-  // `saved` stays in the address here, so Retry can still bring the recap.
+  // `saved` and `rev` stay in the address here, so Retry can still bring the recap and prompt.
   const savedId = typeof params.saved === "string" ? params.saved : "";
+  const savedRev = parseSavedRev(params.rev);
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} saved={savedId !== ""} />;
 
   const recap = savedRecap(history.rows, savedId);
+  const templatePrompt = resolveTemplatePrompt(history.rows, savedId, savedRev, routines);
   const homeRoutines = splitHomeRoutines(routines);
   if (homeRoutines.status === "error") {
     return (
@@ -82,6 +89,7 @@ export default async function Home({
         suggested={snapshot.suggested}
         invalidRoutines={homeRoutines.invalid}
         recap={recap}
+        templatePrompt={templatePrompt}
       />
       {cacheable ? <KeepOffline snapshot={snapshot} /> : null}
     </PageShell>

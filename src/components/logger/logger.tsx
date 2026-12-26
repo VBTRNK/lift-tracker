@@ -313,7 +313,7 @@ function Session({
   /** Removes the draft of a finish the server confirmed, while that waits for its turn. */
   const cleanUp = useRef<(() => void) | null>(null);
   const saved = useCallback(() => {
-    const { id } = draftRef.current;
+    const { id, source, template_revision } = draftRef.current;
     const rev = storedRev.current;
     const run = () => {
       if (cleanUp.current !== run) return;
@@ -322,7 +322,7 @@ function Session({
       const gone = clearDraft(userId, id, rev);
       if (mounted.current) {
         setPhase("saved");
-        router.replace(savedHref(id));
+        router.replace(savedHref(id, source === "preset" ? template_revision : undefined));
       } else if (gone) {
         // Another screen is open: it stays, and one that shows the draft reads it again.
         window.dispatchEvent(new StorageEvent("storage", { key: draftKey(userId) }));

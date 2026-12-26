@@ -307,16 +307,19 @@ test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redi
   );
 });
 
-test("F14 (NB-2), #44: saved=<id> helper detects arrival flag and strips only saved while preserving other params and hash", () => {
+test("F14 (NB-2), #44, #33: saved=<id> helper detects arrival flag and strips saved and rev while preserving other params and hash", () => {
   assert.equal(savedHref("0f-a"), "/?saved=0f-a");
+  assert.equal(savedHref("0f-a", 0), "/?saved=0f-a&rev=0");
   assert.equal(hasSavedParam("?saved=0f-a"), true);
+  assert.equal(hasSavedParam("?saved=0f-a&rev=2"), true);
   assert.equal(hasSavedParam("?foo=bar&saved=1"), true, "a page opened before #44 still sends 1");
   assert.equal(hasSavedParam("?saved="), false);
   assert.equal(hasSavedParam(""), false);
 
   assert.equal(stripSavedParam("/", "?saved=0f-a", ""), "/");
+  assert.equal(stripSavedParam("/", "?saved=0f-a&rev=2", ""), "/");
   assert.equal(stripSavedParam("/", "?saved=1", "#top"), "/#top");
-  assert.equal(stripSavedParam("/", "?foo=a+b&saved=1&bar=2", "#section"), "/?foo=a+b&bar=2#section");
+  assert.equal(stripSavedParam("/", "?foo=a+b&saved=1&rev=0&bar=2", "#section"), "/?foo=a+b&bar=2#section");
   assert.equal(stripSavedParam("/", "?foo=1", "#top"), null);
   assert.equal(stripSavedParam("/", "", ""), null);
 });

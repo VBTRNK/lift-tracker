@@ -775,6 +775,28 @@ Decision 2B). Applies ADR-007 and ADR-013.
   while skipping snapshot writes. Rolling back after any non-A/B workout is
   logged keeps the widened `routine_key` check in `src/domain/validate.ts`
   and `src/domain/types.ts` so waiting finishes and edits stay accepted.
+- Post-workout template update prompt (#33 part 2, Decision 8A as amended in
+  Rev 4, `src/domain/template-diff.ts`): after a confirmed preset finish on
+  live `/`, if `?saved=<id>&rev=<n>` names a finished preset whose routine
+  loaded `ok` at that exact revision `n` (never on `unsupported`, `error`,
+  `invalid`, deleted routines, missing/mismatched `rev`, or `/offline`), Home
+  computes an additive-only structural diff on the server. It prompts only for
+  added exercises (valid catalogue or custom exercises, up to the 30-slot cap,
+  inserted deterministically directly after the matched slot logged before
+  them or at index `0`) or more working sets on a matched slot (capped at
+  `20`). Existing slots always keep their template order; a changed exercise
+  order never prompts and never enters the proposed template (reordering and
+  removals stay in `/routines`). It also ignores warm-ups, loads/reps, fewer
+  working sets, unlogged slots, one-off `substitute_for` swaps (which map to
+  their original slot for extra sets without rewriting the exercise), and
+  second variants of the same multi-variant slot. Inline directly under
+  `SavedBanner` (no modal), `Update <title>` saves via `saveRoutineTemplate`
+  (never altering finished workouts) and swaps to `✓ <title> updated` with
+  one-tap `Undo` (writing the previous template back over the returned new
+  revision) and `Edit routines`; `Keep template` or doing nothing leaves the
+  routine untouched, and `changed` / `deleted` warns without overwriting. The
+  restored-at-revision-`1` two-tab note above remains accepted because prompts
+  are additive-only and explicitly confirmed.
 - Without a draft, Home suggests the next rotating routine in `(position,
   key)` order after the latest finished rotating preset (`nextPreset`),
   renders rotating routines directly, groups non-rotating saved templates
@@ -851,13 +873,16 @@ Applies ADR-007, ADR-009 and ADR-013.
   - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
     across all sources with no weigh-in reads. Legacy `/?exercise=…` and
     `/?history=all` links redirect to `/history?…#history`. A confirmed
-    finish arrives with `?saved=<id>`: Home latches the save confirmation
-    for that visit, with the workout's recap linking to its session, and
-    strips only `saved` via `history.replaceState` (preserving hash and
-    other params) so reloads and Back/Forward do not replay it. An ID that
-    isn't in the history, and `/offline`, show the confirmation alone. So
-    does the error screen when the history can't be read for the verified
-    owner; `saved` stays in the address there, so `Retry` brings the recap.
+    finish arrives with `?saved=<id>` (plus `&rev=<n>` for presets that
+    recorded `template_revision`): Home latches the save confirmation (and any
+    matching live post-workout template update prompt, ADR-014) for that visit,
+    with the workout's recap linking to its session, and strips `saved` and
+    `rev` via `history.replaceState` (preserving hash and other params) so
+    reloads and Back/Forward do not replay them. An ID that isn't in the
+    history, and `/offline`, show the confirmation alone. So does the error
+    screen when the history can't be read for the verified owner; `saved` and
+    `rev` stay in the address there, so `Retry` brings back both the recap and
+    any prompt.
   - `/history`: Attendance (Week, Month, Year), Body metrics (`#body-metrics`,
     with the `Weight | Waist` trend visible directly above the
     swipe-to-delete list), and Lift progress & Workouts (`#history`).
