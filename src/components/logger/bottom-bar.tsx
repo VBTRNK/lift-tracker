@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { restRemaining, TIMER_STEP_SEC, type DraftAction, type RestTimer } from "@/domain/draft";
+import { restRemaining, TIMER_STEP_SEC, type RestTimer } from "@/domain/draft";
 import { formatClock } from "@/domain/format";
 import { holdPhase, isActiveHoldStage, type HoldTimer } from "@/domain/hold-timer";
 
@@ -27,22 +27,24 @@ const amberButtonTone =
 /**
  * The pinned bottom timer bar: rest timer (§4 "Timer", #26, F15) or timed-hold
  * countdown (#48). Rest counts to its stored deadline so a locked screen or
- * reload shows the time left, with buttons in fixed grid slots that change
- * only this rest (the exercise's own rest is set on its card). Rest and hold
- * never overlap: starting a hold is disabled while rest shows, and starting a
- * rest ends any hold.
+ * reload shows the time left, with buttons in fixed grid slots; ±15 s also
+ * change the exercise's own rest, as on its card (#76). Rest and hold never
+ * overlap: starting a hold is disabled while rest shows, and starting a rest
+ * ends any hold.
  */
 export function BottomBar({
   timer,
   hold,
   now,
-  dispatch,
+  onAdjust,
+  onSkip,
   onStopHold,
 }: {
   timer: RestTimer | null;
   hold: HoldTimer | null;
   now: number;
-  dispatch: (action: DraftAction) => void;
+  onAdjust: (seconds: number) => void;
+  onSkip: () => void;
   onStopHold: () => void;
 }) {
   const remaining = timer ? restRemaining(timer, now) : 0;
@@ -90,23 +92,23 @@ export function BottomBar({
             <button
               type="button"
               className={`${barButton} ${buttonTone}`}
-              aria-label={`This rest: ${TIMER_STEP_SEC} seconds less`}
-              onClick={() => dispatch({ type: "timer_adjust", delta_sec: -TIMER_STEP_SEC })}
+              aria-label={`Rest: ${TIMER_STEP_SEC} seconds less`}
+              onClick={() => onAdjust(-TIMER_STEP_SEC)}
             >
               −{TIMER_STEP_SEC} s
             </button>
             <button
               type="button"
               className={`${barButton} ${buttonTone}`}
-              aria-label={`This rest: ${TIMER_STEP_SEC} seconds more`}
-              onClick={() => dispatch({ type: "timer_adjust", delta_sec: TIMER_STEP_SEC })}
+              aria-label={`Rest: ${TIMER_STEP_SEC} seconds more`}
+              onClick={() => onAdjust(TIMER_STEP_SEC)}
             >
               +{TIMER_STEP_SEC} s
             </button>
             <button
               type="button"
               className={`${barButton} ${buttonTone}`}
-              onClick={() => dispatch({ type: "timer_skip" })}
+              onClick={onSkip}
             >
               {over ? "Close" : "Skip rest"}
             </button>

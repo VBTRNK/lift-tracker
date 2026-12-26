@@ -527,7 +527,8 @@ S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
 unstored drafts revised, and use without signal added, 2026-12-23 (#38);
 move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
-(#48); advisory progression cues added 2026-12-26 (#41).
+(#48); advisory progression cues added 2026-12-26 (#41); bar rest changes
+remembered 2026-12-26 (#76).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -708,9 +709,13 @@ Applies ADR-007 and ADR-008.
   incomplete from an already-complete row cleared mid-correction; when the
   flag is absent, the logger conservatively treats the row as not awaiting
   rest (editing it leaves any timer untouched until the row is unchecked and
-  checked again). The bar's ±15 s change only that rest, counting from the
-  time left. At zero it vibrates once if the page is visible; nothing rings
-  on a locked screen.
+  checked again). The bar's ±15 s move the time left and, like the card's, the
+  rest of the exercise that started it, for its next sets and later workouts
+  (#76). When that card can't be identified (removed, replaced, or a stored
+  key that is malformed or disagrees with the countdown's exercise ID or
+  label), only the countdown moves and the draft still opens. The ID is
+  needed because two exercises can share a label. At zero it vibrates once if
+  the page is visible; nothing rings on a locked screen.
 - Timed holds (#48, `src/domain/hold-timer.ts`) offer a `▶` button in the
   empty load column of each unchecked timed row, using the typed seconds or
   the exercise's target minimum when blank. `▶` is off when the seconds are
