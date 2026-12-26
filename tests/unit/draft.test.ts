@@ -168,7 +168,7 @@ test("T6: a 150 s rest locked for 45 s has 105 s left, recomputed from the store
     { type: "set_value", exercise: press.key, set: set.key, field: "reps", text: "10" },
     { type: "toggle_done", exercise: press.key, set: set.key },
   );
-  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press" });
+  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key });
   const reloaded = parseStoredDraft(JSON.stringify(state)) as LocalDraft;
   assert.equal(restRemaining(reloaded.timer!, T0 + 45_000), 105);
   assert.equal(restRemaining(reloaded.timer!, T0 + 200_000), 0, "clamped to zero");
@@ -229,6 +229,7 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     ends_at: T0 + 2_000 + pull.rest_sec * 1000,
     duration_sec: pull.rest_sec,
     exercise_label: "Pull-up",
+    exercise_key: pull.key,
   });
 
   // Ordinary corrections on an already-complete checked set—including clearing to blank or typing a
@@ -306,6 +307,7 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     ends_at: afterPressExpired + 10_000 + curl.rest_sec * 1000,
     duration_sec: curl.rest_sec,
     exercise_label: "Seated leg curl",
+    exercise_key: entry(state, legCurl).key,
   });
 
   // Unmarking a checked incomplete warm-up waits until its missing field is entered.
@@ -1270,7 +1272,7 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     { type: "set_value", exercise: press.key, set: p1.key, field: "reps", text: "10" },
     [{ type: "toggle_done", exercise: press.key, set: p1.key }, T0],
   );
-  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press" });
+  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key });
 
   // 1. Active overshoot: +15 s 5 s into 150 s leaves 160 s -> display max rises to 160 so the next tick moves (159/160).
   const overshot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 5_000]);
@@ -1320,8 +1322,8 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
   assert.equal(restRemaining(expiredMinus.timer!, expiredAt), 0);
   assert.equal(expiredMinus.timer?.duration_sec, 160);
 
-  // 5. Bar adjustments never mutate the exercise's configured rest_sec, and the next rest starts fresh from rest_sec.
-  assert.equal(entry(restarted, "incline_db_press").rest_sec, 150);
+  // 5. Bar adjustments also move the exercise's rest_sec (#76: two +15 s here), and the next rest starts from it.
+  assert.equal(entry(restarted, "incline_db_press").rest_sec, 180);
   const nextRest = run(
     restarted,
     { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "20" },
@@ -1329,9 +1331,10 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     [{ type: "toggle_done", exercise: press.key, set: p2.key }, expiredAt + 5_000],
   );
   assert.deepEqual(nextRest.timer, {
-    ends_at: expiredAt + 5_000 + 150_000,
-    duration_sec: 150,
+    ends_at: expiredAt + 5_000 + 180_000,
+    duration_sec: 180,
     exercise_label: "Incline DB press",
+    exercise_key: press.key,
   });
 
   // 6. parseStoredDraft rejects malformed timer bounds (non-positive duration_sec or non-finite values).
@@ -1344,6 +1347,58 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
   assert.notEqual(badDuration, draftJson);
   assert.equal(parseStoredDraft(badEndsAt), null, "non-finite ends_at is rejected");
   assert.equal(parseStoredDraft(badDuration), null, "non-finite duration_sec is rejected");
+});
+
+test("#76: the bar's ±15 s also change the rest of the exercise that started the countdown", () => {
+  const id = "incline_db_press";
+  const fresh = start();
+  const press = entry(fresh, id);
+  const resting = run(
+    fresh,
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" },
+    { type: "toggle_done", exercise: press.key, set: press.sets[0].key },
+  );
+  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
+  const minus: DraftAction = { type: "timer_adjust", delta_sec: -15 };
+  const rest = (state: LocalDraft) => entry(state, id).rest_sec;
+
+  // The planned rest is remembered, not the time left: 2:30 with 0:20 to go becomes 2:45, showing 0:35.
+  const late = run(resting, [plus, T0 + 130_000]);
+  assert.equal(rest(late), 165);
+  assert.equal(restRemaining(late.timer!, T0 + 130_000), 35);
+
+  // Two taps make 3:00, only for this exercise, and survive a reload; Skip changes nothing.
+  const three = parseStoredDraft(JSON.stringify(run(resting, plus, plus)))!;
+  assert.equal(rest(three), 180);
+  assert.deepEqual(
+    three.exercises.filter((e) => e.key !== press.key),
+    resting.exercises.filter((e) => e.key !== press.key),
+  );
+  assert.equal(rest(run(three, { type: "timer_skip" })), 180);
+  assert.equal(rest(run(three, minus)), 165);
+
+  // The next workout with this exercise starts at the remembered rest.
+  const nextWeek = applyRestDefaults(presetTemplate(ROUTINES.A, []), { [id]: rest(three) });
+  assert.equal(nextWeek.exercises.find((e) => e.exercise_id === id)?.rest_sec, 180);
+
+  // The card's limits hold: 0:15 and 10:00.
+  assert.equal(rest(run(resting, ...Array<DraftAction>(20).fill(minus))), 15);
+  assert.equal(rest(run(resting, ...Array<DraftAction>(40).fill(plus))), 600);
+
+  // The same exercise twice: only the card that started the rest changes.
+  const twice = run({ ...resting, exercises: [...resting.exercises, { ...press, key: "second", sets: [] }] }, plus);
+  assert.deepEqual(twice.exercises.filter((e) => e.exercise_id === id).map((e) => e.rest_sec), [165, 150]);
+
+  // A removed card, or a draft from before the key, changes only the countdown.
+  const removed = run(resting, { type: "remove_exercise", exercise: press.key });
+  const old = structuredClone(resting);
+  delete old.timer!.exercise_key;
+  for (const state of [removed, parseStoredDraft(JSON.stringify(old))!]) {
+    const adjusted = run(state, plus);
+    assert.equal(adjusted.timer?.ends_at, T0 + 165_000);
+    assert.deepEqual(adjusted.exercises, state.exercises);
+  }
 });
 
 test("#25: formatElapsed floors with total minutes past an hour, clamps negative skew, and stays separate from formatClock", () => {

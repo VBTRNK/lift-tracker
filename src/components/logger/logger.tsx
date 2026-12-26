@@ -656,6 +656,15 @@ function Session({
     if (result !== null && result !== "stale") writeRestDefault(userId, entry.exercise_id, rest);
   }
 
+  /** The bar's ±15 s: this rest, and the exercise's own rest like its card's buttons (#76). */
+  function adjustTimer(seconds: number) {
+    const result = dispatch({ type: "timer_adjust", delta_sec: seconds });
+    if (result === null || result === "stale") return;
+    const { exercises, timer: adjusted } = draftRef.current;
+    const entry = exercises.find((one) => one.key === adjusted?.exercise_key);
+    if (entry) writeRestDefault(userId, entry.exercise_id, entry.rest_sec);
+  }
+
   /** What an exercise brings from earlier workouts: its Previous, and its rest on this device. */
   const remembered = (exercise: ExerciseDefinition) => ({
     previous: summaries[exercise.id]?.previous ?? null,
@@ -854,7 +863,8 @@ function Session({
         timer={locked ? null : timer}
         hold={locked ? null : activeHold}
         now={now}
-        dispatch={dispatch}
+        onAdjust={adjustTimer}
+        onSkip={() => dispatch({ type: "timer_skip" })}
         onStopHold={() => setHold(null)}
       />
     </Frame>

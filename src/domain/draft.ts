@@ -105,6 +105,8 @@ export interface RestTimer {
   duration_sec: number;
   /** The exercise whose set started it, for the pinned bar's label. */
   exercise_label?: string;
+  /** Its card, whose rest the bar's ±15 s also change (#76); absent on older drafts. */
+  exercise_key?: string;
 }
 
 export type LocalDraft = WorkoutOrigin & {
@@ -1182,6 +1184,7 @@ function updateSetAndTimer(
         ends_at: now + nextEntry.rest_sec * 1000,
         duration_sec: nextEntry.rest_sec,
         exercise_label: nextEntry.label,
+        exercise_key: nextEntry.key,
       }
     : null;
   return { ...nextDraft, timer };
@@ -1405,7 +1408,12 @@ export function applyDraftAction(
         wasExpired && remaining > 0
           ? remaining
           : Math.max(draft.timer.duration_sec, remaining);
-      return { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
+      const next = { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
+      // The planned rest moves by the same step (#76), unless its card is gone.
+      const key = draft.timer.exercise_key;
+      return key === undefined
+        ? next
+        : mapExercise(next, key, (entry) => ({ ...entry, rest_sec: clampRest(entry.rest_sec + action.delta_sec) }));
     }
     case "timer_skip":
       return { ...draft, timer: null };
@@ -1645,7 +1653,8 @@ export function parseStoredDraft(text: string): LocalDraft | null {
         typeof timer.duration_sec === "number" &&
         Number.isFinite(timer.duration_sec) &&
         timer.duration_sec > 0 &&
-        (timer.exercise_label === undefined || typeof timer.exercise_label === "string"))) &&
+        (timer.exercise_label === undefined || typeof timer.exercise_label === "string") &&
+        (timer.exercise_key === undefined || typeof timer.exercise_key === "string"))) &&
     (value.submission === null || isObject(value.submission)) &&
     (value.undo === undefined ||
       value.undo === null ||
