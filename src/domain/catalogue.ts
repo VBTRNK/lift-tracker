@@ -5,6 +5,23 @@
 
 import type { MetricType, TimingConvention } from "./types.ts";
 
+/**
+ * Coarse primary muscle groups for weekly working-set volume (#36, ADR-007),
+ * in fixed anatomical display order.
+ */
+export const MUSCLE_GROUPS = [
+  "Chest",
+  "Back",
+  "Shoulders",
+  "Arms",
+  "Quads",
+  "Hamstrings",
+  "Calves",
+  "Core",
+] as const;
+
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
 interface CatalogueBase {
   id: string;
   label: string;
@@ -15,6 +32,11 @@ interface CatalogueBase {
    * treadmill entry is cardio, not a strength lift (§7).
    */
   in_records: boolean;
+  /**
+   * Primary muscle group for weekly working-set volume (#36, Decision 5A).
+   * Absent on non-record cardio entries such as `treadmill`.
+   */
+  muscle_group?: MuscleGroup;
   /**
    * Kept only to hold imported history; the logger doesn't offer it for new
    * sets (D5).
@@ -30,61 +52,65 @@ function lift(
   id: string,
   label: string,
   metric_type: Exclude<MetricType, "duration">,
+  muscle_group: MuscleGroup,
   unit_label = metric_type === "bw_plus" ? "kg added" : "kg",
 ): CatalogueExercise {
-  return { id, label, metric_type, unit_label, in_records: true };
+  return { id, label, metric_type, unit_label, in_records: true, muscle_group };
 }
 
 function timed(
   id: string,
   label: string,
   timing: TimingConvention,
-  in_records = true,
+  muscle_group?: MuscleGroup,
 ): CatalogueExercise {
-  return {
+  const entry: CatalogueExercise = {
     id,
     label,
     metric_type: "duration",
     timing,
     unit_label: timing === "per_side" ? "s per side" : "s",
-    in_records,
+    in_records: muscle_group !== undefined,
   };
+  if (muscle_group !== undefined) entry.muscle_group = muscle_group;
+  return entry;
 }
 
 const ENTRIES: readonly CatalogueExercise[] = [
   // Workout A
-  lift("incline_db_press", "Incline DB press", "weight_reps", "kg per hand"),
-  lift("pull_up", "Pull-up", "bw_plus"),
-  lift("seated_leg_curl", "Seated leg curl", "weight_reps"),
-  lift("db_lateral_raise", "DB lateral raise", "weight_reps", "kg per hand"),
-  lift("triceps_extension", "Triceps extension", "weight_reps"),
-  lift("seated_calf_raise", "Seated calf raise", "weight_reps"),
-  timed("copenhagen_plank", "Copenhagen plank", "per_side"),
-  timed("adductor_squeeze", "Adductor squeeze", "single"),
+  lift("incline_db_press", "Incline DB press", "weight_reps", "Chest", "kg per hand"),
+  lift("pull_up", "Pull-up", "bw_plus", "Back"),
+  lift("seated_leg_curl", "Seated leg curl", "weight_reps", "Hamstrings"),
+  lift("db_lateral_raise", "DB lateral raise", "weight_reps", "Shoulders", "kg per hand"),
+  lift("triceps_extension", "Triceps extension", "weight_reps", "Arms"),
+  lift("seated_calf_raise", "Seated calf raise", "weight_reps", "Calves"),
+  timed("copenhagen_plank", "Copenhagen plank", "per_side", "Core"),
+  timed("adductor_squeeze", "Adductor squeeze", "single", "Core"),
   // Workout B
-  lift("seated_machine_row", "Seated machine row", "weight_reps"),
-  lift("chest_dip_machine", "Chest dip (machine)", "weight_reps"),
+  lift("seated_machine_row", "Seated machine row", "weight_reps", "Back"),
+  lift("chest_dip_machine", "Chest dip (machine)", "weight_reps", "Chest"),
   // BW dips: 0 is BW, positive is a belt load, negative is assistance.
-  lift("chest_dip_bw", "Chest dip (BW)", "bw_plus"),
-  lift("leg_press", "Leg press", "weight_reps"),
+  lift("chest_dip_bw", "Chest dip (BW)", "bw_plus", "Chest"),
+  lift("leg_press", "Leg press", "weight_reps", "Quads"),
   lift(
     "seated_db_overhead_press",
     "Seated DB overhead press",
     "weight_reps",
+    "Shoulders",
     "kg per hand",
   ),
-  lift("db_bicep_curl", "DB bicep curl", "weight_reps", "kg per hand"),
-  lift("standing_calf_raise", "Standing calf raise", "weight_reps"),
-  lift("leg_press_calf_raise", "Leg-press calf raise", "weight_reps"),
-  lift("weighted_decline_crunch", "Weighted decline crunch", "weight_reps"),
+  lift("db_bicep_curl", "DB bicep curl", "weight_reps", "Arms", "kg per hand"),
+  lift("standing_calf_raise", "Standing calf raise", "weight_reps", "Calves"),
+  lift("leg_press_calf_raise", "Leg-press calf raise", "weight_reps", "Calves"),
+  lift("weighted_decline_crunch", "Weighted decline crunch", "weight_reps", "Core"),
   // Outside the routines
-  lift("db_overhead_press", "DB overhead press", "weight_reps", "kg per hand"),
+  lift("db_overhead_press", "DB overhead press", "weight_reps", "Shoulders", "kg per hand"),
   // Timed cardio, outside records and volume (§7).
-  timed("treadmill", "Treadmill", "single", false),
+  timed("treadmill", "Treadmill", "single"),
   // Strong's unqualified "Chest Dip": kept permanently separate as imported
   // history (D5; ID stays stable forever per ADR-007).
   {
-    ...lift("chest_dip_unconfirmed", "Chest dip (historical)", "weight_reps"),
+    ...lift("chest_dip_unconfirmed", "Chest dip (historical)", "weight_reps", "Chest"),
     historical: true,
   },
 ];

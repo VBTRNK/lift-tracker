@@ -6,8 +6,10 @@ import { ExportSection } from "@/components/export-section";
 import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
 import { PageShell } from "@/components/page-shell";
+import { VolumeCard } from "@/components/volume-card";
 import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
 import { summarizeHeatmapDays } from "@/domain/heatmap";
+import { summarizeWeeklyVolume } from "@/domain/volume";
 import { readAsOwner } from "@/lib/access";
 import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
 import { loadRoutinesBestEffort } from "@/lib/routines";
@@ -19,10 +21,10 @@ function param(value: string | string[] | undefined): string | null {
 }
 
 /**
- * History & Trends (#16, #46, ADR-015): Attendance (Week/Month/Year/Days),
- * Body metrics (trend directly visible + swipe-to-delete list), and Lift
- * progress & Workouts. `loadHistoryPageData` isolates body-metrics read
- * failures from workouts and auth.
+ * History & Trends (#16, #36, #46, ADR-015): Attendance (Week/Month/Year/Days),
+ * Volume (This week/Last week/4w avg), Body metrics (trend directly visible +
+ * swipe-to-delete list), and Lift progress & Workouts. `loadHistoryPageData`
+ * isolates body-metrics read failures from workouts and auth.
  */
 export default async function HistoryPage({
   searchParams,
@@ -65,6 +67,7 @@ export default async function HistoryPage({
         today={today}
         heatmapDays={summarizeHeatmapDays(history.workouts, now)}
       />
+      <VolumeCard volume={summarizeWeeklyVolume(history.workouts, now)} />
       <BodyMetricsCard today={today} metrics={metrics.ok ? metrics.rows : null} />
       <HistorySection
         userId={read.userId}

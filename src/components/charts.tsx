@@ -175,3 +175,76 @@ export function BarChart({
     </svg>
   );
 }
+
+export interface HorizontalBar {
+  label: string;
+  value: number;
+  /** Formatted numeric count drawn at the end of the bar. */
+  text: string;
+}
+
+/**
+ * Horizontal proportional bars with fixed left labels and numeric values at
+ * each bar's end (#36, W4-14, ADR-015). Uses SVG geometry and classes only.
+ */
+export function HorizontalBarChart({
+  label,
+  bars,
+}: {
+  label: string;
+  bars: readonly HorizontalBar[];
+}) {
+  const labelX = 2;
+  const barLeft = 84;
+  const barRight = WIDTH - 42;
+  const top = 4;
+  const bottom = 4;
+  const rowHeight = 24;
+  const barHeight = 14;
+  const height = top + bars.length * rowHeight + bottom;
+  const max = Math.max(1, ...bars.map((bar) => bar.value));
+  const maxWidth = barRight - barLeft;
+
+  return (
+    <svg viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={label} className="h-auto w-full" fontSize={12}>
+      <line
+        x1={barLeft - 0.5}
+        x2={barLeft - 0.5}
+        y1={top}
+        y2={height - bottom}
+        className={GRID}
+        strokeWidth={1}
+      />
+      {bars.map((bar, i) => {
+        const rowTop = top + i * rowHeight;
+        const barY = rowTop + (rowHeight - barHeight) / 2;
+        const textY = rowTop + 16;
+        const barWidth = bar.value > 0 ? Math.max(2, (bar.value / max) * maxWidth) : 0;
+        return (
+          <g key={bar.label}>
+            <text x={labelX} y={textY} className="fill-current">
+              {bar.label}
+            </text>
+            {bar.value > 0 ? (
+              <rect
+                x={barLeft}
+                y={px(barY)}
+                width={px(barWidth)}
+                height={barHeight}
+                rx={2}
+                className="fill-emerald-700 dark:fill-emerald-500"
+              />
+            ) : null}
+            <text
+              x={px(barLeft + barWidth + 6)}
+              y={textY}
+              className={bar.value > 0 ? "fill-current tabular-nums" : `${TEXT} tabular-nums`}
+            >
+              {bar.text}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
