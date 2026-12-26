@@ -903,7 +903,8 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 (#21); bodyweight lift graphs 2026-12-22 (#20, F12); `Edit` (#34) and the
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
-on-demand monthly training report (#50) 2026-12-26.
+on-demand monthly training report (#50) 2026-12-26; the place beside a
+change (#77) 2026-12-26.
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -959,6 +960,12 @@ Applies ADR-007, ADR-009 and ADR-013.
     assistance (`+2,5 kg`), or total seconds with the same timing
     (`+5 s/side`). Anything else shows nothing, and it never looks further
     back. Custom workouts and imports show no change.
+  - A shown change also names the exercise's place when it came later than in
+    that session (`−2 reps · 4th, was 1st`, #77); an earlier or equal place
+    shows nothing. The place is the order of the cards at Finish, so an
+    exercise done later counts only if its card was moved. It is context,
+    not a cause: PRs, Previous, prefill and the template ignore it. The
+    digest says that it lists exercises in the order of the workout.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
   revalidate `/`, `/history`, `/history/report`, `/routines` and `/workout`;

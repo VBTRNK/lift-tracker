@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatChange, recaps, savedRecap } from "../../src/domain/recap.ts";
+import { formatChange, formatLater, recaps, savedRecap } from "../../src/domain/recap.ts";
 import type { ExerciseEntry, LoggedSet, Workout } from "../../src/domain/types.ts";
 import { hold, lift, sets, timed, warmup, workout } from "./helpers.ts";
 
@@ -153,6 +153,51 @@ test("#44: holds compare total seconds with the same timing", () => {
   assert.equal(change(side(15), side(15, 15)), null);
   const history = [workout(day(1), side(15), "A"), workout(day(8), side(20), "A")];
   assert.deepEqual(recapOf(history, history[1]).prs, ["null×20"]);
+});
+
+test("#77: a change names the exercise's place only when it came later than last time", () => {
+  const curl = (reps: number) => lift("seated_leg_curl", sets(40, reps));
+  const raise = (reps: number) => lift("db_lateral_raise", sets(8, reps));
+  const ext = (reps: number) => lift("triceps_extension", sets(25, reps));
+  const [press10] = press(...sets(20, 10));
+  const [press8] = press(...sets(20, 8));
+  const places = (before: ExerciseEntry[], now: ExerciseEntry[], kind: "A" | "custom" = "A") => {
+    const history = [workout(day(1), before, kind), workout(day(8), now, kind)];
+    const recap = recaps(history).get(history[1].id)!;
+    return Object.fromEntries([...recap.later].map(([entry, later]) => [entry.exercise_id, formatLater(later)]));
+  };
+  const before = [press10, curl(10), raise(10), ext(10)];
+
+  assert.deepEqual(places(before, [press8, curl(9), raise(9), ext(9)]), {}, "same order");
+  // Moved last: the three that shifted up say nothing.
+  assert.deepEqual(places(before, [curl(9), raise(9), ext(9), press8]), { incline_db_press: "4th, was 1st" });
+  assert.deepEqual(places(before, [curl(9), raise(9), ext(9), press10]), {}, "no change to give context to");
+  assert.deepEqual(places(before, [curl(9), raise(9), ext(9)]), {}, "one before them skipped");
+  const added = lift("leg_press", sets(100, 10));
+  assert.deepEqual(places([press10, curl(10)], [added, press8, curl(10)]), { incline_db_press: "2nd, was 1st" });
+  assert.deepEqual(places([press10, curl(10)], [added, curl(9)]), {}, "replaced, so nothing to compare");
+  // Twice in one workout: the place of its first entry counts.
+  const [half] = press(set(20, 5));
+  assert.deepEqual(places([press10, curl(10), press10], [press8, curl(9), raise(9), press8]), {});
+  assert.deepEqual(places([half, curl(10), half], [curl(9), half, press8]), { incline_db_press: "2nd, was 1st" });
+  assert.deepEqual(places([], [press8, curl(9)]), {}, "nothing before");
+  assert.deepEqual(places(before, [curl(9), press8], "custom"), {}, "custom workouts have no comparison");
+  const first = workout(day(1), before, "A");
+  assert.equal(recaps([first]).get(first.id)!.later.size, 0, "a first session");
+});
+
+test("#77: the order changes no PR and no change, and places read as ordinals", () => {
+  const before = [...press(...sets(20, 10)), lift("seated_leg_curl", sets(40, 10))];
+  const now = [...press(...sets(20, 8)), lift("seated_leg_curl", sets(40, 12))];
+  const [same, moved] = [now, [...now].reverse()].map((exercises) => {
+    const history = [workout(day(1), before, "A"), workout(day(8), exercises, "A")];
+    return recapOf(history, history[1]);
+  });
+  assert.deepEqual(moved, same);
+  assert.deepEqual(
+    [[2, 1], [4, 3], [12, 11], [22, 13], [101, 23]].map(([place, was]) => formatLater({ place, was })),
+    ["2nd, was 1st", "4th, was 3rd", "12th, was 11th", "22nd, was 13th", "101st, was 23rd"],
+  );
 });
 
 test("#44: the banner's text, and none for an ID that isn't in the history", () => {

@@ -422,6 +422,7 @@ function formatWorkoutLogSection(
     lines.push("No workouts in this range.");
     return lines;
   }
+  lines.push("Exercises are listed in the order of the workout.", "");
   const recapById = recaps(allWorkouts);
   for (let i = 0; i < workoutsInWindow.length; i++) {
     const workout = workoutsInWindow[i];
