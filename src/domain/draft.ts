@@ -854,6 +854,18 @@ export function finishHint(doneSets: number): string {
   return `Saves ${doneSets} checked ${doneSets === 1 ? "set" : "sets"}.`;
 }
 
+/**
+ * The card whose set started the countdown, for the bar's ±15 s (#76); null
+ * when it is gone or its key and label don't agree, so no other exercise's
+ * rest changes. Checked on use: Undo can bring a removed card back.
+ */
+export function timerExercise(draft: LocalDraft): LocalExercise | null {
+  const { timer } = draft;
+  if (timer?.exercise_key === undefined) return null;
+  const entry = draft.exercises.find((e) => e.key === timer.exercise_key);
+  return entry && entry.label === timer.exercise_label ? entry : null;
+}
+
 /** Seconds left, clamped to zero. */
 export function restRemaining(timer: RestTimer, now: number): number {
   return Math.max(0, (timer.ends_at - now) / 1000);
@@ -1409,11 +1421,11 @@ export function applyDraftAction(
           ? remaining
           : Math.max(draft.timer.duration_sec, remaining);
       const next = { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
-      // The planned rest moves by the same step (#76), unless its card is gone.
-      const key = draft.timer.exercise_key;
-      return key === undefined
-        ? next
-        : mapExercise(next, key, (entry) => ({ ...entry, rest_sec: clampRest(entry.rest_sec + action.delta_sec) }));
+      // The planned rest of the card that started it moves by the same step (#76).
+      const source = timerExercise(draft);
+      return source
+        ? mapExercise(next, source.key, (e) => ({ ...e, rest_sec: clampRest(e.rest_sec + action.delta_sec) }))
+        : next;
     }
     case "timer_skip":
       return { ...draft, timer: null };
@@ -1653,8 +1665,7 @@ export function parseStoredDraft(text: string): LocalDraft | null {
         typeof timer.duration_sec === "number" &&
         Number.isFinite(timer.duration_sec) &&
         timer.duration_sec > 0 &&
-        (timer.exercise_label === undefined || typeof timer.exercise_label === "string") &&
-        (timer.exercise_key === undefined || typeof timer.exercise_key === "string"))) &&
+        (timer.exercise_label === undefined || typeof timer.exercise_label === "string"))) &&
     (value.submission === null || isObject(value.submission)) &&
     (value.undo === undefined ||
       value.undo === null ||
@@ -1665,6 +1676,11 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     rev: typeof value.rev === "number" ? value.rev : 0,
     undo: value.undo === undefined ? null : (value.undo as Removal | null),
   };
+  // A key that isn't text only loses the link to its card: the workout and countdown stay (#76).
+  if (draft.timer && typeof draft.timer.exercise_key !== "string") {
+    draft.timer = { ...draft.timer };
+    delete draft.timer.exercise_key;
+  }
   const rawTemplateRev = value.template_revision;
   if (
     value.source === "preset" &&

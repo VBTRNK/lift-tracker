@@ -21,6 +21,7 @@ import {
   restRemaining,
   setRowState,
   shouldDeferPartialLoad,
+  timerExercise,
   toDraftExercises,
   toggleCollapsed,
   workoutElapsed,
@@ -1398,6 +1399,72 @@ test("#76: the bar's ±15 s also change the rest of the exercise that started th
     const adjusted = run(state, plus);
     assert.equal(adjusted.timer?.ends_at, T0 + 165_000);
     assert.deepEqual(adjusted.exercises, state.exercises);
+  }
+});
+
+test("#76: a malformed or inconsistent timer key keeps the draft and countdown, and changes no rest", () => {
+  const fresh = start();
+  const press = entry(fresh, "incline_db_press");
+  const curl = entry(fresh, legCurl);
+  const resting = run(
+    fresh,
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" },
+    { type: "toggle_done", exercise: press.key, set: press.sets[0].key },
+  );
+  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
+  const minus: DraftAction = { type: "timer_adjust", delta_sec: -15 };
+  const stored = (timer: object) => parseStoredDraft(JSON.stringify({ ...resting, timer: { ...resting.timer, ...timer } }));
+
+  const steps: [DraftAction, number][] = [[plus, 165_000], [minus, 135_000]];
+  const cases: [string, object][] = [
+    ...[123, 0, null, true, {}, [press.key]].map((key): [string, object] => [JSON.stringify(key), { exercise_key: key }]),
+    ["an empty key", { exercise_key: "" }],
+    ["an unknown key", { exercise_key: "nope" }],
+    ["another card's key", { exercise_key: curl.key }],
+    ["another card's label", { exercise_label: curl.label }],
+    ["a key without a label", { exercise_label: undefined }],
+  ];
+  for (const [name, timer] of cases) {
+    const draft = stored(timer);
+    assert.ok(draft, `${name}: the draft opens`);
+    assert.deepEqual(draft.exercises, resting.exercises, name);
+    assert.equal(draft.timer?.ends_at, T0 + 150_000, name);
+    assert.equal(draft.timer?.duration_sec, 150, name);
+    for (const [action, ends] of steps) {
+      const adjusted = run(draft, action);
+      assert.equal(adjusted.timer?.ends_at, T0 + ends, `${name}: the countdown moves`);
+      assert.deepEqual(adjusted.exercises, resting.exercises, `${name}: no rest changes`);
+      assert.equal(timerExercise(adjusted), null, `${name}: nothing to remember`);
+    }
+  }
+  // A key that isn't text is dropped; the same draft with its own key still finds its card.
+  assert.equal("exercise_key" in stored({ exercise_key: 123 })!.timer!, false);
+  assert.equal(timerExercise(stored({})!)?.key, press.key);
+});
+
+test("#76: after Undo of Remove or Replace, also across a reload, the bar changes its own card again", () => {
+  const fresh = start();
+  const press = entry(fresh, "incline_db_press");
+  const [first, second] = press.sets;
+  const resting = run(
+    fresh,
+    { type: "set_value", exercise: press.key, set: first.key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: first.key, field: "reps", text: "10" },
+    { type: "toggle_done", exercise: press.key, set: first.key },
+  );
+  assert.ok(second);
+  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
+  const reload = (state: LocalDraft) => parseStoredDraft(JSON.stringify(state))!;
+  // Replace needs a card without checked sets; the countdown stays when the set is unchecked.
+  const unchecked = run(resting, { type: "toggle_done", exercise: press.key, set: first.key });
+  const replaced = run(unchecked, { type: "replace_exercise", exercise: press.key, substitute: legPress, previous: null });
+  assert.ok(replaced.exercises.some((e) => e.exercise_id === "leg_press"));
+  for (const gone of [run(resting, { type: "remove_exercise", exercise: press.key }), replaced]) {
+    assert.deepEqual(run(gone, plus).exercises, gone.exercises, "only the countdown");
+    const back = run(reload(gone), { type: "undo" });
+    assert.equal(entry(run(back, plus), "incline_db_press").rest_sec, 165);
+    assert.equal(timerExercise(back)?.key, press.key);
   }
 });
 

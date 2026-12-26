@@ -25,6 +25,7 @@ import {
   nextRevision,
   reconcileCollapsed,
   summarizeDraft,
+  timerExercise,
   toggleCollapsed,
   workoutElapsed,
   type DraftAction,
@@ -660,8 +661,7 @@ function Session({
   function adjustTimer(seconds: number) {
     const result = dispatch({ type: "timer_adjust", delta_sec: seconds });
     if (result === null || result === "stale") return;
-    const { exercises, timer: adjusted } = draftRef.current;
-    const entry = exercises.find((one) => one.key === adjusted?.exercise_key);
+    const entry = timerExercise(draftRef.current);
     if (entry) writeRestDefault(userId, entry.exercise_id, entry.rest_sec);
   }
 
