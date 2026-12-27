@@ -6,6 +6,9 @@
 const button = "inline-flex items-center justify-center disabled:opacity-60";
 /** The one main action. */
 export const buttonPrimary = `${button} min-h-[48px] bg-now px-5 text-control font-bold text-on-now`;
+/** The main action as a red bar across the screen, its words in the second column; for Home. */
+export const buttonBar =
+  "on-dark flex min-h-16 items-center justify-between gap-3 bg-now pr-4 pl-24 text-left text-subtitle font-bold text-on-now disabled:opacity-60";
 /** A second action. */
 export const buttonSecondary = `${button} min-h-[44px] bg-fill px-4 font-semibold`;
 /** Confirms a delete or a discard, with the way back beside it. */

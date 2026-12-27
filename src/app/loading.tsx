@@ -1,5 +1,5 @@
 import { PageLoading } from "@/components/page-loading";
 
 export default function Loading() {
-  return <PageLoading title="Home" activeTab="home" openOffline />;
+  return <PageLoading today={null} activeTab="home" openOffline />;
 }

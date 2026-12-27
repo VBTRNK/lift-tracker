@@ -3,6 +3,8 @@ import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { HomePrimary } from "@/components/home-primary";
 import { KeepOffline } from "@/components/offline-mode";
 import { PageShell } from "@/components/page-shell";
+import { localDate } from "@/domain/attendance";
+import { lastDone, weekWorkouts } from "@/domain/home";
 import { savedRecap } from "@/domain/recap";
 import { readAsOwner } from "@/lib/access";
 import { loadHomeWorkouts } from "@/lib/history";
@@ -16,7 +18,7 @@ import {
 } from "@/lib/routines";
 
 /**
- * Home (#16, #33, ADR-013, ADR-014, ADR-015): Start or resume a workout only.
+ * Home (#16, #33, #85, ADR-013, ADR-014, ADR-015): start or resume a workout, and this week.
  * Reads the slimmed `HomeWorkoutSummary` projection and stored routines in
  * parallel while isolating routine read errors so Resume and Custom workout
  * still work and a good offline snapshot is never overwritten on failure.
@@ -53,9 +55,16 @@ export default async function Home({
   const recap = savedRecap(history.rows, savedId);
   const templatePrompt = resolveTemplatePrompt(history.rows, savedId, savedRev, routines);
   const homeRoutines = splitHomeRoutines(routines);
+  const now = new Date(readAt);
+  const today = localDate(now);
+  const routineKeys =
+    homeRoutines.status === "ok"
+      ? [...homeRoutines.routines, ...homeRoutines.invalid].map((routine) => routine.key)
+      : null;
+  const week = { today, workouts: weekWorkouts(history.rows, routineKeys, now), routineKeys };
   if (homeRoutines.status === "error") {
     return (
-      <PageShell sessionId={read.sessionId} activeTab="home" title="Home" settings>
+      <PageShell sessionId={read.sessionId} activeTab="home" today={today} settings>
         <HomePrimary
           userId={read.userId}
           routines={[]}
@@ -63,6 +72,7 @@ export default async function Home({
           plans={{}}
           suggested={null}
           routinesError
+          week={week}
           recap={recap}
         />
       </PageShell>
@@ -80,7 +90,7 @@ export default async function Home({
   const cacheable = homeRoutines.invalid.length === 0 && homeRoutines.routines.length > 0;
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="home" title="Home" settings>
+    <PageShell sessionId={read.sessionId} activeTab="home" today={today} settings>
       <HomePrimary
         userId={snapshot.userId}
         routines={snapshot.routines}
@@ -88,6 +98,8 @@ export default async function Home({
         plans={snapshot.plans}
         suggested={snapshot.suggested}
         invalidRoutines={homeRoutines.invalid}
+        week={week}
+        last={lastDone(history.rows, now)}
         recap={recap}
         templatePrompt={templatePrompt}
       />

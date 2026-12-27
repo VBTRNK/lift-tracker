@@ -158,11 +158,19 @@ export function setsText(count: number): string {
   return `${count} ${count === 1 ? "set" : "sets"}`;
 }
 
+export interface SavedRecap {
+  id: string;
+  /** As it was saved. */
+  title: string;
+  /** "55m, 17 sets, 2 PRs". */
+  text: string;
+}
+
 /** What Home's banner says of a workout just saved; null when it isn't in the history. */
 export function savedRecap(
   history: readonly HomeWorkoutSummary[],
   id: string,
-): { id: string; text: string } | null {
+): SavedRecap | null {
   const workout = history.find((one) => one.id === id);
   const recap = workout && recaps(history).get(id);
   if (!recap) return null;
@@ -172,7 +180,7 @@ export function savedRecap(
     setsText(recap.working_sets),
     prs === 0 ? null : `${prs} ${prs === 1 ? "PR" : "PRs"}`,
   ];
-  return { id, text: parts.filter((part) => part !== null).join(" · ") };
+  return { id, title: workout.title, text: parts.filter((part) => part !== null).join(", ") };
 }
 
 /** "+2 reps", "−1 rep", "+5 s", "+5 s/side", "+2,5 kg". */

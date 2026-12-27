@@ -1,22 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { saveRoutineTemplate } from "@/app/actions/routines";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonQuiet, buttonSecondary, errorText, noticeRule, part } from "@/components/styles";
+import { buttonQuiet, buttonSecondary, errorText } from "@/components/styles";
 import type { TemplateUpdatePromptData } from "@/lib/routines";
 
 type Phase =
   | { kind: "prompt"; busy: boolean; error: string | null }
   | { kind: "updated"; revision: number; busy: boolean; error: string | null }
   | { kind: "undone" }
-  | { kind: "conflict"; message: string }
-  | { kind: "dismissed" };
+  | { kind: "conflict"; message: string };
 
 /**
  * Inline post-workout template update prompt on live `/` (#33 part 2, W4-10,
- * Decision 8A). Never renders on `/offline`, never opens a modal, and never
+ * Decision 8A): one line per change and one Update; ignoring it keeps the
+ * routine. Never renders on `/offline`, never opens a modal, and never
  * touches finished workouts.
  */
 export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptData }) {
@@ -137,102 +137,97 @@ export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptD
     }
   }
 
-  if (phase.kind === "dismissed") return null;
-
-  if (phase.kind === "conflict") {
+  if (phase.kind === "prompt") {
     return (
-      <section
-        aria-label="Template update"
-        className={`flex flex-col gap-2 ${noticeRule}`}
+      <Row
+        error={phase.error}
+        button={
+          <button
+            type="button"
+            className={`${buttonSecondary} min-w-21`}
+            // The visible word, and what it updates.
+            aria-label={phase.busy ? undefined : `Update ${prompt.title}`}
+            disabled={phase.busy}
+            onClick={() => void applyUpdate()}
+          >
+            {phase.busy ? "Updating…" : "Update"}
+          </button>
+        }
       >
-        <p role="alert" className="font-semibold wrap-anywhere">
-          {phase.message}
-        </p>
-        <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
-          Edit routines
-        </NavLink>
-      </section>
+        <ul className="flex flex-col gap-1">
+          {prompt.summary.map((change) => (
+            <li key={change}>{change}</li>
+          ))}
+        </ul>
+      </Row>
     );
   }
 
   if (phase.kind === "updated") {
     return (
-      <section
-        aria-label="Template update"
-        className={`flex flex-col gap-2 ${part}`}
-      >
-        <p role="status" className="font-semibold wrap-anywhere">
-          {prompt.title} updated
-        </p>
-        {phase.error ? (
-          <p role="alert" className={`text-meta ${errorText}`}>
-            {phase.error}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <Row
+        error={phase.error}
+        editRoutines
+        button={
           <button
             type="button"
-            className={`${buttonSecondary} min-w-[44px]`}
+            className={`${buttonSecondary} min-w-21`}
             disabled={phase.busy}
             onClick={() => void applyUndo()}
           >
             {phase.busy ? "Undoing…" : "Undo"}
           </button>
-          <NavLink href="/routines" className={buttonQuiet} pendingLabel="Opening routines…">
-            Edit routines
-          </NavLink>
-        </div>
-      </section>
-    );
-  }
-
-  if (phase.kind === "undone") {
-    return (
-      <section
-        aria-label="Template update"
-        className={`flex flex-col gap-2 ${part}`}
+        }
       >
-        <p role="status" className="font-semibold wrap-anywhere">
-          {prompt.title} restored
-        </p>
-        <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
-          Edit routines
-        </NavLink>
-      </section>
+        <p role="status">{prompt.title} updated</p>
+      </Row>
     );
   }
 
   return (
+    <Row editRoutines>
+      {phase.kind === "undone" ? (
+        <p role="status">{prompt.title} restored</p>
+      ) : (
+        <p role="alert" className="font-semibold">
+          {phase.message}
+        </p>
+      )}
+    </Row>
+  );
+}
+
+function Row({
+  children,
+  button,
+  error = null,
+  editRoutines = false,
+}: {
+  children: ReactNode;
+  button?: ReactNode;
+  error?: string | null;
+  editRoutines?: boolean;
+}) {
+  return (
     <section
       aria-label="Template update"
-      className={`flex flex-col gap-2 ${part}`}
+      className="grid min-h-[54px] grid-cols-[5rem_minmax(0,1fr)_auto] items-center py-1.5"
     >
-      <p className="text-meta wrap-anywhere">
-        <span className="font-semibold">{prompt.title}:</span> {prompt.summary.join(" · ")}
-      </p>
-      {phase.error ? (
-        <p role="alert" className={`text-meta ${errorText}`}>
-          {phase.error}
+      <span className="font-bold">Routine</span>
+      <div className="wrap-anywhere">{children}</div>
+      <div className="pl-3">{button}</div>
+      {error ? (
+        <p role="alert" className={`col-span-2 col-start-2 pt-1 text-meta ${errorText}`}>
+          {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <button
-          type="button"
-          className={`${buttonSecondary} max-w-full py-2 text-left wrap-anywhere`}
-          disabled={phase.busy}
-          onClick={() => void applyUpdate()}
-        >
-          {phase.busy ? "Updating…" : `Update ${prompt.title}`}
-        </button>
-        <button
-          type="button"
-          className={buttonQuiet}
-          disabled={phase.busy}
-          onClick={() => setPhase({ kind: "dismissed" })}
-        >
-          Keep template
-        </button>
-      </div>
+      {editRoutines ? (
+        <div className="col-span-2 col-start-2">
+          <NavLink href="/routines" className={buttonQuiet} pendingLabel="Opening routines…">
+            Edit routines
+          </NavLink>
+        </div>
+      ) : null}
     </section>
   );
 }

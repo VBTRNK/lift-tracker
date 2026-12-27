@@ -1,5 +1,6 @@
 // Attendance by week, month and year (private plan §4 "Attendance", ADR-015).
 
+import { deduplicateWorkouts } from "./history.ts";
 import type { Workout } from "./types.ts";
 
 export const TIME_ZONE = "Europe/Amsterdam";
@@ -32,6 +33,14 @@ export function localDate(at: Date | string): string {
   const parts = localDateFormat.formatToParts(date);
   const part = (type: string) => parts.find((p) => p.type === type)?.value;
   return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+/**
+ * The workouts that count on `today` (YYYY-MM-DD): distinct ones that started
+ * then or earlier, oldest first. One dated later, such as an import, waits.
+ */
+export function counted<T extends Pick<Workout, "id" | "started_at">>(workouts: readonly T[], today: string): T[] {
+  return deduplicateWorkouts(workouts).filter((workout) => localDate(workout.started_at) <= today);
 }
 
 // Calendar arithmetic on YYYY-MM-DD strings, done in UTC so no clock or zone

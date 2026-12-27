@@ -551,6 +551,7 @@ test("integration with presetTemplate and #29 cascade: advisory only, never alte
       id: "imp-1",
       started_at: "2026-12-10T10:00:00.000Z",
       ended_at: "2026-12-10T10:45:00.000Z",
+      title: "Imported",
       source: "strong_import",
       routine_key: null,
       exercises: [
@@ -583,6 +584,7 @@ test("integration with presetTemplate and #29 cascade: advisory only, never alte
       id: "w-a-1",
       started_at: "2026-12-20T10:00:00.000Z",
       ended_at: "2026-12-20T10:50:00.000Z",
+      title: "Workout A",
       source: "preset",
       routine_key: "A",
       exercises: [

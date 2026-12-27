@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { HomePrimary } from "@/components/home-primary";
+import { HomeDate } from "@/components/home-week";
 import { Icon } from "@/components/icon";
 import { Logger } from "@/components/logger/logger";
 import { useMayMove } from "@/components/move-guard";
 import { OfflineContext, OfflineRetry } from "@/components/offline-mode";
 import {
+  pageDate,
   pageHeader,
   pageTitle,
   shellFrame,
@@ -62,16 +64,18 @@ function Loaded() {
           <Logger userId={snapshot.userId} summaries={snapshot.summaries} customs={snapshot.customs} />
         ) : (
           <Frame shows={shows}>
-            <NoConnection />
-            {view === "home" ? (
-              <HomePrimary
-                userId={snapshot.userId}
-                routines={snapshot.routines}
-                revisions={snapshot.revisions}
-                plans={snapshot.plans}
-                suggested={snapshot.suggested}
-              />
-            ) : null}
+            <div className="flex flex-col">
+              <NoConnection />
+              {view === "home" ? (
+                <HomePrimary
+                  userId={snapshot.userId}
+                  routines={snapshot.routines}
+                  revisions={snapshot.revisions}
+                  plans={snapshot.plans}
+                  suggested={snapshot.suggested}
+                />
+              ) : null}
+            </div>
           </Frame>
         )}
       </SessionGate>
@@ -81,9 +85,11 @@ function Loaded() {
 
 function NoConnection() {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <p className="font-semibold">No connection.</p>
-      <OfflineRetry />
+    <div className="flex min-h-[62px] items-center gap-3 border-t-3 border-b border-t-ink border-b-line">
+      <p className="flex-1 font-semibold">No connection.</p>
+      <div>
+        <OfflineRetry />
+      </div>
     </div>
   );
 }
@@ -94,7 +100,13 @@ function Frame({ shows, children }: { shows?: OfflineView; children?: ReactNode 
   return (
     <main className={shellFrame}>
       <header className={`${pageHeader} -mb-6`}>
-        <h1 className={pageTitle}>{tab?.label ?? "Lift Tracker"}</h1>
+        {tab?.id === "home" ? (
+          <h1 className={pageDate}>
+            <HomeDate rendered={null} />
+          </h1>
+        ) : (
+          <h1 className={pageTitle}>{tab?.label ?? "Lift Tracker"}</h1>
+        )}
       </header>
       {shows ? <OfflineTabs shows={shows} /> : null}
       {children}

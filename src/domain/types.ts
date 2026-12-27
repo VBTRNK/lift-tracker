@@ -77,15 +77,15 @@ export type WorkoutSummary = Pick<Workout, "id" | "started_at" | "exercises">;
 
 /**
  * The fields of a finished workout Home needs to choose the next preset,
- * remember variant choices, prefill from every source and recap a workout just
- * saved (excludes title, note and import_key).
+ * remember variant choices, prefill from every source, show this week and
+ * recap a workout just saved (excludes note and import_key).
  */
 export type HomeWorkoutSummary =
   | (HomeFields & { source: "preset"; routine_key: RoutineKey })
   | (HomeFields & { source: "custom"; routine_key: null })
   | (HomeFields & { source: "strong_import"; routine_key: null });
 
-type HomeFields = WorkoutSummary & Pick<Workout, "ended_at">;
+type HomeFields = WorkoutSummary & Pick<Workout, "ended_at" | "title">;
 
 /** A set row while logging: values may be blank (null) until it is done. */
 export interface DraftSet extends LoggedSet {

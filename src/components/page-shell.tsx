@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { HomeDate } from "@/components/home-week";
 import { Icon } from "@/components/icon";
 import { MoveBlocked } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import {
+  pageDate,
   pageHeader,
   pageSubtitle,
   pageTitle,
@@ -19,6 +21,7 @@ import { iconButton } from "@/components/styles";
 export function PageShell({
   children,
   title = "Lift Tracker",
+  today,
   sub = false,
   back,
   settings = false,
@@ -29,6 +32,8 @@ export function PageShell({
   children: ReactNode;
   /** The screen's own name. */
   title?: string;
+  /** Home shows the date instead: the day it was rendered on, or null where that isn't known. */
+  today?: string | null;
   /** A page one step below a tab. */
   sub?: boolean;
   /** Adds the arrow back, on such a page. */
@@ -55,7 +60,13 @@ export function PageShell({
                 icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
               />
             ) : null}
-            <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
+            {today === undefined ? (
+              <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
+            ) : (
+              <h1 className={pageDate}>
+                <HomeDate rendered={today} />
+              </h1>
+            )}
           </div>
           {settings ? (
             <NavLink
