@@ -115,6 +115,7 @@ function Frame({ shows, children }: { shows?: OfflineView; children?: ReactNode 
 }
 
 function isActive(tab: (typeof TABS)[number], shows: OfflineView): boolean {
+  if (shows.path.startsWith("/history/report")) return tab.id === "progress";
   return tab.id === "home" ? shows.view === "home" : shows.path.startsWith(tab.href);
 }
 

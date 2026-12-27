@@ -40,16 +40,6 @@ export function linearScale(domain: readonly [number, number], range: readonly [
   return (value) => r0 + ((value - d0) / (d1 - d0)) * (r1 - r0);
 }
 
-/**
- * Where the plot starts, in SVG units, so the widest y label fits left of it
- * at the charts' 12-unit text (F12). 7.2 units a character is more than a
- * digit takes in Roboto; 8 are the gap to the plot and the margin.
- */
-export function yAxisLeft(labels: readonly string[]): number {
-  const longest = Math.max(0, ...labels.map((label) => label.length));
-  return Math.max(40, Math.ceil(longest * 7.2) + 8);
-}
-
 /** One decimal is enough for a pixel and keeps the HTML small. */
 export function px(value: number): number {
   return Math.round(value * 10) / 10;

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupLoggedExercises, loggedExercises } from "../../src/domain/lift-graph.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
-import { historyHref } from "../../src/lib/history-navigation.ts";
+import { liftHref } from "../../src/lib/history-navigation.ts";
 import { hold, lift, sets, timed, workout } from "./helpers.ts";
 
 const one = (...ids: string[]) =>
@@ -122,7 +122,7 @@ test("#21, #33: minimal slot shapes work for 1, 2 (default & renamed), and 3+ ro
   ]);
 });
 
-test("#21: a choice's URL holds only that exercise; All workouts resets it", () => {
-  assert.equal(historyHref({ exercise: "strong:Row & Hold #2" }), "/history?exercise=strong%3ARow+%26+Hold+%232#history");
-  assert.equal(historyHref({ exercise: "" }), "/history#history");
+test("#21, #85: a lift's URL encodes its exercise ID on /progress/lift", () => {
+  assert.equal(liftHref("strong:Row & Hold #2"), "/progress/lift?exercise=strong%3ARow+%26+Hold+%232");
+  assert.equal(liftHref("pull_up", true), "/progress/lift?exercise=pull_up&history=all");
 });

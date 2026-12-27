@@ -15,29 +15,41 @@ import {
   tabStroke,
   type PrimaryTab,
 } from "@/components/page-frame";
-import { SessionGate, SessionScope } from "@/components/session-gate";
+import { GatedSlot, SessionGate, SessionScope } from "@/components/session-gate";
 import { iconButton } from "@/components/styles";
 
 export function PageShell({
   children,
   title = "Lift Tracker",
+  gatedTitle,
   today,
   sub = false,
   back,
+  backNode,
+  headerRight,
+  gatedHeaderRight,
   settings = false,
   sessionId,
   activeTab,
   ownSignOut = false,
 }: {
   children: ReactNode;
-  /** The screen's own name. */
+  /** The screen's own name (also shown when `gatedTitle` hides on sign-out). */
   title?: string;
+  /** User-specific heading (e.g. a lift's label); hidden and replaced by `title` once signed out. */
+  gatedTitle?: string;
   /** Home shows the date instead: the day it was rendered on, or null where that isn't known. */
   today?: string | null;
   /** A page one step below a tab. */
   sub?: boolean;
   /** Adds the arrow back, on such a page. */
   back?: { href: string; pending: string };
+  /** Custom back control (for returning to a list's scroll position). */
+  backNode?: ReactNode;
+  /** Static right-side header element (e.g. a link with no owner data). */
+  headerRight?: ReactNode;
+  /** User-specific right-side header element (e.g. a lift pictogram); removed once signed out. */
+  gatedHeaderRight?: ReactNode;
   /** The way to Settings, on Home only. */
   settings?: boolean;
   /** The session an owner page was rendered for: gates the content. */
@@ -51,23 +63,38 @@ export function PageShell({
       <SessionScope sessionId={sessionId ?? null}>
         <header className={`${pageHeader} -mb-6`}>
           <div className="flex min-w-0 items-center gap-1.5">
-            {back ? (
-              <NavLink
-                href={back.href}
-                ariaLabel="Back"
-                pendingLabel={back.pending}
-                className={`${iconButton} -ml-2.5`}
-                icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
-              />
-            ) : null}
+            {backNode ??
+              (back ? (
+                <NavLink
+                  href={back.href}
+                  ariaLabel="Back"
+                  pendingLabel={back.pending}
+                  className={`${iconButton} -ml-2.5`}
+                  icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+                />
+              ) : null)}
             {today === undefined ? (
-              <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
+              <h1 className={sub ? pageSubtitle : pageTitle}>
+                {gatedTitle && sessionId ? (
+                  <GatedSlot sessionId={sessionId} fallback={title}>
+                    {gatedTitle}
+                  </GatedSlot>
+                ) : (
+                  title
+                )}
+              </h1>
             ) : (
               <h1 className={pageDate}>
                 <HomeDate rendered={today} />
               </h1>
             )}
           </div>
+          {headerRight}
+          {gatedHeaderRight && sessionId ? (
+            <GatedSlot sessionId={sessionId} as="div">
+              {gatedHeaderRight}
+            </GatedSlot>
+          ) : null}
           {settings ? (
             <NavLink
               href="/settings"

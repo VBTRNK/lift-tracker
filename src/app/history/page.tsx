@@ -1,18 +1,15 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
-import { AttendanceCard } from "@/components/attendance-card";
 import { HashScroll } from "@/components/hash-scroll";
-import { HistorySection } from "@/components/history-section";
-import { NavLink } from "@/components/nav-link";
+import { HistoryList } from "@/components/history-list";
+import { HistoryYearStrip } from "@/components/history-year-strip";
 import { PageShell } from "@/components/page-shell";
-import { buttonQuiet } from "@/components/styles";
-import { VolumeCard } from "@/components/volume-card";
-import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attendance";
-import { summarizeHeatmapDays } from "@/domain/heatmap";
-import { summarizeWeeklyVolume } from "@/domain/volume";
+import { localDate } from "@/domain/attendance";
+import { buildYearStrip } from "@/domain/progress";
 import { readAsOwner } from "@/lib/access";
 import { loadHistory } from "@/lib/history";
-import { loadRoutinesBestEffort } from "@/lib/routines";
+import { oldLink } from "@/lib/history-navigation";
 
 export const metadata: Metadata = { title: "History · Lift Tracker" };
 
@@ -21,57 +18,48 @@ function param(value: string | string[] | undefined): string | null {
 }
 
 /**
- * History & Trends (#16, #36, #46, ADR-015): Attendance (Week/Month/Year/Days),
- * Volume (This week/Last week/4w avg), and Lift progress & Workouts.
+ * History (`/history`, #85, 2b–2f, M1–M5): 12-calendar-month strip and
+ * finished workouts grouped by whole month (with later-dated ones on top).
+ * Reads only workouts — no weigh-ins and no routines.
  */
 export default async function HistoryPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [read, params] = await Promise.all([
-    readAsOwner(async (supabase) => {
-      const [history, routines] = await Promise.all([loadHistory(supabase), loadRoutinesBestEffort(supabase)]);
-      return { history, routines };
-    }),
-    searchParams,
-  ]);
+  const params = await searchParams;
+  const legacy = oldLink("/history", params);
+  if (legacy) redirect(legacy);
+
+  const read = await readAsOwner((supabase) => loadHistory(supabase));
   if (read.state !== "owner") return <NotOwner access={read} />;
 
-  const { history, routines } = read.data;
+  const history = read.data;
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const now = new Date();
   const today = localDate(now);
-  const exercise = param(params.exercise);
+  const strip = buildYearStrip(history.workouts, now);
   const workout = param(params.workout);
   const showAll = params.history === "all";
-  const scrollKey = `${exercise ?? ""}|${workout ?? ""}|${showAll ? "1" : "0"}`;
+  const scrollKey = `${workout ?? ""}|${showAll ? "1" : "0"}`;
 
   return (
     <PageShell sessionId={read.sessionId} activeTab="history" title="History">
-      <div className="-mb-4 flex justify-end">
-        <NavLink href="/history/report" pendingLabel="Opening report…" className={buttonQuiet}>
-          Monthly report
-        </NavLink>
-      </div>
-      <AttendanceCard
-        periods={{
-          week: attendance(history.workouts, "week", now).slice(-ATTENDANCE_CHART_PERIODS),
-          month: attendance(history.workouts, "month", now).slice(-ATTENDANCE_CHART_PERIODS),
-          year: attendance(history.workouts, "year", now).slice(-ATTENDANCE_CHART_PERIODS),
-        }}
-        today={today}
-        heatmapDays={summarizeHeatmapDays(history.workouts, now)}
-      />
-      <VolumeCard volume={summarizeWeeklyVolume(history.workouts, now)} />
-      <HistorySection
+      {strip ? (
+        <>
+          <p className="absolute top-0 right-4 flex h-[62px] items-center text-meta text-muted">
+            {strip.total} in 12 months
+          </p>
+          <HistoryYearStrip strip={strip} />
+        </>
+      ) : null}
+      <HistoryList
         userId={read.userId}
         workouts={history.workouts}
-        routines={routines}
-        exercise={exercise}
-        workout={workout}
+        today={today}
         showAll={showAll}
+        expandedWorkoutId={workout}
       />
       <HashScroll scrollKey={scrollKey} />
     </PageShell>

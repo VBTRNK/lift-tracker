@@ -8,34 +8,31 @@ In production for its owner.
 ## What it is now
 
 A phone-first workout logger for one owner, installable as a web app, split
-into three top-level screens (`Home`, `History`, `Weight`, as tabs at the
-bottom), with a live-only Settings page (`/settings`) behind the icon on Home
-and a routine editor (`/routines`). Home (`/`) shows the date and this week's
-workouts, and resumes a workout in progress on this device first; otherwise
-the next routine in the owner's configured rotation stands large, with its
-exercises, when it was last done and `Start`. The other routines and a custom
-workout are one line each, and a tap puts one in its place. A tap on an
-exercise with variants (such as the dip) takes the next one, and the last
-choice is remembered from history.
-`/routines` creates, edits, reorders, toggles rotation on, resets
-(for built-in A and B), or deletes stored routine templates (exercises,
-variants, sets, optional targets and rest, with catalogue or custom
-exercises) without touching active drafts or past finished workouts. History
-(`/history`) counts attendance by week, month, year or a 52-week daily
-heatmap, charts weekly working-set volume by primary muscle group (`This
-week`, `Last week`, `4w avg`), and lists finished workouts with
-duration (omitted on zero-length Strong imports), working sets, a star on
-each new PR and, for presets, what changed since the previous session of the
-same routine: each can be deleted, those logged here can be edited (title,
-note, exercises and sets), custom sessions can be repeated, and choosing an
-exercise (grouped by routine, shared routines or other) charts its estimated
-one-rep max per workout (best reps or added load for bodyweight lifts, best
-seconds for holds) above a dated log linking back to each full session. A
-quiet `Monthly report` link near the top of History opens an on-demand report
-(`/history/report?month=YYYY-MM`) summarizing workouts, active days, working
-sets, PR highlights, improved lifts, less frequent or absent regular
-exercises, and mean weight and waist against the preceding month (labelling
-the current month `In progress`). Weight (`/weight`) takes
+into four top-level screens (`Home`, `History`, `Progress`, `Weight`, as tabs
+at the bottom), with a live-only Settings page (`/settings`) behind the icon
+on Home and a routine editor (`/routines`). Home (`/`) shows the date and
+this week's workouts, and resumes a workout in progress on this device first;
+otherwise the next routine in the owner's configured rotation stands large,
+with its exercises, when it was last done and `Start`. The other routines and
+a custom workout are one line each, and a tap puts one in its place. A tap on
+an exercise with variants (such as the dip) takes the next one, and the last
+choice is remembered from history. `/routines` creates, edits, reorders,
+toggles rotation on, resets (for built-in A and B), or deletes stored routine
+templates (exercises, variants, sets, optional targets and rest, with
+catalogue or custom exercises) without touching active drafts or past finished
+workouts. History (`/history`) shows a 12-calendar-month strip and lists
+finished workouts by whole month (with later-dated ones on top under `Later`),
+each with duration (omitted on zero-length Strong imports) and working sets;
+tapping a row opens it in place with new-PR chips, what changed since the
+previous session of the same routine, note, `Edit` (for sessions logged here),
+`Repeat` (for custom sessions) and `Delete…`. Progress (`/progress`) shows
+working sets per muscle group this week against one round of the rotation and
+the 4-week average, links to the on-demand monthly report
+(`/history/report?month=YYYY-MM`), and lists every logged lift with its
+3-month value, change and trend; tapping a lift opens `/progress/lift` with
+its estimated 1RM (or best reps / added load for bodyweight lifts, best
+seconds for holds) across `3M`, `1Y` and `All`, personal best and dated
+workout log linking back to each full session. Weight (`/weight`) takes
 a weigh-in for today or another day (weight, waist or both, one per day, blank
 fields kept, or clear one field when both are stored), and below it shows the
 trend of the weight (7-day rolling average) or the waist over 30 days, 90 days,
@@ -60,9 +57,9 @@ access", and signing out hides every open page of that session at once, even
 without signal. Without signal the installed app still opens: Home and the
 logger work from a copy on the phone, made each time Home loads, and a
 finished workout waits there until `Try again` reaches the server. History,
-Monthly report, Weight, Settings and Routines need a connection. If the browser refuses
-to store a sign-out, the other open tabs hide at their next clear answer from
-the server.
+Progress, Lift, Monthly report, Weight, Settings and Routines need a
+connection. If the browser refuses to store a sign-out, the other open tabs
+hide at their next clear answer from the server.
 
 ## Local development
 

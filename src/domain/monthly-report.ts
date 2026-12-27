@@ -161,7 +161,7 @@ export interface RegularExerciseDrop {
   currentCount: number;
   prevCount: number;
   absent: boolean;
-  /** Directly logged exercise ID for linking to `/history?exercise=<id>#history`, or `null` if none. */
+  /** Directly logged exercise ID for linking to `/progress/lift?exercise=<id>`, or `null` if none. */
   linkExerciseId: string | null;
 }
 

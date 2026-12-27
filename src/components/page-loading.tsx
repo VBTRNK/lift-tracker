@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { OpenOffline } from "@/components/offline-mode";
 import type { PrimaryTab } from "@/components/page-frame";
 import { PageShell } from "@/components/page-shell";
@@ -23,6 +24,7 @@ export function PageLoading({
   activeTab,
   sub = false,
   back,
+  backNode,
   status = "Loading…",
   openOffline = false,
 }: {
@@ -31,12 +33,13 @@ export function PageLoading({
   activeTab: PrimaryTab;
   sub?: boolean;
   back?: { href: string; pending: string };
+  backNode?: ReactNode;
   status?: string;
   /** Home also opens from the phone's copy. */
   openOffline?: boolean;
 }) {
   return (
-    <PageShell title={title} today={today} activeTab={activeTab} sub={sub} back={back}>
+    <PageShell title={title} today={today} activeTab={activeTab} sub={sub} back={back} backNode={backNode}>
       <div aria-busy="true" className="flex flex-col gap-4">
         <p role="status" className="text-meta text-muted">
           {status}

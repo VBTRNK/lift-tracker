@@ -7,8 +7,6 @@ import { CATALOGUE, MUSCLE_GROUPS, type MuscleGroup } from "../../src/domain/cat
 import {
   summarizeWeeklyVolume,
   volumeGroupFor,
-  volumeSummaryLabel,
-  volumeWindowCaption,
   type VolumeGroup,
 } from "../../src/domain/volume.ts";
 import { hold, lift, sets, timed, warmup, workout } from "./helpers.ts";
@@ -233,19 +231,6 @@ test("#36: Monday rollover, 28-day 4w avg edge, rounding, year boundary, duplica
   assert.equal(rowsMap(nyVol.last_week.rows).Quads, 3);
   assert.equal(nyVol.four_week_avg.startDate, "2026-12-05");
   assert.equal(nyVol.four_week_avg.endDate, "2027-01-01");
-
-  // Captions and labels format cross-year and single-day spans cleanly with comma decimals.
-  assert.equal(volumeWindowCaption(monVol.this_week), "Working sets · 28 Dec");
-  assert.equal(volumeWindowCaption(nyVol.this_week), "Working sets · 28 Dec 2026 – 1 Jan 2027");
-  assert.equal(volumeWindowCaption(monVol.four_week_avg), "Sets / week · 1 Dec – 28 Dec");
-  assert.match(
-    volumeSummaryLabel(monVol.four_week_avg),
-    /^Average weekly working sets by muscle group, 4w avg \(1 Dec to 28 Dec 2026\): Chest 0,3, Back 0, Shoulders 0, Arms 0,5, Quads 0,8, Hamstrings 0, Calves 0, Core 0\.$/,
-  );
-  assert.match(
-    volumeSummaryLabel(nyVol.this_week),
-    /^Working sets by muscle group, This week \(28 Dec 2026 to 1 Jan 2027\): Chest 1, /,
-  );
 });
 
 test("#36: Europe/Amsterdam local midnight, leap day, and spring/autumn DST boundaries", () => {

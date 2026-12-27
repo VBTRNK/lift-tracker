@@ -23,7 +23,8 @@ import {
   hasSavedParam,
   hashTargetId,
   historyHref,
-  legacyHistoryRedirect,
+  liftHref,
+  oldLink,
   selectVisibleWorkouts,
   savedHref,
   stripSavedParam,
@@ -268,16 +269,16 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
   assert.deepEqual(denied, { state: "no_access", sessionId: SESSION });
 });
 
-test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redirects preserve encoded punctuation", () => {
-  assert.equal(historyHref(), "/history#history");
-  assert.equal(historyHref({ all: true }), "/history?history=all#history");
+test("#16 (R1-3), #85: canonical /history, /progress/lift, full-session links, and old-link redirects preserve encoded punctuation", () => {
+  assert.equal(historyHref(), "/history");
+  assert.equal(historyHref({ all: true }), "/history?history=all");
   assert.equal(
-    historyHref({ exercise: "custom:reps:café+curl/1" }),
-    "/history?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1#history",
+    liftHref("custom:reps:café+curl/1"),
+    "/progress/lift?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1",
   );
   assert.equal(
-    historyHref({ exercise: "custom:reps:café+curl/1", all: true }),
-    "/history?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1&history=all#history",
+    liftHref("custom:reps:café+curl/1", true),
+    "/progress/lift?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1&history=all",
   );
 
   const id = "22222222-2222-4222-8222-000000000001";
@@ -292,19 +293,21 @@ test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redi
   assert.equal(hashTargetId("#workout-w%2F1%2B2"), "workout-w/1+2");
   assert.equal(hashTargetId("#%E0%A4%A"), "%E0%A4%A", "malformed percent encoding does not throw");
 
-  assert.equal(legacyHistoryRedirect({}), null);
-  assert.equal(legacyHistoryRedirect({ saved: "1" }), null);
-  assert.equal(legacyHistoryRedirect({ history: "recent" }), null);
-  assert.equal(legacyHistoryRedirect({ history: "all" }), "/history?history=all#history");
-  assert.equal(legacyHistoryRedirect({ exercise: "" }), "/history#history");
+  assert.equal(oldLink("/", {}), null);
+  assert.equal(oldLink("/", { saved: "1" }), null);
+  assert.equal(oldLink("/", { history: "recent" }), null);
+  assert.equal(oldLink("/", { history: "all" }), "/history?history=all");
+  assert.equal(oldLink("/", { exercise: "" }), "/history");
   assert.equal(
-    legacyHistoryRedirect({ exercise: "custom:reps:café+curl/1" }),
-    "/history?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1#history",
+    oldLink("/", { exercise: "custom:reps:café+curl/1" }),
+    "/progress/lift?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1",
   );
   assert.equal(
-    legacyHistoryRedirect({ exercise: "incline_db_press", history: "all" }),
-    "/history?exercise=incline_db_press&history=all#history",
+    oldLink("/", { exercise: "incline_db_press", history: "all" }),
+    "/progress/lift?exercise=incline_db_press&history=all",
   );
+  assert.equal(oldLink("/history", { exercise: "" }), null);
+  assert.equal(oldLink("/history", { exercise: "incline_db_press" }), "/progress/lift?exercise=incline_db_press");
 });
 
 test("F14 (NB-2), #44, #33: saved=<id> helper detects arrival flag and strips saved and rev while preserving other params and hash", () => {
@@ -352,61 +355,91 @@ test("F14 (NB-2, R2-NB-2): formatDuration omits zero-length Strong imports and f
   assert.equal(formatDuration("not-a-date", start, "preset"), null);
 });
 
-test("F14 (R1-3): selectVisibleWorkouts bounds deep ?workout= renders and flags missing targets", () => {
-  // Oldest first: w-01 .. w-25 (newestFirst is w-25 .. w-01).
-  const all = Array.from({ length: 25 }, (_, i) => ({
-    id: `w-${String(i + 1).padStart(2, "0")}`,
-  }));
+test("F14 (R1-3), #85 M3/M5: selectVisibleWorkouts shows whole months up to 20, brings a linked older month whole, and puts Later on top", () => {
+  const TODAY = "2026-12-27";
+  // Build 32 workouts across 4 months: Sep (3), Oct (7), Nov (10), Dec (12) + 1 Later (28 Dec).
+  const make = (prefix: string, month: string, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `${prefix}-${String(i + 1).padStart(2, "0")}`,
+      started_at: `${month}-${String(i + 1).padStart(2, "0")}T17:00:00Z`,
+    }));
+  const sep = make("sep", "2026-09", 3);
+  const oct = make("oct", "2026-10", 7);
+  const nov = make("nov", "2026-11", 10);
+  const dec = make("dec", "2026-12", 12);
+  const later = { id: "later-01", started_at: "2026-12-27T23:30:00Z" }; // 28 Dec in Amsterdam
+  const all = [...sep, ...oct, ...nov, ...dec];
 
-  // Default preview: newest 20, Show all available.
-  const base = selectVisibleWorkouts(all, false, null);
-  assert.equal(base.shown.length, 20);
-  assert.equal(base.shown[0].id, "w-25");
-  assert.equal(base.shown[19].id, "w-06");
-  assert.equal(base.total, 25);
+  // Default preview: Dec (12) + Nov (10) = 22 whole-month workouts (>= 20), Show all 32 available.
+  const base = selectVisibleWorkouts(all, TODAY, false, null);
+  assert.deepEqual(base.months.map((m) => [m.month, m.count]), [["2026-12", 12], ["2026-11", 10]]);
+  assert.equal(base.later.length, 0);
+  assert.equal(base.shown.length, 22);
+  assert.equal(base.shown[0].id, "dec-12");
+  assert.equal(base.total, 32);
   assert.equal(base.hasMore, true);
   assert.equal(base.missingTarget, false);
   assert.equal(base.expandedId, null);
 
-  // Target inside preview: stays 20 items, opens target.
-  const inside = selectVisibleWorkouts(all, false, "w-22");
-  assert.equal(inside.shown.length, 20);
-  assert.equal(inside.expandedId, "w-22");
+  // Target inside preview: keeps Dec + Nov, opens target.
+  const inside = selectVisibleWorkouts(all, TODAY, false, "nov-05");
+  assert.deepEqual(inside.months.map((m) => m.month), ["2026-12", "2026-11"]);
+  assert.equal(inside.expandedId, "nov-05");
   assert.equal(inside.hasMore, true);
   assert.equal(inside.missingTarget, false);
 
-  // Target beyond preview: bounded to 20 preview + 1 matched workout (not all 25), preserving Show all 25.
-  const deep = selectVisibleWorkouts(all, false, "w-02");
-  assert.equal(deep.shown.length, 21);
-  assert.equal(deep.shown[20].id, "w-02");
-  assert.equal(deep.expandedId, "w-02");
-  assert.equal(deep.total, 25);
+  // Target in an older month: brings its whole month (Sep = 3), still skipping Oct, keeping Show all 32.
+  const deep = selectVisibleWorkouts(all, TODAY, false, "sep-02");
+  assert.deepEqual(deep.months.map((m) => [m.month, m.count]), [["2026-12", 12], ["2026-11", 10], ["2026-09", 3]]);
+  assert.equal(deep.shown.length, 25);
+  assert.equal(deep.expandedId, "sep-02");
+  assert.equal(deep.total, 32);
   assert.equal(deep.hasMore, true);
   assert.equal(deep.missingTarget, false);
 
-  // Missing/deleted target: shows preview + missingTarget flag.
-  const missing = selectVisibleWorkouts(all, false, "w-deleted");
-  assert.equal(missing.shown.length, 20);
+  // Missing/deleted target: shows preview months + missingTarget flag.
+  const missing = selectVisibleWorkouts(all, TODAY, false, "w-deleted");
+  assert.equal(missing.shown.length, 22);
   assert.equal(missing.expandedId, null);
   assert.equal(missing.hasMore, true);
   assert.equal(missing.missingTarget, true);
 
-  // showAll: renders all 25 and opens deep target without duplicating it.
-  const full = selectVisibleWorkouts(all, true, "w-02");
-  assert.equal(full.shown.length, 25);
-  assert.equal(full.shown.filter((w) => w.id === "w-02").length, 1);
-  assert.equal(full.expandedId, "w-02");
+  // showAll: renders all 4 months without duplicating deep target.
+  const full = selectVisibleWorkouts(all, TODAY, true, "sep-02");
+  assert.deepEqual(full.months.map((m) => m.month), ["2026-12", "2026-11", "2026-10", "2026-09"]);
+  assert.equal(full.shown.length, 32);
+  assert.equal(full.shown.filter((w) => w.id === "sep-02").length, 1);
+  assert.equal(full.expandedId, "sep-02");
   assert.equal(full.hasMore, false);
-  assert.equal(full.missingTarget, false);
 
-  // 21 workouts targeting the 21st already renders every workout, so hasMore is false.
-  const exact21 = selectVisibleWorkouts(all.slice(0, 21), false, "w-01");
-  assert.equal(exact21.shown.length, 21);
-  assert.equal(exact21.hasMore, false);
+  // M5: Later workout stands on top, doesn't count toward the 20, is always shown, and opens like any other.
+  const withLater = selectVisibleWorkouts([...all, later], TODAY, false, "later-01");
+  assert.deepEqual(withLater.later.map((w) => w.id), ["later-01"]);
+  assert.deepEqual(withLater.months.map((m) => [m.month, m.count]), [["2026-12", 12], ["2026-11", 10]]);
+  assert.equal(withLater.shown[0].id, "later-01");
+  assert.equal(withLater.shown.length, 23);
+  assert.equal(withLater.total, 33);
+  assert.equal(withLater.hasMore, true);
+  assert.equal(withLater.expandedId, "later-01");
+  assert.equal(withLater.missingTarget, false);
+
+  // Only a Later workout and no counted workouts: shown is 1, months is empty, hasMore is false.
+  const onlyLater = selectVisibleWorkouts([later], TODAY, false, null);
+  assert.deepEqual(onlyLater.later.map((w) => w.id), ["later-01"]);
+  assert.equal(onlyLater.months.length, 0);
+  assert.equal(onlyLater.total, 1);
+  assert.equal(onlyLater.hasMore, false);
+
+  // When linked older month completes all workouts, hasMore is false.
+  const twoMonthsPlusOne = [...sep, ...nov, ...dec];
+  const completeByLink = selectVisibleWorkouts(twoMonthsPlusOne, TODAY, false, "sep-01");
+  assert.equal(completeByLink.hasMore, false);
 
   // Empty history with missing target stays safe.
-  const emptyMissing = selectVisibleWorkouts([], false, "w-deleted");
+  const emptyMissing = selectVisibleWorkouts([], TODAY, false, "w-deleted");
   assert.deepEqual(emptyMissing, {
+    later: [],
+    months: [],
     shown: [],
     total: 0,
     hasMore: false,

@@ -12,6 +12,8 @@ const LIVE_ONLY: ReadonlySet<string> = new Set([
   "/history",
   "/history/edit",
   "/history/report",
+  "/progress",
+  "/progress/lift",
   "/routines",
   "/settings",
   "/weight",

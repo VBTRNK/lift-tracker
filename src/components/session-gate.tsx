@@ -14,6 +14,14 @@ import {
 
 const SessionContext = createContext<string | null>(null);
 
+function useSessionState(sessionId: string): "checking" | "open" | "signed_out" {
+  return useSyncExternalStore(
+    subscribeSignedOut,
+    () => (isSignedOut(sessionId) ? "signed_out" : "open"),
+    () => "checking",
+  );
+}
+
 /**
  * Shows an owner page only while the session it was rendered for hasn't
  * ended on this device (ADR-009). The list is in localStorage, so the page
@@ -31,11 +39,7 @@ export function SessionGate({
   frame?: string;
   children: ReactNode;
 }) {
-  const state = useSyncExternalStore(
-    subscribeSignedOut,
-    () => (isSignedOut(sessionId) ? "signed_out" : "open"),
-    () => "checking",
-  );
+  const state = useSessionState(sessionId);
   if (state !== "signed_out") {
     return (
       <SessionContext value={sessionId}>
@@ -55,6 +59,29 @@ export function SessionGate({
     </div>
   );
   return frame ? <main className={frame}>{text}</main> : text;
+}
+
+/**
+ * Gates a user-specific header element (such as a lift's custom name or
+ * pictogram) with the same session check as `SessionGate` (ADR-009): invisible
+ * until `localStorage` is read, then replaced with `fallback` (default empty)
+ * once the session is listed, so no owner data stays in the DOM.
+ */
+export function GatedSlot({
+  sessionId,
+  fallback = null,
+  as = "span",
+  children,
+}: {
+  sessionId: string;
+  fallback?: ReactNode;
+  as?: "span" | "div";
+  children: ReactNode;
+}) {
+  const state = useSessionState(sessionId);
+  if (state === "signed_out") return <>{fallback}</>;
+  const className = state === "checking" ? "invisible contents" : "contents";
+  return as === "div" ? <div className={className}>{children}</div> : <span className={className}>{children}</span>;
 }
 
 /** Names the page's session to what stands outside the gate: the tabs. */
