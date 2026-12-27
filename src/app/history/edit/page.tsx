@@ -4,6 +4,7 @@ import { EditWorkout } from "@/components/edit-workout";
 import { NavLink } from "@/components/nav-link";
 import { PageShell } from "@/components/page-shell";
 import { buttonSecondary } from "@/components/styles";
+import { localDate } from "@/domain/attendance";
 import { customExercises, mergeCustomExercises } from "@/domain/exercises";
 import { templateCustomExercises } from "@/domain/routines";
 import { readAsOwner } from "@/lib/access";
@@ -14,7 +15,7 @@ import { loadRoutinesBestEffort } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "Edit workout · Lift Tracker" };
 
-/** Edits one finished workout (#34, ADR-008). The picker needs the custom exercises of the whole history. */
+/** Edits one finished workout (#34, #85 S5c, ADR-008). The picker needs the custom exercises of the whole history. */
 export default async function EditPage({
   searchParams,
 }: {
@@ -34,29 +35,40 @@ export default async function EditPage({
   const { target, summaries, routines } = read.data;
   if (target.status === "error" || !summaries.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
-  return (
-    <PageShell sessionId={read.sessionId} activeTab="history" title="Edit workout" sub>
-      {target.status === "found" && target.workout.source !== "strong_import" ? (
+  if (target.status === "found" && target.workout.source !== "strong_import") {
+    return (
+      <PageShell sessionId={read.sessionId} activeTab="history" title="Edit workout" sub hideHeader>
         <EditWorkout
           userId={read.userId}
           workout={target.workout}
           revision={target.revision}
+          today={localDate(new Date())}
           customs={mergeCustomExercises(customExercises(summaries.rows), templateCustomExercises(routines))}
         />
-      ) : (
-        <div className="flex flex-col gap-3">
-          <p>
-            {target.status === "missing"
-              ? "That workout wasn't found."
-              : target.status === "found"
-                ? "Imported workouts can't be edited."
-                : "Editing isn't available right now."}
-          </p>
-          <NavLink href={historyHref()} className={`${buttonSecondary} self-start`} pendingLabel="Opening History…">
-            Back to History
-          </NavLink>
-        </div>
-      )}
+      </PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      sessionId={read.sessionId}
+      activeTab="history"
+      title="Edit workout"
+      sub
+      back={{ href: historyHref(), pending: "Opening History…" }}
+    >
+      <div className="flex flex-col gap-3">
+        <p>
+          {target.status === "missing"
+            ? "That workout wasn't found."
+            : target.status === "found"
+              ? "Imported workouts can't be edited."
+              : "Editing isn't available right now."}
+        </p>
+        <NavLink href={historyHref()} className={`${buttonSecondary} self-start`} pendingLabel="Opening History…">
+          Back to History
+        </NavLink>
+      </div>
     </PageShell>
   );
 }

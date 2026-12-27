@@ -6,7 +6,7 @@
 
 import { loadKey, parseCount, parseDecimal } from "./decimal.ts";
 import { catalogueDefinition, unitLabelFor, type ExerciseDefinition } from "./exercises.ts";
-import { formatDecimal } from "./format.ts";
+import { formatDecimal, formatLoad } from "./format.ts";
 import { compareByStart } from "./history.ts";
 import { previousFor, type PreviousPerformance } from "./previous.ts";
 import { repeatCustom } from "./rotation.ts";
@@ -1493,6 +1493,60 @@ export function buildEdit(draft: LocalDraft): { ok: true; edit: WorkoutEdit } | 
   if (!built.ok) return built;
   const { note, exercises } = built.workout;
   return { ok: true, edit: { title, note, exercises } };
+}
+
+/**
+ * Compact set summary for a collapsed exercise row on the edit screen (2g,
+ * `edit` and `fix` drawings): e.g. "42,5 × 12, 42,5 × 10", "– × 14, 12 × 13",
+ * "BW × 9, BW +2,5 × 8", "W 40 × 8, 60 × 10", "30 s".
+ */
+export function editSetSummary(entry: LocalExercise): string {
+  return entry.sets
+    .map((set) => {
+      const prefix = set.is_warmup ? "W " : "";
+      if (entry.metric_type === "duration") {
+        const sec = set.duration.trim();
+        return `${prefix}${sec === "" ? "–" : sec} s`;
+      }
+      const rawWeight = set.weight.trim();
+      const parsed = parseDecimal(rawWeight);
+      const load =
+        rawWeight === ""
+          ? "–"
+          : parsed.ok && parsed.value !== null
+            ? formatLoad(entry.metric_type, parsed.value)
+            : rawWeight;
+      const reps = set.reps.trim();
+      return `${prefix}${load} × ${reps === "" ? "–" : reps}`;
+    })
+    .join(", ");
+}
+
+/**
+ * Stable signature of everything editable on `/history/edit` (title, note,
+ * exercises and set values/warm-ups) so dirty state tracks real edits and
+ * returns to clean when undone or reverted (T3, E1).
+ */
+export function editStateSignature(
+  draft: Pick<LocalDraft, "title" | "note" | "exercises">,
+): string {
+  return JSON.stringify({
+    title: draft.title,
+    note: draft.note,
+    exercises: draft.exercises.map((entry) => ({
+      exercise_id: entry.exercise_id,
+      label: entry.label,
+      metric_type: entry.metric_type,
+      timing: entry.metric_type === "duration" ? entry.timing : null,
+      substitute_for: entry.substitute_for ?? null,
+      sets: entry.sets.map((set) => ({
+        weight: set.weight,
+        reps: set.reps,
+        duration: set.duration,
+        is_warmup: set.is_warmup,
+      })),
+    })),
+  });
 }
 
 // ---------------------------------------------------------------------------

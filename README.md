@@ -26,7 +26,9 @@ delete) without touching active drafts or past finished workouts. History (`/his
 finished workouts by whole month (with later-dated ones on top under `Later`),
 each with duration (omitted on zero-length Strong imports) and working sets;
 tapping a row opens it in place with new-PR chips, what changed since the
-previous session of the same routine, note, `Edit` (for sessions logged here),
+previous session of the same routine, note, `Edit` (for sessions logged here,
+opening one exercise at a time with sticky `←` and `Save`, Workout-style set
+rows and an unsaved-changes prompt on leaving),
 `Repeat` (for custom sessions) and `Delete…`. Progress (`/progress`) shows
 working sets per muscle group this week against one round of the rotation and
 the 4-week average, links to the on-demand monthly report

@@ -254,7 +254,8 @@ primary muscle-group mapping and progression steps added 2026-12-26 (#36, #41)
 
 Date: 2026-12-18 (#7, owner's D3); weigh-in deletion revised 2026-12-19 (#7,
 S7, ADR-015); when a finish unlocks, and drafts without signal, revised
-2026-12-23 (#38); editing finished workouts added 2026-12-23 (#34)
+2026-12-23 (#38); editing finished workouts added 2026-12-23 (#34), redesigned
+2026-12-27 (#85 S5c)
 
 - A draft lives in owner-scoped localStorage, keyed by the server-verified
   user id, and is restored only after that check. Without signal, `/offline`
@@ -302,9 +303,21 @@ S7, ADR-015); when a finish unlocks, and drafts without signal, revised
 - `/history/edit` holds the edit in memory only and never writes the device's
   draft; a reload drops it. It uses the draft's own reducer with every row
   kept checked (`applyEditAction`), so no row is skipped, a blank one blocks
-  Save, and no load cascades (ADR-013). While this device still holds the
-  workout's own finish, it offers `Resume workout` instead: that retry must
-  find the row as it sent it.
+  Save, and no load cascades (ADR-013). One exercise opens at a time, with
+  Workout-style set rows (warm-up, assisted and remove behind the set number,
+  plus `−`, `+` and trash below), `+ Exercise` and `+ Note` rows, and a sticky
+  header (`←`, editable title with pen, and `Save` grey until dirty) inside
+  `SessionGate`. Leaving with unsaved changes via `←`, tabs or links asks once
+  through `move-guard.tsx` (`Unsaved changes`, `Keep editing` / `Discard
+  changes`, running after the unstored-workout check and returning focus on
+  `Keep editing`; `Save` clears the check before returning to the opened
+  workout, and `changed`, `deleted`, `finish_pending` and in-flight `saving`
+  never ask). Validation on `Save` opens the first offending exercise, focuses
+  its offending field, shows `"Fix the marked sets."` (or `"Enter a title."` /
+  `"Add an exercise."`) under the header, and marks other closed offending
+  exercises with `!`. While this device still holds the workout's own finish,
+  it offers `Resume workout` instead: that retry must find the row as it sent
+  it.
 - A workout that shouldn't exist is deleted behind one confirmation that
   states the effect on Previous, records and attendance, with Cancel beside
   Delete (D3). Swipe a weigh-in to reveal Delete, then tap Delete (ADR-015).
@@ -996,7 +1009,9 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
     show each exercise's change since last time, later-order context (#77),
     `PR` chips, note, `Repeat` (for custom workouts, with `Resume workout` if
     blocked), `Edit` (`/history/edit?workout=<id>`, ADR-008; omitted for
-    imports) and `Delete…`. Whole months load up to at least 20 counted
+    imports; one exercise open at a time, sticky `←` and `Save` returning to
+    the opened workout, and unsaved-changes confirmation before leaving) and
+    `Delete…`. Whole months load up to at least 20 counted
     workouts; a linked older workout (`/history?workout=<id>#workout-<id>`)
     brings its whole month beside the preview (or shows a fallback notice if
     missing), keeping `Show all N workouts` and `Show recent`.

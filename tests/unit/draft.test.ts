@@ -6,12 +6,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyDraftAction,
+  applyEditAction,
   applyRestDefaults,
+  buildEdit,
   buildSubmission,
   checkedRowProblems,
   createDraft,
   customTemplate,
   discardedText,
+  editDraft,
+  editSetSummary,
+  editStateSignature,
   finishHint,
   isExerciseComplete,
   isPartialLoad,
@@ -2298,5 +2303,84 @@ test("#29: legacy v1 drafts preserve ambiguous prefills and parseStoredDraft rej
   ];
   for (const [i, bad] of badCascadeDrafts.entries()) {
     assert.equal(parseStoredDraft(JSON.stringify(bad)), null, `badCascadeDrafts[${i}] must be rejected`);
+  }
+});
+
+test("#85 S5c: editSetSummary, editStateSignature and buildEdit cover collapsed rows, dirty tracking and E2 problems", () => {
+  const finished: Workout = {
+    ...workout(
+      "2026-12-23T10:00:00Z",
+      [
+        lift("leg_press", sets(110, 11, 10)),
+        lift(
+          "pull_up",
+          [
+            { weight_kg: -10, reps: 6, duration_sec: null, is_warmup: true },
+            { weight_kg: 0, reps: 9, duration_sec: null, is_warmup: false },
+            { weight_kg: 2.5, reps: 8, duration_sec: null, is_warmup: false },
+          ],
+          "bw_plus",
+        ),
+        timed("copenhagen_plank", [hold(30)]),
+      ],
+      "B",
+    ),
+    title: "Workout B",
+    note: "Felt strong",
+  };
+
+  const initial = editDraft(finished);
+  assert.equal(editSetSummary(initial.exercises[0]), "110 × 11, 110 × 10");
+  assert.equal(editSetSummary(initial.exercises[1]), "W BW −10 × 6, BW × 9, BW +2,5 × 8");
+  assert.equal(editSetSummary(initial.exercises[2]), "30 s");
+
+  const sig0 = editStateSignature(initial);
+  const ctx: ActionContext = { now: T0, newKey: () => "k-extra" };
+
+  // Clearing a load shows "–" in the collapsed summary and flips the dirty signature.
+  const blankLoad = applyEditAction(
+    initial,
+    { type: "set_value", exercise: initial.exercises[0].key, set: initial.exercises[0].sets[0].key, field: "weight", text: "" },
+    ctx,
+  );
+  assert.equal(editSetSummary(blankLoad.exercises[0]), "– × 11, 110 × 10");
+  assert.notEqual(editStateSignature(blankLoad), sig0);
+
+  // Restoring the exact text brings the signature back to clean.
+  const restored = applyEditAction(
+    blankLoad,
+    { type: "set_value", exercise: initial.exercises[0].key, set: initial.exercises[0].sets[0].key, field: "weight", text: "110" },
+    ctx,
+  );
+  assert.equal(editStateSignature(restored), sig0);
+
+  // Removing an exercise and undoing it also returns to the clean signature.
+  const removed = applyEditAction(initial, { type: "remove_exercise", exercise: initial.exercises[1].key }, ctx);
+  assert.notEqual(editStateSignature(removed), sig0);
+  const undone = applyEditAction(removed, { type: "undo" }, ctx);
+  assert.equal(editStateSignature(undone), sig0);
+
+  // E2: buildEdit reports blank title, empty exercises, and multi-exercise set gaps with exercise_key + set_key.
+  const noTitle = buildEdit({ ...initial, title: "   " });
+  assert.deepEqual(noTitle, { ok: false, problems: [{ exercise_key: null, set_key: null, message: "Enter a title." }] });
+
+  const noExercises = buildEdit({ ...initial, exercises: [] });
+  assert.deepEqual(noExercises, { ok: false, problems: [{ exercise_key: null, set_key: null, message: "Add an exercise." }] });
+
+  const twoGaps = applyEditAction(
+    blankLoad,
+    { type: "set_value", exercise: blankLoad.exercises[2].key, set: blankLoad.exercises[2].sets[0].key, field: "duration", text: "" },
+    ctx,
+  );
+  const builtGaps = buildEdit(twoGaps);
+  assert.equal(builtGaps.ok, false);
+  if (!builtGaps.ok) {
+    assert.deepEqual(
+      builtGaps.problems.map((p) => [p.exercise_key, p.set_key, p.message]),
+      [
+        [twoGaps.exercises[0].key, twoGaps.exercises[0].sets[0].key, "Enter the load"],
+        [twoGaps.exercises[2].key, twoGaps.exercises[2].sets[0].key, "Enter the seconds"],
+      ],
+    );
   }
 });
