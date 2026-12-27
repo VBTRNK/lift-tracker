@@ -169,7 +169,7 @@ export function SetsThisWeek({
       {invalidRoutines.map((bad) => (
         <div key={bad.key} role="alert" className="mt-3 flex min-h-[62px] items-center gap-3 border-t border-line py-2">
           <p className="flex-1 font-semibold wrap-anywhere">{bad.title} couldn&apos;t be read.</p>
-          <NavLink href="/routines" className={buttonSecondary} pendingLabel="Opening routines…">
+          <NavLink href="/settings" className={buttonSecondary} pendingLabel="Opening Settings…">
             Edit routines
           </NavLink>
         </div>

@@ -555,7 +555,11 @@ Applies ADR-007 and ADR-008.
   only once the device has the latest version: it tries to store it first,
   and stays with a warning when it can't. In-app links use `NavLink` or
   `SafeLink` (`src/components/move-guard.tsx`), never `next/link` directly,
-  on any page that can hold a draft. `Sign out` tries to store it too, before
+  on any page that can hold a draft. `useMayMove` checks an unstored workout
+  first and then any registered editor leave check (`registerLeaveCheck`, #85
+  S5b), so an unstored workout always wins and unsaved edits ask once before
+  leaving (`Keep editing` / `Discard changes`, carrying the tapped target).
+  `Sign out` tries to store it too, before
   the session is listed; when the phone still refuses, it asks once and then
   gives up only what wasn't stored. The link to Settings is blocked until
   then, so Home offers `Sign out` beside Retry and Discard. On a page without a
@@ -805,7 +809,8 @@ Applies ADR-007 and ADR-008.
 
 Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45); stored
 arbitrary-N routine templates and `/routines` editor added 2026-12-25 (#33,
-Decision 2B); Home with one workout in the big place 2026-12-27 (#85).
+Decision 2B); Home with one workout in the big place and routines list moved
+to Settings 2026-12-27 (#85).
 Applies ADR-007 and ADR-013.
 
 - Routine templates live in `lift_tracker.routine_templates` (up to 20 per
@@ -826,14 +831,34 @@ Applies ADR-007 and ADR-013.
   in-app recovery is available if a sole non-default row fails read validation,
   and deleting a template never alters past finished workouts or an active draft.
   Before the migration runs (`PGRST205` / `42P01`), reads degrade to the A/B
-  defaults and `/routines` says editing isn't available right now. If the
+  defaults and Settings / `/routines` say editing isn't available right now.
+  If the
   table read fails, `/workout`, `/history/report` and `/history/edit` keep
   working with defaults, `/progress` drops the plan column while ordering
-  lifts with defaults, and Home keeps Resume, Discard and Custom workout
+  lifts with defaults, Settings keeps Export and Sign out working beside
+  `Retry`, and Home keeps Resume, Discard and Custom workout
   working while skipping snapshot writes. Rolling back after any non-A/B
   workout is
   logged keeps the widened `routine_key` check in `src/domain/validate.ts`
   and `src/domain/types.ts` so waiting finishes and edits stay accepted.
+- Routine management (#85 S5b): the routine list (numbered by place in the
+  rotation, blank outside it, plus `+ New routine`, `Restore Workout A/B` and
+  unreadable-row repair) lives in `/settings`. `/routines?key=<key>` edits one
+  readable routine and `/routines?key=new` creates one below the 20-routine
+  limit; `/routines` alone or any unknown/unreadable key redirects to
+  `/settings`. One exercise opens at a time; `←` (to `/settings`), editable
+  title and `Save` (grey until dirty) stay pinned at the top. Leaving with
+  unsaved changes via `←`, tabs or links asks once (`Unsaved changes`, `Keep
+  editing` / `Discard changes`, going on to the tapped target and returning
+  focus on `Keep editing`; `Save`, `Delete` and `Reset` clear the check before
+  moving, and leaving while a save is already in flight does not block
+  navigation, matching `Edit`). Validation opens the
+  first offending exercise, focuses its field, and marks other closed
+  offending exercises with `!`. Rotation `↑`/`↓` arrows store the new order at
+  once (stepping past routines outside the rotation, asking first if dirty,
+  keeping the editor open with the new position and revision); the rotation
+  switch waits for `Save`, and a new routine gets arrows after its first
+  `Save`.
 - Post-workout template update prompt (#33 part 2, Decision 8A as amended in
   Rev 4, `src/domain/template-diff.ts`): after a confirmed preset finish on
   live `/`, if `?saved=<id>&rev=<n>` names a finished preset whose routine
@@ -867,7 +892,7 @@ Applies ADR-007 and ADR-013.
   none rotate) nothing is large and there is no Start until a tap. Non-rotating
   templates, deleted templates, custom workouts and imported sessions never
   disrupt the rotation. A routine that can't be read keeps its line, with the
-  way to `/routines`; when none can be loaded, Retry and Custom stay.
+  way to `/settings`; when none can be loaded, Retry and Custom stay.
 - A routine slot with variants names its choice (B's dip and calf raise, A's
   finisher). Home shows one variant per slot, the one the latest finished
   session of that routine logged, derived from history with nothing stored, and
@@ -990,11 +1015,14 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
     in `/progress` when opened from there. Empty or missing `exercise`
     redirects to `/progress`; an exercise without finished workouts shows its
     notice and a link to History (preserving `history=all`).
-  - `/settings`, behind the icon beside Home's date (live only): a way to
-    `/routines`, Export, and `Sign out`. It reads no data. `No access` and
-    `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
-    Settings from there. A page without one gets it only in the warning that
-    the phone refused to store a workout (ADR-013).
+  - `/settings`, behind the icon beside Home's date (live only): the routine
+    list (numbered by rotation order, linking to `/routines?key=` and
+    `/routines?key=new`, with `Restore Workout A/B` and unreadable-row repair),
+    Export, and `Sign out`. Reads `routine_templates` in isolation so Export
+    and `Sign out` stay usable even when routines can't be loaded. `No access`
+    and `DataUnavailable` keep a `Sign out` of their own, because nobody gets
+    to Settings from there. A page without one gets it only in the warning
+    that the phone refused to store a workout (ADR-013).
   - `/weight`: everything about weigh-ins: the fields, the trend below them
     and every weigh-in below that. Reads only `body_metrics`, no workouts.
     The day stands in the header as `Today` or its date, and a tap picks
@@ -1031,7 +1059,7 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
   `stale`) revalidate `/weight` and `/history/report`;
   `saveRoutineTemplate`, `deleteRoutineTemplate`, `reorderRoutines`,
   `restoreDefaultRoutine` and `restoreDefaultRoutines` revalidate `/`,
-  `/routines`, `/history/edit`, `/history/report`, `/progress`,
+  `/routines`, `/settings`, `/history/edit`, `/history/report`, `/progress`,
   `/progress/lift` and `/workout`.
 - History's year strip (`src/domain/progress.ts`, `src/components/history-year-strip.tsx`)
   shows the last 12 calendar months ending with the current month in

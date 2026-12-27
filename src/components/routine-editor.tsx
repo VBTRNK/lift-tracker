@@ -1,36 +1,37 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   deleteRoutineTemplate,
   reorderRoutines,
-  restoreDefaultRoutine,
-  restoreDefaultRoutines,
   saveRoutineTemplate,
 } from "@/app/actions/routines";
 import { ExerciseIcon } from "@/components/exercise-icon";
 import { Icon } from "@/components/icon";
 import { trashButton } from "@/components/logger/exercise-card";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
-import { useMayMove } from "@/components/move-guard";
+import {
+  clearLeaveCheck,
+  registerLeaveCheck,
+  UnsavedChangesDialog,
+  useMayMove,
+  type LeaveCheck,
+  type LeaveTarget,
+} from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
 import {
-  buttonPrimary,
   buttonQuiet,
-  buttonSecondary,
   errorText,
   field,
   iconButton,
   numberField,
-  part,
   stepButton,
   switchButton,
   switchGroup,
 } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
-import { parseCount } from "@/domain/decimal";
 import { exerciseIcon } from "@/domain/exercise-icons";
 import {
   catalogueDefinition,
@@ -40,13 +41,26 @@ import {
 } from "@/domain/exercises";
 import { formatClock } from "@/domain/format";
 import {
+  buildRoutineFromEditor,
+  editorSlotSummary,
+  itemKey,
+  newEditorState,
+  openEditorFor,
+  rotationPosition,
+  routineErrorSummary,
+  slotTargetMode,
+  swapRotationNeighbor,
+  type EditorSlot,
+  type EditorState,
+  type RoutineEditorProblem,
+} from "@/domain/routine-editor";
+import {
   DEFAULT_REST_SEC,
   DEFAULT_ROUTINES,
   editorSlotRest,
   isDefaultRoutineKey,
   MAX_REST_SEC,
   MIN_REST_SEC,
-  newRoutineKey,
   nextSlotKey,
   REST_STEP_SEC,
   restIdsToClearOnReset,
@@ -54,23 +68,16 @@ import {
   slotExerciseDefinition,
   type Routine,
   type RoutineSlot,
-  type Target,
 } from "@/domain/routines";
-import { MAX_DURATION_SEC, MAX_REPS, MAX_TITLE_LENGTH } from "@/domain/validate";
+import { MAX_TITLE_LENGTH } from "@/domain/validate";
 import {
   MAX_CHOICE_LABEL_LENGTH,
   MAX_ROUTINE_SLOTS,
-  MAX_ROUTINE_TEMPLATES,
   MAX_SLOT_SETS,
   MAX_SLOT_VARIANTS,
-  validateRoutine,
 } from "@/domain/validate-routine";
 import { clearRestDefaults, readRestDefaults } from "@/lib/draft-storage";
 import type { RoutineReadItem } from "@/lib/routines";
-
-const numField = `${numberField} w-20`;
-/** One more or one less, or one place up or down. */
-const signButton = `${iconButton} bg-fill`;
 
 const SLOT_KINDS: readonly { value: RoutineSlot["kind"]; label: string }[] = [
   { value: "main", label: "Main" },
@@ -78,319 +85,161 @@ const SLOT_KINDS: readonly { value: RoutineSlot["kind"]; label: string }[] = [
   { value: "optional", label: "Optional" },
 ];
 
+const targetInput = `${numberField} w-16`;
+const toolIconButton = `${iconButton} w-[50px]`;
+
 interface Props {
+  mode: "new" | "edit";
+  routineKey?: string;
   userId: string;
   initialItems: RoutineReadItem[];
   customs: ExerciseDefinition[];
 }
 
-interface EditorSlot {
-  uiKey: string;
-  slot: string;
-  kind: RoutineSlot["kind"];
-  exercise_ids: [string, ...string[]];
-  custom_exercises: Record<string, ExerciseDefinition>;
-  choiceLabel: string;
-  askFirst: boolean;
-  sets: number;
-  targetMin: string;
-  targetMax: string;
-  baseRestSec: number;
-  restSec: number;
-  hasDifferingPhoneRests: boolean;
-  phoneNotes: { id: string; label: string; restSec: number }[];
-  restEdited: boolean;
-}
-
-interface EditorState {
-  isNew: boolean;
-  key: string;
-  revision: number;
-  position: number;
-  title: string;
-  inRotation: boolean;
-  slots: EditorSlot[];
-  dirty: boolean;
-}
-
-type PendingGuardAction =
-  | { kind: "open"; key: string }
-  | { kind: "new" }
-  | { kind: "close" }
-  | { kind: "reorder"; index: number; by: -1 | 1 }
-  | { kind: "restoreDefault"; key: "A" | "B" };
-
 type EditorPhase = "editing" | "saving" | "saved" | "changed" | "deleted";
 
-function itemKey(item: RoutineReadItem): string {
-  return item.status === "ok" ? item.routine.key : item.key;
+function slotDisplayName(slot: Pick<EditorSlot, "exercise_ids" | "custom_exercises">): string {
+  return slot.exercise_ids.map((id) => slotExerciseDefinition(slot, id)?.label ?? id).join(" / ");
 }
 
-function itemPosition(item: RoutineReadItem): number {
-  return item.status === "ok" ? item.routine.position : item.position;
-}
-
-function slotDefinition(slot: EditorSlot, id: string): ExerciseDefinition | undefined {
-  return slotExerciseDefinition(slot, id);
-}
-
-function slotTargetMode(slot: EditorSlot): "reps" | "seconds" | "mixed" {
-  const metrics = slot.exercise_ids.map((id) => slotDefinition(slot, id)?.metric_type);
-  if (metrics.every((metric) => metric === "duration")) return "seconds";
-  if (metrics.every((metric) => metric === "weight_reps" || metric === "bw_plus")) return "reps";
-  return "mixed";
-}
-
-function openEditorFor(
-  item: Extract<RoutineReadItem, { status: "ok" }>,
-  phoneRests: Readonly<Record<string, number>>,
-): EditorState {
-  const { routine, revision } = item;
-  return {
-    isNew: false,
-    key: routine.key,
-    revision,
-    position: routine.position,
-    title: routine.title,
-    inRotation: routine.in_rotation,
-    dirty: false,
-    slots: routine.slots.map((slot, index) => {
-      const rest = editorSlotRest(slot, phoneRests);
-      return {
-        uiKey: `${routine.key}-${slot.slot}-${index}`,
-        slot: slot.slot,
-        kind: slot.kind,
-        exercise_ids: [...slot.exercise_ids] as [string, ...string[]],
-        custom_exercises: slot.custom_exercises ? { ...slot.custom_exercises } : {},
-        choiceLabel: slot.choice?.label ?? "",
-        askFirst: slot.choice?.ask_first === true,
-        sets: slot.sets,
-        targetMin: slot.target ? String(slot.target.min) : "",
-        targetMax: slot.target ? String(slot.target.max) : "",
-        baseRestSec: slot.rest_sec,
-        restSec: rest.restSec,
-        hasDifferingPhoneRests: rest.hasDifferingPhoneRests,
-        phoneNotes: rest.phoneNotes,
-        restEdited: false,
-      };
-    }),
-  };
-}
-
-function newEditorState(items: readonly RoutineReadItem[]): EditorState {
-  const existing = new Set(items.map(itemKey));
-  const maxPos = items.reduce((max, item) => Math.max(max, itemPosition(item)), -1);
-  return {
-    isNew: true,
-    key: newRoutineKey(existing),
-    revision: 0,
-    position: maxPos + 1,
-    title: "",
-    inRotation: true,
-    slots: [],
-    dirty: false,
-  };
-}
-
-function buildRoutineFromEditor(
-  editor: EditorState,
-): { ok: true; routine: Routine } | { ok: false; message: string } {
-  const title = editor.title.trim();
-  if (title === "") return { ok: false, message: "Give the routine a title." };
-  if ([...title].length > MAX_TITLE_LENGTH) {
-    return { ok: false, message: `Title can be at most ${MAX_TITLE_LENGTH} characters.` };
-  }
-  if (editor.slots.length === 0) return { ok: false, message: "Add at least one exercise." };
-
-  const builtSlots: RoutineSlot[] = [];
-  for (let i = 0; i < editor.slots.length; i++) {
-    const slot = editor.slots[i];
-    const mode = slotTargetMode(slot);
-    const labelName = slot.exercise_ids
-      .map((id) => slotDefinition(slot, id)?.label ?? id)
-      .join(" / ");
-
-    if (slot.exercise_ids.length > 1) {
-      const choiceText = slot.choiceLabel.trim();
-      if (choiceText === "") {
-        return { ok: false, message: `${labelName}: enter a choice label for these variants.` };
-      }
-      if ([...choiceText].length > MAX_CHOICE_LABEL_LENGTH) {
-        return {
-          ok: false,
-          message: `${labelName}: choice label can be at most ${MAX_CHOICE_LABEL_LENGTH} characters.`,
-        };
-      }
-    }
-
-    let target: Target | null = null;
-    if (mode !== "mixed") {
-      const minText = slot.targetMin.trim();
-      const maxText = slot.targetMax.trim();
-      if (minText !== "" || maxText !== "") {
-        if (minText === "" || maxText === "") {
-          return { ok: false, message: `${labelName}: enter both min and max target, or leave both blank.` };
-        }
-        const parsedMin = parseCount(minText);
-        const parsedMax = parseCount(maxText);
-        const cap = mode === "seconds" ? MAX_DURATION_SEC : MAX_REPS;
-        if (!parsedMin.ok || parsedMin.value === null || parsedMin.value < 1) {
-          return { ok: false, message: `${labelName}: target min must be a whole number at least 1.` };
-        }
-        if (!parsedMax.ok || parsedMax.value === null || parsedMax.value < parsedMin.value) {
-          return { ok: false, message: `${labelName}: target max must be at least min.` };
-        }
-        if (parsedMax.value > cap) {
-          return { ok: false, message: `${labelName}: target max can be at most ${cap}.` };
-        }
-        target = { min: parsedMin.value, max: parsedMax.value, unit: mode };
-      }
-    }
-
-    const customEntries = Object.entries(slot.custom_exercises).filter(
-      ([id]) => slot.exercise_ids.includes(id) && !catalogueDefinition(id),
-    );
-    builtSlots.push({
-      slot: slot.slot,
-      kind: slot.kind,
-      exercise_ids: [...slot.exercise_ids] as [string, ...string[]],
-      ...(customEntries.length > 0 ? { custom_exercises: Object.fromEntries(customEntries) } : {}),
-      ...(slot.exercise_ids.length > 1
-        ? {
-            choice: {
-              label: slot.choiceLabel.trim(),
-              ...(slot.askFirst ? { ask_first: true as const } : {}),
-            },
-          }
-        : {}),
-      sets: slot.sets,
-      target,
-      rest_sec: slot.restSec,
-    });
-  }
-
-  const routine: Routine = {
-    key: editor.key,
-    title,
-    position: editor.position,
-    in_rotation: editor.inRotation,
-    slots: builtSlots,
-  };
-  const problems = validateRoutine(routine);
-  if (problems.length > 0) return { ok: false, message: problems.join("; ") };
-  return { ok: true, routine };
-}
-
-/** Routine template list and editor on `/routines` (#33, W4-8). */
+/** Single-routine editor on `/routines?key=` (#33, #85 S5b, Proposal 5a–5d, E1–E3). */
 export function RoutineEditor(props: Props) {
   if (!useIsClient()) {
-    return <p className="text-muted">Opening routines…</p>;
+    return (
+      <div className="flex flex-col">
+        <header className="flex min-h-[62px] items-center gap-1.5 border-b-3 border-ink">
+          <NavLink
+            href="/settings"
+            ariaLabel="Back"
+            pendingLabel="Opening Settings…"
+            className={`${iconButton} -ml-2.5`}
+            icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+          />
+          <h1 className="min-w-0 flex-1 text-subtitle font-extrabold tracking-[-0.01em]">
+            {props.mode === "new" ? "New routine" : "Routine"}
+          </h1>
+        </header>
+        <p className="py-4 text-meta text-muted">Opening routine…</p>
+      </div>
+    );
   }
   return <EditorShell {...props} />;
 }
 
-function EditorShell({ userId, initialItems, customs }: Props) {
+function EditorShell({ mode, routineKey, userId, initialItems, customs }: Props) {
   const router = useRouter();
   const session = useSession();
   const mayMove = useMayMove();
+
   const [items, setItems] = useState<RoutineReadItem[]>(initialItems);
-  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [editor, setEditor] = useState<EditorState>(() => {
+    if (mode === "new") return newEditorState(initialItems);
+    const target = initialItems.find((item) => item.status === "ok" && item.routine.key === routineKey);
+    if (target && target.status === "ok") return openEditorFor(target, readRestDefaults(userId));
+    return newEditorState(initialItems);
+  });
+  const [renaming, setRenaming] = useState(mode === "new");
+  const [openSlotKey, setOpenSlotKey] = useState<string | null>(null);
+  const [addingExercise, setAddingExercise] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [phase, setPhase] = useState<EditorPhase>("editing");
   const [listBusy, setListBusy] = useState(false);
-  const [listAlert, setListAlert] = useState<{ text: string; reload?: boolean } | null>(null);
+  const [reorderAlert, setReorderAlert] = useState<{ text: string; reload?: boolean } | null>(null);
   const [editorMessage, setEditorMessage] = useState<string | null>(null);
   const [addExerciseError, setAddExerciseError] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<PendingGuardAction | null>(null);
-  const [confirming, setConfirming] = useState<
-    | null
-    | { kind: "reset"; key: string; revision: number; title: string }
-    | { kind: "delete"; key: string; revision: number; title: string }
-    | { kind: "restore"; key: string; revision: number; title: string }
-  >(null);
+  const [pendingLeave, setPendingLeave] = useState<{
+    target: LeaveTarget;
+    trigger: HTMLElement | null;
+  } | null>(null);
+  const [confirming, setConfirming] = useState<null | "reset" | "delete">(null);
+
   const mounted = useRef(false);
-  const editorHeadingRef = useRef<HTMLHeadingElement>(null);
-  const pendingGuardRef = useRef<HTMLDivElement>(null);
-  const listAlertRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const dirtyRef = useRef(editor.dirty);
+  const phaseRef = useRef(phase);
+  const leaveCheckRef = useRef<LeaveCheck>((target) => {
+    if (!dirtyRef.current || phaseRef.current !== "editing") return true;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPendingLeave({ target: target ?? "/settings", trigger });
+    return false;
+  });
+
+  useEffect(() => {
+    dirtyRef.current = editor.dirty;
+    phaseRef.current = phase;
+  });
+
   useEffect(() => {
     mounted.current = true;
+    const unregister = registerLeaveCheck(leaveCheckRef.current);
     return () => {
       mounted.current = false;
+      unregister();
     };
   }, []);
 
-  useEffect(() => {
-    if (!pendingAction) return;
-    const guard = pendingGuardRef.current;
-    if (!guard) return;
-    guard.scrollIntoView({ block: "nearest", behavior: "instant" });
-    guard.focus({ preventScroll: true });
-  }, [pendingAction]);
-
-  useEffect(() => {
-    if (!listAlert) return;
-    const alertEl = listAlertRef.current;
-    if (!alertEl) return;
-    alertEl.scrollIntoView({ block: "nearest", behavior: "instant" });
-    alertEl.focus({ preventScroll: true });
-  }, [listAlert]);
-
   const editorCustoms = useMemo(() => {
-    if (!editor) return customs;
     const fromSlots = editor.slots.flatMap((slot) => Object.values(slot.custom_exercises));
     return mergeCustomExercises(customs, fromSlots);
-  }, [customs, editor]);
+  }, [customs, editor.slots]);
+
+  const problems = useMemo<readonly RoutineEditorProblem[]>(() => {
+    if (!attempted) return [];
+    const built = buildRoutineFromEditor(editor);
+    return built.ok ? [] : built.problems;
+  }, [attempted, editor]);
+  const titleProblem = problems.find((p) => p.field === "title") ?? null;
+  const problemsBySlot = useMemo(() => {
+    const map = new Map<string, RoutineEditorProblem[]>();
+    for (const problem of problems) {
+      if (problem.slotKey === null) continue;
+      const list = map.get(problem.slotKey) ?? [];
+      list.push(problem);
+      map.set(problem.slotKey, list);
+    }
+    return map;
+  }, [problems]);
+
+  const savedItem = useMemo(
+    () =>
+      editor.isNew
+        ? null
+        : (items.find(
+            (item): item is Extract<RoutineReadItem, { status: "ok" }> =>
+              item.status === "ok" && item.routine.key === editor.key,
+          ) ?? null),
+    [editor.isNew, editor.key, items],
+  );
+
+  const rot = useMemo(
+    () =>
+      savedItem && savedItem.routine.in_rotation ? rotationPosition(items, editor.key) : null,
+    [editor.key, items, savedItem],
+  );
 
   const busy = listBusy || phase === "saving" || phase === "saved";
+  const conflict = phase === "changed" || phase === "deleted" || reorderAlert?.reload === true;
+  const locked = busy || conflict;
 
-  function applyPending(action: PendingGuardAction) {
-    setPendingAction(null);
-    setConfirming(null);
+  function mutateEditor(update: (current: EditorState) => EditorState) {
     setEditorMessage(null);
+    setReorderAlert(null);
     setAddExerciseError(null);
-    setPhase("editing");
-
-    if (action.kind === "close") {
-      setEditor(null);
-      return;
-    }
-    if (action.kind === "new") {
-      setEditor(newEditorState(items));
-      window.setTimeout(() => editorHeadingRef.current?.focus(), 0);
-      return;
-    }
-    if (action.kind === "open") {
-      const target = items.find((item) => item.status === "ok" && item.routine.key === action.key);
-      if (target && target.status === "ok") {
-        setEditor(openEditorFor(target, readRestDefaults(userId)));
-        window.setTimeout(() => editorHeadingRef.current?.focus(), 0);
-      }
-      return;
-    }
-    if (action.kind === "reorder") {
-      setEditor(null);
-      void performReorder(action.index, action.by);
-      return;
-    }
-    if (action.kind === "restoreDefault") {
-      setEditor(null);
-      void performRestoreDefault(action.key);
-    }
+    setPendingLeave(null);
+    setEditor((current) => ({ ...update(current), dirty: true }));
   }
 
-  function requestAction(action: PendingGuardAction) {
-    if (busy) return;
-    if (editor?.dirty) {
-      setPendingAction(action);
-      return;
-    }
-    applyPending(action);
+  function leaveWithoutAsking(href: string) {
+    dirtyRef.current = false;
+    clearLeaveCheck(leaveCheckRef.current);
+    setPhase("saved");
+    if (mayMove()) router.replace(href);
   }
 
-  async function performReorder(index: number, by: -1 | 1) {
-    const nextIndex = index + by;
-    if (nextIndex < 0 || nextIndex >= items.length || busy) return;
-    const reordered = [...items];
-    [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
+  async function performReorder(by: -1 | 1) {
+    if (locked || !rot) return;
+    const reordered = swapRotationNeighbor(items, editor.key, by);
+    if (!reordered) return;
     const payload = reordered.map((item, pos) => ({
       key: itemKey(item),
       revision: item.revision,
@@ -398,7 +247,8 @@ function EditorShell({ userId, initialItems, customs }: Props) {
     }));
 
     setListBusy(true);
-    setListAlert(null);
+    setReorderAlert(null);
+    setEditorMessage(null);
     let result: Awaited<ReturnType<typeof reorderRoutines>> | undefined;
     try {
       result = await reorderRoutines(payload, session.id);
@@ -419,77 +269,85 @@ function EditorShell({ userId, initialItems, customs }: Props) {
             : { ...item, position: pos, revision: rev };
         });
         setItems(updated);
-        if (editor && !editor.isNew) {
-          const matched = updated.find((item) => item.status === "ok" && item.routine.key === editor.key);
-          if (matched && matched.status === "ok") {
-            setEditor((current) =>
-              current
-                ? { ...current, position: matched.routine.position, revision: matched.revision }
-                : null,
-            );
-          }
+        const matched = updated.find((item) => item.status === "ok" && item.routine.key === editor.key);
+        if (matched && matched.status === "ok") {
+          setEditor((current) => ({
+            ...current,
+            position: matched.routine.position,
+            revision: matched.revision,
+          }));
         }
         return;
       }
       case "changed":
-        setListAlert({ text: "Routines changed elsewhere. Reload.", reload: true });
+        setReorderAlert({ text: "Routines changed elsewhere. Reload.", reload: true });
         return;
       case "denied":
         session.end();
         return;
       default:
-        setListAlert({ text: "Order not confirmed." });
+        setReorderAlert({ text: "Order not confirmed." });
         return;
     }
   }
 
-  async function performRestoreDefault(key: "A" | "B") {
-    if (busy) return;
-    setListBusy(true);
-    setListAlert(null);
-    setEditorMessage(null);
-    setConfirming(null);
-
-    let result: Awaited<ReturnType<typeof restoreDefaultRoutine>> | undefined;
-    try {
-      result = await restoreDefaultRoutine(key, session.id);
-    } catch {
-      result = { status: "error" };
+  function requestReorder(by: -1 | 1) {
+    if (locked || !rot) return;
+    if (by === -1 && rot.prevItemIndex === null) return;
+    if (by === 1 && rot.nextItemIndex === null) return;
+    if (editor.dirty) {
+      const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setPendingLeave({
+        trigger,
+        target: () => {
+          if (savedItem) {
+            dirtyRef.current = false;
+            setEditor(openEditorFor(savedItem, readRestDefaults(userId)));
+            setRenaming(false);
+            setAttempted(false);
+            setEditorMessage(null);
+          }
+          void performReorder(by);
+        },
+      });
+      return;
     }
-    if (!mounted.current) return;
-    setListBusy(false);
-
-    switch (result?.status) {
-      case "saved":
-        setPhase("saved");
-        if (mayMove()) router.replace("/");
-        return;
-      case "changed":
-        setListAlert({ text: "Routines changed elsewhere. Reload.", reload: true });
-        return;
-      case "denied":
-        session.end();
-        return;
-      case "invalid":
-        setListAlert({ text: result.problems.join("; ") });
-        return;
-      default:
-        setListAlert({ text: "Restore not confirmed." });
-        return;
-    }
+    void performReorder(by);
   }
 
   async function saveEditor() {
-    if (!editor || busy || phase === "changed" || phase === "deleted") return;
+    if (locked) return;
+    setAttempted(true);
     const built = buildRoutineFromEditor(editor);
     if (!built.ok) {
-      setEditorMessage(built.message);
+      setEditorMessage(routineErrorSummary(built.problems));
+      const hasTitleProblem = built.problems.some((p) => p.field === "title");
+      const firstSlotProblem = built.problems.find((p) => p.slotKey !== null);
+      const hasSlotsProblem = built.problems.some((p) => p.field === "slots");
+      if (hasTitleProblem) {
+        setRenaming(true);
+        window.setTimeout(() => {
+          titleInputRef.current?.scrollIntoView({ block: "center" });
+          titleInputRef.current?.focus();
+        }, 0);
+      } else if (firstSlotProblem && firstSlotProblem.slotKey !== null) {
+        const targetId = `slot-${firstSlotProblem.slotKey}-${firstSlotProblem.field}`;
+        setOpenSlotKey(firstSlotProblem.slotKey);
+        window.setTimeout(() => {
+          const el = document.getElementById(targetId);
+          el?.scrollIntoView({ block: "center" });
+          el?.focus();
+        }, 0);
+      } else if (hasSlotsProblem) {
+        setAddingExercise(true);
+      }
       return;
     }
 
     setEditorMessage(null);
+    setReorderAlert(null);
     setConfirming(null);
-    setPendingAction(null);
+    setPendingLeave(null);
     setPhase("saving");
 
     let result: Awaited<ReturnType<typeof saveRoutineTemplate>> | undefined;
@@ -503,8 +361,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
     switch (result?.status) {
       case "saved":
         clearRestDefaults(userId, restIdsToClearOnSave(editor.slots));
-        setPhase("saved");
-        if (mayMove()) router.replace("/");
+        leaveWithoutAsking("/");
         return;
       case "changed":
         setPhase("changed");
@@ -526,35 +383,22 @@ function EditorShell({ userId, initialItems, customs }: Props) {
     }
   }
 
-  async function confirmReset(key: string, revision: number) {
-    if (!isDefaultRoutineKey(key) || busy) return;
-    const fallback = DEFAULT_ROUTINES[key];
-    const stored = items.find((item) => itemKey(item) === key);
-    const position =
-      stored?.status === "ok"
-        ? stored.routine.position
-        : stored?.status === "invalid"
-          ? stored.position
-          : fallback.position;
-    const inRotation =
-      stored?.status === "ok"
-        ? stored.routine.in_rotation
-        : stored?.status === "invalid"
-          ? stored.inRotation
-          : fallback.in_rotation;
+  async function confirmReset() {
+    if (editor.isNew || !isDefaultRoutineKey(editor.key) || locked) return;
+    const fallback = DEFAULT_ROUTINES[editor.key];
     const resetRoutine: Routine = {
       ...fallback,
-      position,
-      in_rotation: inRotation,
+      position: savedItem ? savedItem.routine.position : editor.position,
+      in_rotation: savedItem ? savedItem.routine.in_rotation : editor.inRotation,
     };
     setListBusy(true);
-    setListAlert(null);
+    setReorderAlert(null);
     setEditorMessage(null);
     setConfirming(null);
 
     let result: Awaited<ReturnType<typeof saveRoutineTemplate>> | undefined;
     try {
-      result = await saveRoutineTemplate(key, revision, resetRoutine, session.id);
+      result = await saveRoutineTemplate(editor.key, editor.revision, resetRoutine, session.id);
     } catch {
       result = { status: "error" };
     }
@@ -564,37 +408,33 @@ function EditorShell({ userId, initialItems, customs }: Props) {
     switch (result?.status) {
       case "saved":
         clearRestDefaults(userId, restIdsToClearOnReset(resetRoutine));
-        setPhase("saved");
-        if (mayMove()) router.replace("/");
+        leaveWithoutAsking("/");
         return;
       case "changed":
-        if (editor?.key === key) setPhase("changed");
-        else setListAlert({ text: "This routine changed elsewhere. Reload.", reload: true });
+        setPhase("changed");
         return;
       case "deleted":
-        if (editor?.key === key) setPhase("deleted");
-        else setListAlert({ text: "This routine was deleted elsewhere. Reload.", reload: true });
+        setPhase("deleted");
         return;
       case "denied":
         session.end();
         return;
       default:
-        if (editor?.key === key) setEditorMessage("Reset not confirmed. Try again.");
-        else setListAlert({ text: "Reset not confirmed. Try again." });
+        setEditorMessage("Reset not confirmed. Try again.");
         return;
     }
   }
 
-  async function confirmDelete(key: string, revision: number) {
-    if (busy) return;
+  async function confirmDelete() {
+    if (editor.isNew || locked) return;
     setListBusy(true);
-    setListAlert(null);
+    setReorderAlert(null);
     setEditorMessage(null);
     setConfirming(null);
 
     let result: Awaited<ReturnType<typeof deleteRoutineTemplate>> | undefined;
     try {
-      result = await deleteRoutineTemplate(key, revision, session.id);
+      result = await deleteRoutineTemplate(editor.key, editor.revision, session.id);
     } catch {
       result = { status: "error" };
     }
@@ -603,67 +443,24 @@ function EditorShell({ userId, initialItems, customs }: Props) {
 
     switch (result?.status) {
       case "deleted":
-        setPhase("saved");
-        if (mayMove()) router.replace("/");
+        leaveWithoutAsking("/");
         return;
       case "last_routine":
         setEditorMessage("Keep at least one routine.");
         return;
       case "changed":
-        if (editor?.key === key) setPhase("changed");
-        else setListAlert({ text: "This routine changed elsewhere. Reload.", reload: true });
+        setPhase("changed");
         return;
       case "denied":
         session.end();
         return;
       default:
-        if (editor?.key === key) setEditorMessage("Delete not confirmed. Try again.");
-        else setListAlert({ text: "Delete not confirmed. Try again." });
+        setEditorMessage("Delete not confirmed. Try again.");
         return;
     }
-  }
-
-  async function confirmRestoreDefaults(key: string, revision: number) {
-    if (busy) return;
-    setListBusy(true);
-    setListAlert(null);
-    setConfirming(null);
-
-    let result: Awaited<ReturnType<typeof restoreDefaultRoutines>> | undefined;
-    try {
-      result = await restoreDefaultRoutines(key, revision, session.id);
-    } catch {
-      result = { status: "error" };
-    }
-    if (!mounted.current) return;
-    setListBusy(false);
-
-    switch (result?.status) {
-      case "restored":
-        setPhase("saved");
-        if (mayMove()) router.replace("/");
-        return;
-      case "changed":
-        setListAlert({ text: "Routines changed elsewhere. Reload.", reload: true });
-        return;
-      case "denied":
-        session.end();
-        return;
-      default:
-        setListAlert({ text: "Restore not confirmed. Try again." });
-        return;
-    }
-  }
-
-  function mutateEditor(update: (current: EditorState) => EditorState) {
-    setEditorMessage(null);
-    setAddExerciseError(null);
-    setPendingAction(null);
-    setEditor((current) => (current ? { ...update(current), dirty: true } : null));
   }
 
   function addSlotExercise(exercise: ExerciseDefinition) {
-    if (!editor) return;
     const alreadyInRoutine = editor.slots.some((slot) => slot.exercise_ids.includes(exercise.id));
     if (alreadyInRoutine) {
       setAddExerciseError(`${exercise.label} is already in this routine.`);
@@ -675,12 +472,13 @@ function EditorShell({ userId, initialItems, customs }: Props) {
     }
     const phoneRests = readRestDefaults(userId);
     const restSec = phoneRests[exercise.id] ?? DEFAULT_REST_SEC;
+    const uiKey = crypto.randomUUID();
     mutateEditor((current) => ({
       ...current,
       slots: [
         ...current.slots,
         {
-          uiKey: crypto.randomUUID(),
+          uiKey,
           slot: nextSlotKey(current.slots),
           kind: "main",
           exercise_ids: [exercise.id],
@@ -698,459 +496,382 @@ function EditorShell({ userId, initialItems, customs }: Props) {
         },
       ],
     }));
+    setAddingExercise(false);
+    setOpenSlotKey(uiKey);
   }
 
-  const missingDefaults = (["A", "B"] as const).filter(
-    (defaultKey) => !items.some((item) => itemKey(item) === defaultKey),
-  );
+  function handleDiscardPendingLeave() {
+    const pending = pendingLeave;
+    setPendingLeave(null);
+    if (!pending) return;
+    if (typeof pending.target === "string") {
+      dirtyRef.current = false;
+      clearLeaveCheck(leaveCheckRef.current);
+      if (mayMove()) router.push(pending.target);
+    } else {
+      pending.target();
+    }
+  }
 
-  const pendingGuard = pendingAction ? (
-    <div
-      ref={pendingGuardRef}
-      tabIndex={-1}
-      role="alert"
-      className="flex flex-col gap-3 border-t-3 border-now pt-3 focus:outline-none"
-    >
-      <p className="font-semibold">Unsaved changes — Save or Discard changes first.</p>
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <button
-          type="button"
-          className={buttonSecondary}
-          onClick={() => applyPending(pendingAction)}
-        >
-          Discard changes
-        </button>
-        <button
-          type="button"
-          className={buttonQuiet}
-          onClick={() => setPendingAction(null)}
-        >
-          Keep editing
-        </button>
-      </div>
-    </div>
-  ) : null;
+  const topAlert =
+    phase === "changed"
+      ? "This routine changed elsewhere. Reload."
+      : phase === "deleted"
+        ? "This routine was deleted elsewhere. Reload."
+        : reorderAlert
+          ? reorderAlert.text
+          : editorMessage;
+
+  const showTitleInput = renaming || editor.isNew || titleProblem !== null;
+  const showRotationArrows = rot !== null && editor.inRotation;
 
   return (
-    <div className="flex flex-col gap-5">
-      <section aria-label="Routines" className="flex flex-col gap-3">
-        <button
-          type="button"
-          className={`${buttonSecondary} self-start`}
-          disabled={busy || items.length >= MAX_ROUTINE_TEMPLATES}
-          onClick={() => requestAction({ kind: "new" })}
-        >
-          + New routine
-        </button>
-
-        {listAlert ? (
-          <div
-            ref={listAlertRef}
-            tabIndex={-1}
-            role="alert"
-            className="flex flex-col gap-2 border-t-3 border-now pt-3 focus:outline-none"
-          >
-            <p className="font-semibold">{listAlert.text}</p>
-            {listAlert.reload ? (
-              <button
-                type="button"
-                className={`${buttonPrimary} self-start`}
-                onClick={() => window.location.reload()}
-              >
-                Reload
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
-        {pendingAction && pendingAction.kind !== "close" ? pendingGuard : null}
-
-        <ul className="flex flex-col">
-          {items.map((item, i) => {
-            const key = itemKey(item);
-            if (item.status === "invalid") {
-              const canResetDefault = isDefaultRoutineKey(item.key);
-              const canDelete = !canResetDefault && items.length >= 2;
-              const isConfirmingThis = confirming !== null && confirming.key === item.key;
-              return (
-                <li key={key} className="flex flex-col gap-3 border-t-3 border-now py-3">
-                  <div className="flex flex-col gap-1">
-                    <p className="font-semibold wrap-anywhere">{item.title}</p>
-                    <p role="alert" className={`text-meta ${errorText}`}>
-                      This routine couldn&apos;t be read.
-                    </p>
-                  </div>
-                  {isConfirmingThis && confirming.kind === "reset" ? (
-                    <ConfirmPanel
-                      confirmLabel="Reset to default"
-                      busy={busy}
-                      onCancel={() => setConfirming(null)}
-                      onConfirm={() => void confirmReset(item.key, item.revision)}
-                    >
-                      <p>Reset {item.title} to default?</p>
-                      <p>
-                        Restores the built-in title, exercises, sets, targets and rest. Keeps its order and
-                        rotation setting.
-                      </p>
-                    </ConfirmPanel>
-                  ) : isConfirmingThis && confirming.kind === "delete" ? (
-                    <ConfirmPanel
-                      confirmLabel="Delete routine"
-                      busy={busy}
-                      onCancel={() => setConfirming(null)}
-                      onConfirm={() => void confirmDelete(item.key, item.revision)}
-                    >
-                      <p>Delete {item.title}?</p>
-                      <p>Past workouts stay in History.</p>
-                    </ConfirmPanel>
-                  ) : isConfirmingThis && confirming.kind === "restore" ? (
-                    <ConfirmPanel
-                      confirmLabel="Restore defaults"
-                      busy={busy}
-                      onCancel={() => setConfirming(null)}
-                      onConfirm={() => void confirmRestoreDefaults(item.key, item.revision)}
-                    >
-                      <p>Restore Workout A &amp; B defaults?</p>
-                      <p>Removes this unreadable routine and restores built-in defaults. Past workouts stay in History.</p>
-                    </ConfirmPanel>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {canResetDefault ? (
-                        <button
-                          type="button"
-                          className={buttonSecondary}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirming({ kind: "reset", key: item.key, revision: item.revision, title: item.title })
-                          }
-                        >
-                          Reset to default…
-                        </button>
-                      ) : canDelete ? (
-                        <button
-                          type="button"
-                          className={buttonSecondary}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirming({ kind: "delete", key: item.key, revision: item.revision, title: item.title })
-                          }
-                        >
-                          Delete routine…
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className={buttonSecondary}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirming({ kind: "restore", key: item.key, revision: item.revision, title: item.title })
-                          }
-                        >
-                          Restore defaults…
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            }
-
-            const { routine } = item;
-            const isOpen = editor !== null && !editor.isNew && editor.key === routine.key;
-            const slotCount = routine.slots.length;
-            return (
-              <li
-                key={key}
-                className={`flex flex-col gap-2 border-t py-3 ${isOpen ? "border-ink" : "border-line"}`}
-              >
-                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                  <span className="font-semibold wrap-anywhere">{routine.title}</span>
-                  <span className="text-meta text-muted">
-                    {routine.in_rotation ? "In rotation" : "Not in rotation"} · {slotCount}{" "}
-                    {slotCount === 1 ? "exercise" : "exercises"}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex gap-2">
-                    <button
-                      type="button"
-                      className={signButton}
-                      aria-label={`Move ${routine.title} up`}
-                      disabled={busy || i === 0}
-                      onClick={() => requestAction({ kind: "reorder", index: i, by: -1 })}
-                    >
-                      <Icon name="up" />
-                    </button>
-                    <button
-                      type="button"
-                      className={signButton}
-                      aria-label={`Move ${routine.title} down`}
-                      disabled={busy || i === items.length - 1}
-                      onClick={() => requestAction({ kind: "reorder", index: i, by: 1 })}
-                    >
-                      <Icon name="down" />
-                    </button>
-                  </span>
-                  <button
-                    type="button"
-                    className={`${buttonSecondary} aria-pressed:bg-ink aria-pressed:text-paper`}
-                    aria-label={`Edit ${routine.title}`}
-                    aria-pressed={isOpen}
-                    disabled={busy}
-                    onClick={() => {
-                      if (!isOpen) requestAction({ kind: "open", key: routine.key });
-                    }}
-                  >
-                    {isOpen ? "Editing" : "Edit"}
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-
-        {missingDefaults.length > 0 ? (
-          <div className="flex flex-wrap gap-3">
-            {missingDefaults.map((defaultKey) => (
-              <button
-                key={defaultKey}
-                type="button"
-                className={buttonQuiet}
-                disabled={busy || items.length >= MAX_ROUTINE_TEMPLATES}
-                onClick={() => requestAction({ kind: "restoreDefault", key: defaultKey })}
-              >
-                Restore {DEFAULT_ROUTINES[defaultKey].title}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </section>
-
-      {editor ? (
-        <section
-          aria-labelledby="editor-heading"
-          className={`flex flex-col gap-4 ${part}`}
-        >
-          <h2 id="editor-heading" ref={editorHeadingRef} tabIndex={-1} className="text-heading font-extrabold focus:outline-none">
-            {editor.isNew ? "New routine" : `Edit ${editor.title || editor.key}`}
-          </h2>
-
-          <fieldset
-            disabled={busy || phase === "changed" || phase === "deleted"}
-            className="flex min-w-0 flex-col gap-4"
-          >
-            <legend className="sr-only">Routine details</legend>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold">Title</span>
+    <div className="flex flex-col">
+      {/* Sticky header: ←, editable title with pen, and Save always in view (5b, E1, E2). */}
+      <div className="sticky top-0 z-10 -mx-4 bg-paper px-4">
+        <header className="flex min-h-[62px] items-center gap-1.5">
+          <NavLink
+            href="/settings"
+            ariaLabel="Back"
+            pendingLabel="Opening Settings…"
+            className={`${iconButton} -ml-2.5`}
+            icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+          />
+          {showTitleInput ? (
+            <>
+              <h1 className="sr-only">
+                {editor.isNew ? "New routine" : editor.title || "Routine"}
+              </h1>
               <input
-                className={field}
+                ref={titleInputRef}
+                aria-label="Title"
+                className={`${field} min-w-0 flex-1 text-subtitle font-extrabold`}
                 value={editor.title}
                 maxLength={MAX_TITLE_LENGTH}
                 autoComplete="off"
-                placeholder="e.g. Workout C"
+                placeholder={editor.isNew ? "Routine name" : "Title"}
+                disabled={locked}
+                aria-invalid={titleProblem ? true : undefined}
                 onChange={(event) => {
                   const title = event.target.value;
                   mutateEditor((current) => ({ ...current, title }));
                 }}
-              />
-            </label>
-
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 self-start">
-              <input
-                type="checkbox"
-                className="size-5 accent-ink"
-                checked={editor.inRotation}
-                onChange={(event) => {
-                  const inRotation = event.target.checked;
-                  mutateEditor((current) => ({ ...current, inRotation }));
+                onKeyDown={(event) => {
+                  if ((event.key === "Enter" || event.key === "Escape") && !editor.isNew && editor.title.trim() !== "") {
+                    setRenaming(false);
+                  }
+                }}
+                onBlur={() => {
+                  if (!editor.isNew && editor.title.trim() !== "") setRenaming(false);
                 }}
               />
-              <span className="font-semibold">Include in rotation</span>
-            </label>
-
-            {editor.slots.length === 0 ? (
-              <p className="text-meta text-muted">
-                No exercises yet. Add the first one below.
-              </p>
-            ) : (
-              <ol className="flex flex-col gap-3">
-                {editor.slots.map((slot, index) => (
-                  <SlotCard
-                    key={slot.uiKey}
-                    slot={slot}
-                    first={index === 0}
-                    last={index === editor.slots.length - 1}
-                    locked={busy || phase === "changed" || phase === "deleted"}
-                    allRoutineIds={new Set(editor.slots.flatMap((s) => s.exercise_ids))}
-                    customs={editorCustoms}
-                    userId={userId}
-                    onChange={(nextSlot) =>
-                      mutateEditor((current) => ({
-                        ...current,
-                        slots: current.slots.map((existing) =>
-                          existing.uiKey === slot.uiKey ? nextSlot : existing,
-                        ),
-                      }))
-                    }
-                    onMove={(by) =>
-                      mutateEditor((current) => {
-                        const target = index + by;
-                        if (target < 0 || target >= current.slots.length) return current;
-                        const nextSlots = [...current.slots];
-                        [nextSlots[index], nextSlots[target]] = [nextSlots[target], nextSlots[index]];
-                        return { ...current, slots: nextSlots };
-                      })
-                    }
-                    onRemove={() =>
-                      mutateEditor((current) => ({
-                        ...current,
-                        slots: current.slots.filter((existing) => existing.uiKey !== slot.uiKey),
-                      }))
-                    }
-                  />
-                ))}
-              </ol>
-            )}
-
-            <div className="flex flex-col gap-2">
-              <ExercisePicker
-                catalogue={LOGGABLE_CATALOGUE}
-                customs={editorCustoms}
-                label="Add exercise"
-                actionLabel="Add exercise"
-                onAdd={addSlotExercise}
-              />
-              {addExerciseError ? (
-                <p role="alert" className={errorText}>
-                  {addExerciseError}
-                </p>
-              ) : null}
-            </div>
-          </fieldset>
-
-          {phase === "changed" ? (
-            <p role="alert" className={errorText}>
-              This routine changed elsewhere. Reload.
-            </p>
-          ) : phase === "deleted" ? (
-            <p role="alert" className={errorText}>
-              This routine was deleted elsewhere. Reload.
-            </p>
-          ) : editorMessage ? (
-            <p role="alert" className={errorText}>
-              {editorMessage}
-            </p>
-          ) : null}
-
-          {pendingAction?.kind === "close" ? pendingGuard : null}
-
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            {phase === "changed" || phase === "deleted" ? (
-              <button type="button" className={buttonPrimary} onClick={() => window.location.reload()}>
-                Reload
+            </>
+          ) : (
+            <h1 className="min-w-0 flex-1 text-subtitle font-extrabold tracking-[-0.01em]">
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => {
+                  setRenaming(true);
+                  window.setTimeout(() => titleInputRef.current?.focus(), 0);
+                }}
+                className="flex min-h-[44px] max-w-full items-center text-left tracking-inherit disabled:opacity-60"
+              >
+                <span className="truncate">{editor.title}</span>
+                <span
+                  role="img"
+                  aria-label="Rename"
+                  className="flex size-11 shrink-0 items-center justify-center text-muted"
+                >
+                  <Icon name="pen" className="size-5" />
+                </span>
               </button>
-            ) : (
-              <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void saveEditor()}>
-                {phase === "saving" ? "Saving…" : phase === "saved" ? "Saved" : "Save"}
-              </button>
-            )}
+            </h1>
+          )}
+          {conflict ? (
             <button
               type="button"
-              className={buttonSecondary}
-              disabled={busy}
-              onClick={() => requestAction({ kind: "close" })}
+              className="on-dark inline-flex min-h-[44px] min-w-[84px] shrink-0 items-center justify-center bg-now px-3 text-control font-bold text-on-now"
+              onClick={() => window.location.reload()}
             >
-              Cancel
+              Reload
             </button>
-          </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void saveEditor()}
+              className={`inline-flex min-h-[44px] min-w-[84px] shrink-0 items-center justify-center px-3 text-control font-bold disabled:opacity-60 ${
+                editor.dirty ? "on-dark bg-now text-on-now" : "bg-fill text-ink"
+              }`}
+            >
+              {phase === "saving" ? "Saving…" : phase === "saved" ? "Saved" : "Save"}
+            </button>
+          )}
+        </header>
+        {topAlert ? (
+          <p role="alert" className="pt-0.5 pb-3.5 pl-10 font-semibold text-now-text">
+            {topAlert}
+          </p>
+        ) : null}
+        <div className="h-[3px] bg-ink" />
+      </div>
 
-          {!editor.isNew && phase !== "changed" && phase !== "deleted" ? (
-            <div className="flex flex-col gap-3 border-t border-line pt-3">
-              {confirming?.kind === "reset" && confirming.key === editor.key ? (
-                <ConfirmPanel
-                  confirmLabel="Reset to default"
-                  busy={busy}
-                  onCancel={() => setConfirming(null)}
-                  onConfirm={() => void confirmReset(editor.key, editor.revision)}
-                >
-                  <p>Reset {editor.title || editor.key} to default?</p>
-                  <p>
-                    Restores the built-in title, exercises, sets, targets and rest. Keeps its order and rotation
-                    setting.
-                  </p>
-                </ConfirmPanel>
-              ) : confirming?.kind === "delete" && confirming.key === editor.key ? (
-                <ConfirmPanel
-                  confirmLabel="Delete routine"
-                  busy={busy}
-                  onCancel={() => setConfirming(null)}
-                  onConfirm={() => void confirmDelete(editor.key, editor.revision)}
-                >
-                  <p>Delete {editor.title || editor.key}?</p>
-                  <p>
-                    {isDefaultRoutineKey(editor.key)
-                      ? `Past workouts stay in History. You can restore ${DEFAULT_ROUTINES[editor.key].title} anytime.`
-                      : "Past workouts stay in History."}
-                  </p>
-                </ConfirmPanel>
-              ) : (
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  {isDefaultRoutineKey(editor.key) ? (
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      disabled={busy}
-                      onClick={() => {
-                        setPendingAction(null);
-                        setConfirming({
-                          kind: "reset",
-                          key: editor.key,
-                          revision: editor.revision,
-                          title: editor.title || editor.key,
-                        });
-                      }}
-                    >
-                      Reset to default…
-                    </button>
-                  ) : null}
+      {/* Rotation row (E3): arrows store order immediately; switch waits for Save. */}
+      <div className="flex min-h-[54px] items-center">
+        <span className="min-w-0 flex-1">
+          {showRotationArrows ? (
+            <>
+              Rotation, <strong className="font-bold tabular-nums">{rot.index + 1} of {rot.total}</strong>
+            </>
+          ) : editor.inRotation ? (
+            "In rotation"
+          ) : (
+            "Not in rotation"
+          )}
+        </span>
+        {showRotationArrows ? (
+          <>
+            <button
+              type="button"
+              className={iconButton}
+              aria-label="Earlier in the rotation"
+              aria-disabled={locked || rot.prevItemIndex === null}
+              onClick={() => requestReorder(-1)}
+            >
+              <Icon name="up" />
+            </button>
+            <button
+              type="button"
+              className={iconButton}
+              aria-label="Later in the rotation"
+              aria-disabled={locked || rot.nextItemIndex === null}
+              onClick={() => requestReorder(1)}
+            >
+              <Icon name="down" />
+            </button>
+          </>
+        ) : null}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={editor.inRotation}
+          aria-label="In the rotation"
+          disabled={locked}
+          onClick={() => mutateEditor((current) => ({ ...current, inRotation: !current.inRotation }))}
+          className="-mr-2 flex h-11 w-[62px] shrink-0 items-center justify-center disabled:opacity-60"
+        >
+          <span
+            aria-hidden="true"
+            className={`flex h-7 w-[46px] items-center p-1 ${
+              editor.inRotation ? "justify-end bg-ink" : "justify-start bg-fill"
+            }`}
+          >
+            <span className={`size-5 ${editor.inRotation ? "bg-paper" : "bg-muted"}`} />
+          </span>
+        </button>
+      </div>
+
+      {/* Exercises list: one open at a time (5a, 5c, 5d, E2). */}
+      {editor.slots.length > 0 ? (
+        <ol className="flex flex-col">
+          {editor.slots.map((slot, index) => {
+            const isOpen = openSlotKey === slot.uiKey;
+            const prevWasOpen = index > 0 && openSlotKey === editor.slots[index - 1].uiKey;
+            const slotProblems = problemsBySlot.get(slot.uiKey) ?? [];
+            const name = slotDisplayName(slot);
+
+            if (!isOpen) {
+              return (
+                <li key={slot.uiKey}>
                   <button
                     type="button"
-                    className={buttonQuiet}
-                    disabled={busy || items.length <= 1}
-                    onClick={() => {
-                      setPendingAction(null);
-                      setConfirming({
-                        kind: "delete",
-                        key: editor.key,
-                        revision: editor.revision,
-                        title: editor.title || editor.key,
-                      });
-                    }}
+                    aria-expanded="false"
+                    onClick={() => setOpenSlotKey(slot.uiKey)}
+                    className={`grid min-h-[46px] w-full grid-cols-[5rem_minmax(0,1fr)_auto] items-center py-2 text-left ${
+                      prevWasOpen ? "" : "border-t border-line"
+                    }`}
                   >
-                    Delete routine…
-                  </button>
-                  {items.length <= 1 ? (
-                    <span className="text-meta text-muted">
-                      Keep at least one routine.
+                    <span className="pr-2 text-meta font-semibold">{editorSlotSummary(slot)}</span>
+                    <span className="min-w-0 wrap-anywhere">{name}</span>
+                    <span className="flex items-center gap-2 pl-2 text-meta whitespace-nowrap text-muted tabular-nums">
+                      {slotProblems.length > 0 ? (
+                        <span
+                          role="img"
+                          aria-label="Something is missing"
+                          className="flex size-[26px] shrink-0 items-center justify-center bg-now font-extrabold text-on-now"
+                        >
+                          !
+                        </span>
+                      ) : null}
+                      {formatClock(slot.restSec)}
+                      <Icon name="open" className="-mr-1 size-5" strokeWidth={2.4} />
                     </span>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          ) : null}
-        </section>
-      ) : (
-        <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
-          <Icon name="back" className="mr-2 size-5" />
-          Home
-        </NavLink>
-      )}
+                  </button>
+                </li>
+              );
+            }
+
+            return (
+              <OpenSlotPanel
+                key={slot.uiKey}
+                slot={slot}
+                first={index === 0}
+                last={index === editor.slots.length - 1}
+                locked={locked}
+                allRoutineIds={new Set(editor.slots.flatMap((s) => s.exercise_ids))}
+                customs={editorCustoms}
+                userId={userId}
+                problems={slotProblems}
+                onClose={() => setOpenSlotKey(null)}
+                onChange={(nextSlot) =>
+                  mutateEditor((current) => ({
+                    ...current,
+                    slots: current.slots.map((existing) =>
+                      existing.uiKey === slot.uiKey ? nextSlot : existing,
+                    ),
+                  }))
+                }
+                onMove={(by) =>
+                  mutateEditor((current) => {
+                    const target = index + by;
+                    if (target < 0 || target >= current.slots.length) return current;
+                    const nextSlots = [...current.slots];
+                    [nextSlots[index], nextSlots[target]] = [nextSlots[target], nextSlots[index]];
+                    return { ...current, slots: nextSlots };
+                  })
+                }
+                onRemove={() => {
+                  setOpenSlotKey(null);
+                  mutateEditor((current) => ({
+                    ...current,
+                    slots: current.slots.filter((existing) => existing.uiKey !== slot.uiKey),
+                  }));
+                }}
+              />
+            );
+          })}
+        </ol>
+      ) : null}
+
+      {/* + Exercise row */}
+      <div className="flex flex-col">
+        <button
+          type="button"
+          disabled={locked}
+          aria-expanded={addingExercise}
+          onClick={() => {
+            setAddingExercise((open) => !open);
+            setAddExerciseError(null);
+          }}
+          className={`grid min-h-[50px] w-full grid-cols-[5rem_minmax(0,1fr)_auto] items-center text-left disabled:opacity-60 ${
+            editor.slots.length > 0 && openSlotKey === editor.slots[editor.slots.length - 1].uiKey
+              ? ""
+              : "border-t border-line"
+          }`}
+        >
+          <span className="font-bold" aria-hidden="true">
+            +
+          </span>
+          <span>Exercise</span>
+        </button>
+        {addingExercise ? (
+          <div className="flex flex-col gap-2 border-t border-line py-3">
+            <ExercisePicker
+              catalogue={LOGGABLE_CATALOGUE}
+              customs={editorCustoms}
+              label="Add exercise"
+              actionLabel="Add exercise"
+              onAdd={addSlotExercise}
+            />
+            {addExerciseError ? (
+              <p role="alert" className={errorText}>
+                {addExerciseError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Reset to default & Delete routine (existing routines only). */}
+      {!editor.isNew && !conflict ? (
+        <div className={`mt-4 flex flex-col ${confirming ? "pb-3" : "border-t-3 border-ink"}`}>
+          {confirming === "reset" ? (
+            <ConfirmPanel
+              confirmLabel="Reset to default"
+              busy={busy}
+              onCancel={() => setConfirming(null)}
+              onConfirm={() => void confirmReset()}
+            >
+              <p>Reset {editor.title || editor.key} to default?</p>
+              <p>
+                Restores the built-in title, exercises, sets, targets and rest. Keeps its order and
+                rotation setting.
+              </p>
+            </ConfirmPanel>
+          ) : confirming === "delete" ? (
+            <ConfirmPanel
+              confirmLabel="Delete routine"
+              busy={busy}
+              onCancel={() => setConfirming(null)}
+              onConfirm={() => void confirmDelete()}
+            >
+              <p>Delete {editor.title || editor.key}?</p>
+              <p>
+                {isDefaultRoutineKey(editor.key)
+                  ? `Past workouts stay in History. You can restore ${DEFAULT_ROUTINES[editor.key].title} anytime.`
+                  : "Past workouts stay in History."}
+              </p>
+            </ConfirmPanel>
+          ) : (
+            <>
+              {isDefaultRoutineKey(editor.key) ? (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setPendingLeave(null);
+                    setConfirming("reset");
+                  }}
+                  className="min-h-[54px] w-full border-b border-line pl-20 text-left disabled:text-muted disabled:opacity-60"
+                >
+                  Reset to default…
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={locked || items.length <= 1}
+                onClick={() => {
+                  setPendingLeave(null);
+                  setConfirming("delete");
+                }}
+                className="min-h-[54px] w-full border-b border-line pl-20 text-left disabled:text-muted disabled:opacity-60"
+              >
+                Delete routine…
+              </button>
+              {items.length <= 1 ? (
+                <p className="pt-2 pl-20 text-meta text-muted">Keep at least one routine.</p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {pendingLeave ? (
+        <UnsavedChangesDialog
+          onKeep={() => {
+            const trigger = pendingLeave.trigger;
+            setPendingLeave(null);
+            if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+          }}
+          onDiscard={handleDiscardPendingLeave}
+        />
+      ) : null}
     </div>
   );
 }
 
-function SlotCard({
+function OpenSlotPanel({
   slot,
   first,
   last,
@@ -1158,6 +879,8 @@ function SlotCard({
   allRoutineIds,
   customs,
   userId,
+  problems,
+  onClose,
   onChange,
   onMove,
   onRemove,
@@ -1169,21 +892,45 @@ function SlotCard({
   allRoutineIds: ReadonlySet<string>;
   customs: readonly ExerciseDefinition[];
   userId: string;
+  problems: readonly RoutineEditorProblem[];
+  onClose: () => void;
   onChange: (next: EditorSlot) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
   const [pickingVariant, setPickingVariant] = useState(false);
   const [variantError, setVariantError] = useState<string | null>(null);
-  const cardId = useId();
+  const headingId = useId();
+  const upRef = useRef<HTMLButtonElement>(null);
+  const downRef = useRef<HTMLButtonElement>(null);
+  const pressedMove = useRef<{ button: HTMLButtonElement; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!pressedMove.current) return;
+    const { button, top } = pressedMove.current;
+    pressedMove.current = null;
+    window.scrollBy({ top: button.getBoundingClientRect().top - top, behavior: "instant" });
+    const inactive = button.getAttribute("aria-disabled") === "true" || button.disabled;
+    const target = !inactive ? button : button === upRef.current ? downRef.current : upRef.current;
+    target?.focus({ preventScroll: true });
+  });
 
   const primaryId = slot.exercise_ids[0];
-  const primaryDef = slotDefinition(slot, primaryId);
+  const primaryDef = slotExerciseDefinition(slot, primaryId);
   const primaryMetric = primaryDef?.metric_type ?? "weight_reps";
-  const displayName = slot.exercise_ids
-    .map((id) => slotDefinition(slot, id)?.label ?? id)
-    .join(" / ");
+  const displayName = slotDisplayName(slot);
   const mode = slotTargetMode(slot);
+
+  const choiceProblem = problems.find((p) => p.field === "choice") ?? null;
+  const targetMinProblem = problems.find((p) => p.field === "targetMin") ?? null;
+  const targetMaxProblem = problems.find((p) => p.field === "targetMax") ?? null;
+  const targetProblem = targetMinProblem ?? targetMaxProblem;
+
+  function move(button: HTMLButtonElement | null, by: -1 | 1) {
+    if (locked || (by === -1 && first) || (by === 1 && last)) return;
+    if (button) pressedMove.current = { button, top: button.getBoundingClientRect().top };
+    onMove(by);
+  }
 
   function addVariant(exercise: ExerciseDefinition) {
     if (allRoutineIds.has(exercise.id)) {
@@ -1240,6 +987,11 @@ function SlotCard({
     const nextCustoms = { ...slot.custom_exercises };
     delete nextCustoms[id];
     const remainingSingle = nextIds.length === 1;
+    const nextSlotDraft: EditorSlot = {
+      ...slot,
+      exercise_ids: nextIds,
+      custom_exercises: nextCustoms,
+    };
     const nextRest = slot.restEdited
       ? {
           restSec: slot.restSec,
@@ -1259,9 +1011,7 @@ function SlotCard({
           readRestDefaults(userId),
         );
     onChange({
-      ...slot,
-      exercise_ids: nextIds,
-      custom_exercises: nextCustoms,
+      ...nextSlotDraft,
       choiceLabel: remainingSingle ? "" : slot.choiceLabel,
       askFirst: remainingSingle ? false : slot.askFirst,
       restSec: nextRest.restSec,
@@ -1271,58 +1021,79 @@ function SlotCard({
   }
 
   return (
-    <li
-      aria-labelledby={`${cardId}-title`}
-      className={`flex flex-col gap-3 ${part}`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <h3 id={`${cardId}-title`} className="min-w-0 text-subtitle font-extrabold wrap-anywhere">
-          {displayName}
-        </h3>
-        <ExerciseIcon name={exerciseIcon(primaryId, primaryMetric)} />
+    <li aria-labelledby={headingId} className="flex flex-col border-t-3 border-b-3 border-ink">
+      {/* Header: tapping anywhere on it closes this exercise. */}
+      <div className="relative flex items-start gap-3 pt-3 pb-0.5">
+        <div className="min-w-0 flex-1">
+          <h2 id={headingId} className="text-subtitle font-extrabold tracking-[-0.01em] wrap-anywhere">
+            {displayName}
+          </h2>
+        </div>
+        <span className="flex shrink-0 items-center gap-2">
+          <ExerciseIcon name={exerciseIcon(primaryId, primaryMetric)} />
+          <Icon name="open" className="-mr-1 size-5 rotate-180 text-muted" strokeWidth={2.4} />
+        </span>
+        <button
+          type="button"
+          aria-label={`Close ${displayName}`}
+          aria-expanded="true"
+          onClick={onClose}
+          className="absolute inset-0"
+        />
       </div>
 
-      {/* Sets & Rest */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div role="group" aria-label={`Sets for ${displayName}`} className="flex items-center gap-2">
-          <span className="text-meta">Sets</span>
+      {/* Sets */}
+      <div className="grid min-h-[50px] grid-cols-[5rem_auto] items-center justify-start">
+        <span className="text-meta">
+          Sets <strong className="font-bold tabular-nums">{slot.sets}</strong>
+        </span>
+        <span className="flex gap-2">
           <button
             type="button"
-            className={signButton}
-            aria-label={`Fewer sets for ${displayName}`}
-            disabled={locked || slot.sets <= 1}
-            onClick={() => onChange({ ...slot, sets: Math.max(1, slot.sets - 1) })}
+            className={stepButton}
+            aria-label="Fewer sets"
+            aria-disabled={locked || slot.sets <= 1}
+            onClick={() => {
+              if (locked || slot.sets <= 1) return;
+              onChange({ ...slot, sets: Math.max(1, slot.sets - 1) });
+            }}
           >
-            <Icon name="minus" />
+            <Icon name="minus" className="size-5" />
           </button>
-          <span className="min-w-6 text-center font-semibold tabular-nums">{slot.sets}</span>
           <button
             type="button"
-            className={signButton}
-            aria-label={`More sets for ${displayName}`}
-            disabled={locked || slot.sets >= MAX_SLOT_SETS}
-            onClick={() => onChange({ ...slot, sets: Math.min(MAX_SLOT_SETS, slot.sets + 1) })}
+            className={stepButton}
+            aria-label="More sets"
+            aria-disabled={locked || slot.sets >= MAX_SLOT_SETS}
+            onClick={() => {
+              if (locked || slot.sets >= MAX_SLOT_SETS) return;
+              onChange({ ...slot, sets: Math.min(MAX_SLOT_SETS, slot.sets + 1) });
+            }}
           >
-            <Icon name="plus" />
+            <Icon name="plus" className="size-5" />
           </button>
-        </div>
+        </span>
+      </div>
 
-        <div role="group" aria-label={`Rest for ${displayName}`} className="flex items-center gap-2">
-          <span className="text-meta">
-            Rest <span className="font-bold tabular-nums">{formatClock(slot.restSec)}</span>
-          </span>
+      {/* Rest */}
+      <div className="grid min-h-[50px] grid-cols-[5rem_auto] items-center justify-start">
+        <span className="text-meta">
+          Rest <strong className="font-bold tabular-nums">{formatClock(slot.restSec)}</strong>
+        </span>
+        <span className="flex gap-2">
           <button
             type="button"
             className={stepButton}
             aria-label={`Rest for ${displayName}: ${REST_STEP_SEC} seconds less`}
-            disabled={locked || slot.restSec <= MIN_REST_SEC}
-            onClick={() =>
+            aria-disabled={locked || slot.restSec <= MIN_REST_SEC}
+            onClick={() => {
+              if (locked || slot.restSec <= MIN_REST_SEC) return;
               onChange({
                 ...slot,
                 restSec: Math.max(MIN_REST_SEC, slot.restSec - REST_STEP_SEC),
                 restEdited: true,
-              })
-            }
+              });
+            }}
           >
             −{REST_STEP_SEC} s
           </button>
@@ -1330,133 +1101,147 @@ function SlotCard({
             type="button"
             className={stepButton}
             aria-label={`Rest for ${displayName}: ${REST_STEP_SEC} seconds more`}
-            disabled={locked || slot.restSec >= MAX_REST_SEC}
-            onClick={() =>
+            aria-disabled={locked || slot.restSec >= MAX_REST_SEC}
+            onClick={() => {
+              if (locked || slot.restSec >= MAX_REST_SEC) return;
               onChange({
                 ...slot,
                 restSec: Math.min(MAX_REST_SEC, slot.restSec + REST_STEP_SEC),
                 restEdited: true,
-              })
-            }
+              });
+            }}
           >
             +{REST_STEP_SEC} s
           </button>
-        </div>
+        </span>
       </div>
 
       {slot.hasDifferingPhoneRests && !slot.restEdited && slot.phoneNotes.length > 0 ? (
-        <p className="text-meta text-muted">
+        <p className="pb-1.5 text-meta text-muted">
           Phone rest:{" "}
           {slot.phoneNotes.map((note) => `${note.label} ${formatClock(note.restSec)}`).join(", ")}
         </p>
       ) : null}
 
-      {/* Target */}
+      {/* Reps / Sec target */}
       {mode === "mixed" ? (
-        <p className="text-meta text-muted">
+        <p className="py-2 text-meta text-muted">
           Target unavailable when variants use different units.
         </p>
       ) : (
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="text-meta font-semibold">Target min</span>
-            <input
-              className={numField}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-label={`Target min ${mode} for ${displayName}`}
-              placeholder="–"
-              value={slot.targetMin}
-              onChange={(event) => onChange({ ...slot, targetMin: event.target.value })}
-            />
-          </label>
-          <span aria-hidden="true" className="pb-2.5 text-muted">
-            –
-          </span>
-          <label className="flex flex-col gap-1">
-            <span className="text-meta font-semibold">Target max</span>
-            <input
-              className={numField}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-label={`Target max ${mode} for ${displayName}`}
-              placeholder="–"
-              value={slot.targetMax}
-              onChange={(event) => onChange({ ...slot, targetMax: event.target.value })}
-            />
-          </label>
-          <span className="pb-2.5 text-meta text-muted">
-            {mode === "seconds" ? "s" : "reps"}
-          </span>
+        <div className="flex flex-col">
+          <div className="grid min-h-[50px] grid-cols-[5rem_auto] items-center justify-start">
+            <span className="text-meta">{mode === "seconds" ? "Sec" : "Reps"}</span>
+            <span className="flex gap-2">
+              <input
+                id={`slot-${slot.uiKey}-targetMin`}
+                className={targetInput}
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={locked}
+                aria-label={mode === "seconds" ? "Fewest seconds" : "Fewest reps"}
+                aria-invalid={targetMinProblem ? true : undefined}
+                value={slot.targetMin}
+                onChange={(event) => onChange({ ...slot, targetMin: event.target.value })}
+              />
+              <input
+                id={`slot-${slot.uiKey}-targetMax`}
+                className={targetInput}
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={locked}
+                aria-label={mode === "seconds" ? "Most seconds" : "Most reps"}
+                aria-invalid={targetMaxProblem ? true : undefined}
+                value={slot.targetMax}
+                onChange={(event) => onChange({ ...slot, targetMax: event.target.value })}
+              />
+            </span>
+          </div>
+          {targetProblem ? (
+            <p role="alert" className={`pb-1.5 pl-20 text-meta ${errorText}`}>
+              {targetProblem.message}
+            </p>
+          ) : null}
         </div>
       )}
 
-      {/* Kind */}
-      <div role="group" aria-label={`Slot type for ${displayName}`} className={`${switchGroup} self-start`}>
-        {SLOT_KINDS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className={switchButton}
-            aria-pressed={slot.kind === option.value}
-            disabled={locked}
-            onClick={() => onChange({ ...slot, kind: option.value })}
-          >
-            {option.label}
-          </button>
-        ))}
+      {/* Main | Finisher | Optional */}
+      <div className="pt-1 pb-0.5">
+        <div role="group" aria-label="Type" className={`${switchGroup} grid grid-cols-3`}>
+          {SLOT_KINDS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={switchButton}
+              aria-pressed={slot.kind === option.value}
+              disabled={locked}
+              onClick={() => onChange({ ...slot, kind: option.value })}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Variants & Choice settings */}
-      <div className="flex flex-col gap-2 border-t border-line pt-2">
-        {slot.exercise_ids.length > 1 ? (
-          <>
-            <ul className="flex flex-col gap-1">
-              {slot.exercise_ids.map((id) => {
-                const label = slotDefinition(slot, id)?.label ?? id;
-                return (
-                  <li key={id} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 text-meta wrap-anywhere">{label}</span>
-                    <button
-                      type="button"
-                      className={`${iconButton} text-muted`}
-                      aria-label={`Remove variant ${label}`}
-                      disabled={locked}
-                      onClick={() => removeVariant(id)}
-                    >
-                      <Icon name="close" className="size-5" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <label className="flex flex-col gap-1">
-              <span className="text-meta font-semibold">Choice label</span>
-              <input
-                className={field}
-                value={slot.choiceLabel}
-                maxLength={MAX_CHOICE_LABEL_LENGTH}
-                autoComplete="off"
-                placeholder="e.g. Dip"
-                aria-label={`Choice label for ${displayName}`}
-                onChange={(event) => onChange({ ...slot, choiceLabel: event.target.value })}
-              />
-            </label>
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 self-start">
-              <input
-                type="checkbox"
-                className="size-5 accent-ink"
-                checked={slot.askFirst}
-                onChange={(event) => onChange({ ...slot, askFirst: event.target.checked })}
-              />
-              <span className="text-meta font-semibold">Ask before first session</span>
-            </label>
-          </>
-        ) : null}
+      {/* Variants list & choice settings (shown when slot has variants or picker is open) */}
+      {slot.exercise_ids.length > 1 || pickingVariant ? (
+        <div className="mt-2 flex flex-col gap-2 border-t border-line pt-2">
+          {slot.exercise_ids.length > 1 ? (
+            <>
+              <ul className="flex flex-col">
+                {slot.exercise_ids.map((id) => {
+                  const label = slotExerciseDefinition(slot, id)?.label ?? id;
+                  return (
+                    <li key={id} className="flex min-h-[44px] items-center justify-between gap-2">
+                      <span className="min-w-0 text-meta wrap-anywhere">{label}</span>
+                      <button
+                        type="button"
+                        className={`${iconButton} -mr-2 text-muted`}
+                        aria-label={`Remove variant ${label}`}
+                        disabled={locked}
+                        onClick={() => removeVariant(id)}
+                      >
+                        <Icon name="close" className="size-5" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <label className="flex flex-col gap-1">
+                <span className="text-meta font-semibold">Choice label</span>
+                <input
+                  id={`slot-${slot.uiKey}-choice`}
+                  className={field}
+                  value={slot.choiceLabel}
+                  maxLength={MAX_CHOICE_LABEL_LENGTH}
+                  autoComplete="off"
+                  disabled={locked}
+                  placeholder="e.g. Dip"
+                  aria-label={`Choice label for ${displayName}`}
+                  aria-invalid={choiceProblem ? true : undefined}
+                  onChange={(event) => onChange({ ...slot, choiceLabel: event.target.value })}
+                />
+              </label>
+              {choiceProblem ? (
+                <p role="alert" className={`text-meta ${errorText}`}>
+                  {choiceProblem.message}
+                </p>
+              ) : null}
+              <label className="flex min-h-[44px] cursor-pointer items-center gap-3 self-start">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-ink"
+                  disabled={locked}
+                  checked={slot.askFirst}
+                  onChange={(event) => onChange({ ...slot, askFirst: event.target.checked })}
+                />
+                <span className="text-meta font-semibold">Ask before first session</span>
+              </label>
+            </>
+          ) : null}
 
-        {slot.exercise_ids.length < MAX_SLOT_VARIANTS ? (
-          pickingVariant ? (
-            <div className="flex flex-col gap-2">
+          {pickingVariant ? (
+            <div className="flex flex-col gap-2 pb-1">
               <ExercisePicker
                 catalogue={LOGGABLE_CATALOGUE}
                 customs={customs}
@@ -1480,47 +1265,52 @@ function SlotCard({
                 Close variant picker
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              className={`${buttonQuiet} self-start`}
-              disabled={locked}
-              onClick={() => {
-                setVariantError(null);
-                setPickingVariant(true);
-              }}
-            >
-              + Add variant
-            </button>
-          )
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      {/* Move & remove slot (matching ExerciseCard's bottom control bar) */}
-      <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
-        <span className="flex gap-2">
+      {/* Bottom toolbar: ↑, ↓, ⇄ Variant, and trash on the right (5c, 5d). */}
+      <div className="-mx-2.5 flex min-h-[50px] items-center py-0.5">
+        <button
+          ref={upRef}
+          type="button"
+          className={toolIconButton}
+          aria-label="Move up"
+          aria-disabled={locked || first}
+          onClick={() => move(upRef.current, -1)}
+        >
+          <Icon name="up" />
+        </button>
+        <button
+          ref={downRef}
+          type="button"
+          className={toolIconButton}
+          aria-label="Move down"
+          aria-disabled={locked || last}
+          onClick={() => move(downRef.current, 1)}
+        >
+          <Icon name="down" />
+        </button>
+        {slot.exercise_ids.length < MAX_SLOT_VARIANTS ? (
           <button
             type="button"
-            className={signButton}
-            aria-label={`Move ${displayName} up`}
-            disabled={locked || first}
-            onClick={() => onMove(-1)}
+            disabled={locked}
+            aria-label="Add a variant"
+            aria-expanded={pickingVariant}
+            onClick={() => {
+              setVariantError(null);
+              setPickingVariant((open) => !open);
+            }}
+            className="inline-flex min-h-[44px] items-center gap-2 px-2 text-meta font-semibold disabled:opacity-60"
           >
-            <Icon name="up" />
+            <Icon name="swap" />
+            Variant
           </button>
-          <button
-            type="button"
-            className={signButton}
-            aria-label={`Move ${displayName} down`}
-            disabled={locked || last}
-            onClick={() => onMove(1)}
-          >
-            <Icon name="down" />
-          </button>
-        </span>
+        ) : null}
+        <span className="flex-1" />
         <button
           type="button"
-          className={trashButton}
+          className={`${trashButton} w-12`}
           aria-label={`Remove ${displayName}`}
           disabled={locked}
           onClick={onRemove}

@@ -20,6 +20,7 @@ import { writeRefusal, type Denied } from "@/lib/write-refusal";
 function revalidateRoutineRoutes() {
   revalidatePath("/");
   revalidatePath("/routines");
+  revalidatePath("/settings");
   revalidatePath("/history/edit");
   revalidatePath("/history/report");
   revalidatePath("/progress");

@@ -20,7 +20,7 @@ export const iconButton =
   "inline-flex size-11 shrink-0 items-center justify-center disabled:text-open disabled:opacity-55 aria-disabled:text-open aria-disabled:opacity-55";
 /** A small step, such as −15 s. */
 export const stepButton =
-  "inline-flex min-h-[44px] w-16 items-center justify-center bg-fill text-meta font-semibold whitespace-nowrap tabular-nums disabled:text-open disabled:opacity-55";
+  "inline-flex min-h-[44px] w-16 items-center justify-center bg-fill text-meta font-semibold whitespace-nowrap tabular-nums disabled:text-open disabled:opacity-55 aria-disabled:text-open aria-disabled:opacity-55";
 
 /** One switch for every either/or: `switchButton`s with `aria-pressed` side by side. */
 export const switchGroup = "flex border border-ink";

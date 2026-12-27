@@ -10,17 +10,19 @@ In production for its owner.
 A phone-first workout logger for one owner, installable as a web app, split
 into four top-level screens (`Home`, `History`, `Progress`, `Weight`, as tabs
 at the bottom), with a live-only Settings page (`/settings`) behind the icon
-on Home and a routine editor (`/routines`). Home (`/`) shows the date and
+on Home that lists the owner's routines alongside Export and Sign out, and a
+single-routine editor (`/routines?key=`). Home (`/`) shows the date and
 this week's workouts, and resumes a workout in progress on this device first;
 otherwise the next routine in the owner's configured rotation stands large,
 with its exercises, when it was last done and `Start`. The other routines and
 a custom workout are one line each, and a tap puts one in its place. A tap on
 an exercise with variants (such as the dip) takes the next one, and the last
-choice is remembered from history. `/routines` creates, edits, reorders,
-toggles rotation on, resets (for built-in A and B), or deletes stored routine
-templates (exercises, variants, sets, optional targets and rest, with
-catalogue or custom exercises) without touching active drafts or past finished
-workouts. History (`/history`) shows a 12-calendar-month strip and lists
+choice is remembered from history. Settings lists each routine with its place
+in the rotation (blank outside it), `+ New routine`, default restore and
+unreadable-row repair, while `/routines?key=` edits one routine at a time
+(one exercise open at a time, sticky `←` and `Save`, unsaved-changes prompt on
+leaving, immediate rotation-order arrows, plus reset for built-in A/B and
+delete) without touching active drafts or past finished workouts. History (`/history`) shows a 12-calendar-month strip and lists
 finished workouts by whole month (with later-dated ones on top under `Later`),
 each with duration (omitted on zero-length Strong imports) and working sets;
 tapping a row opens it in place with new-PR chips, what changed since the
@@ -42,7 +44,7 @@ trend of the weight (7-day rolling average) or the waist over 30 days, 90 days,
 6 months or everything, and every weigh-in, swiped to delete. Settings copies
 or downloads an AI-ready Markdown digest (30 days, 90 days or all history),
 downloads a full JSON backup (routines, workouts and
-weigh-ins), leads to the routines and signs out. The logger (`/workout`) marks
+weigh-ins), manages the routine list and signs out. The logger (`/workout`) marks
 the set to do next and shows each exercise's PR and Previous (plus
 a terse advisory progression cue such as `Try 22 kg` or `Try +5 s` when every
 working set last time hit the top of the target range), prefills loads from
