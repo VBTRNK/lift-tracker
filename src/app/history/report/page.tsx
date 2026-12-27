@@ -3,7 +3,7 @@ import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { Icon } from "@/components/icon";
 import { SafeLink } from "@/components/move-guard";
 import { PageShell } from "@/components/page-shell";
-import { ReportMonthPicker } from "@/components/report-month-picker";
+import { ReportMonthPicker, ReportPendingBody } from "@/components/report-month-picker";
 import { heading, mutedText } from "@/components/styles";
 import { localDate } from "@/domain/attendance";
 import { toHundredths } from "@/domain/decimal";
@@ -79,7 +79,7 @@ function LiftReportRow({ row }: { row: ReportRow }) {
           href={liftHref(row.id)}
           className="grid min-h-[56px] grid-cols-[80px_minmax(0,1fr)_28px] items-center border-t border-line py-2 text-left"
         >
-          <span className="pr-1.5 font-bold whitespace-nowrap tracking-[-0.02em] tabular-nums">
+          <span className="pr-1.5 text-meta font-bold whitespace-nowrap tracking-[-0.01em] tabular-nums">
             {changeText}
           </span>
           <span className="min-w-0 pr-2">
@@ -98,7 +98,7 @@ function LiftReportRow({ row }: { row: ReportRow }) {
     <li className="[&:has(>details[open])+li>*]:border-t-0">
       <details className="group border-t border-line open:border-t-3 open:border-b-3 open:border-ink">
         <summary className="grid min-h-[56px] cursor-pointer list-none grid-cols-[80px_minmax(0,1fr)_auto_28px] items-center py-2 text-left [&::-webkit-details-marker]:hidden">
-          <span className="pr-1.5 font-bold whitespace-nowrap tracking-[-0.02em] tabular-nums">
+          <span className="pr-1.5 text-meta font-bold whitespace-nowrap tracking-[-0.01em] tabular-nums">
             {changeText}
           </span>
           <span className="min-w-0 pr-2">
@@ -161,7 +161,7 @@ function MetricRow({
 }) {
   return (
     <li className="grid min-h-[46px] grid-cols-[80px_minmax(0,1fr)_auto] items-center border-t border-line py-2 tabular-nums">
-      <span className="pr-1.5 font-bold whitespace-nowrap">
+      <span className="pr-1.5 text-meta font-bold whitespace-nowrap tracking-[-0.01em]">
         {formatDecimal(summary.mean)} {unit}
       </span>
       <span>{label}</span>
@@ -250,7 +250,7 @@ export default async function MonthlyReportPage({
         />
       }
     >
-      <div className="flex flex-col">
+      <ReportPendingBody>
         <section aria-label="Overview" className="border-t-3 border-ink">
           <div
             className={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-x-2 pt-[18px] ${
@@ -279,7 +279,7 @@ export default async function MonthlyReportPage({
                 <span className="text-small text-muted">vs {prevMonthHeading}</span>
               ) : null}
             </div>
-            <ul className="flex flex-col">
+            <ul key={report.month} className="flex flex-col">
               {rows.map((row) => (
                 <LiftReportRow key={row.id} row={row} />
               ))}
@@ -351,7 +351,7 @@ export default async function MonthlyReportPage({
             )}
           </section>
         ) : null}
-      </div>
+      </ReportPendingBody>
     </PageShell>
   );
 }

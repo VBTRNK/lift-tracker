@@ -17,7 +17,7 @@ export const buttonDanger = `${button} min-h-[44px] bg-ink px-4 font-bold text-p
 export const buttonQuiet = `${button} min-h-[44px] font-medium underline underline-offset-4`;
 /** An icon without a surface. */
 export const iconButton =
-  "inline-flex size-11 shrink-0 items-center justify-center disabled:text-open disabled:opacity-55";
+  "inline-flex size-11 shrink-0 items-center justify-center disabled:text-open disabled:opacity-55 aria-disabled:text-open aria-disabled:opacity-55";
 /** A small step, such as −15 s. */
 export const stepButton =
   "inline-flex min-h-[44px] w-16 items-center justify-center bg-fill text-meta font-semibold whitespace-nowrap tabular-nums disabled:text-open disabled:opacity-55";
