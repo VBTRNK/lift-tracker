@@ -930,8 +930,8 @@ recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
 on-demand monthly training report (#50) 2026-12-26; the place beside a
 change (#77) 2026-12-26; tabs at the bottom, `/settings`, Home's week,
-`/weight`, `/progress`, `/progress/lift` and History redesigned 2026-12-27
-(#85). Applies ADR-007, ADR-009 and ADR-013.
+`/weight`, `/progress`, `/progress/lift`, History and Monthly report
+redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
 
 - Four top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Progress | Weight`, `aria-current="page"`), pinned to
@@ -1145,51 +1145,61 @@ change (#77) 2026-12-26; tabs at the bottom, `/settings`, Home's week,
   `routine_templates.revision`, `routine_templates.updated_at`). Temporary
   download `Blob` URLs revoke after 10 s or on unmount so mobile browsers
   never abort the download.
-- On-demand monthly training report (#50, `src/domain/monthly-report.ts`,
+- On-demand monthly training report (#50, #85, `src/domain/monthly-report.ts`,
   `/history/report?month=YYYY-MM`, live-only in `LIVE_ONLY`, reached from
   `<Month> report →` on `/progress` under the `Progress` tab, returning to
-  `/progress`): derived on read with no schema migration, isolating
+  `/progress` via `←`): derived on read with no schema migration, isolating
   body-metrics and routines read failures (`loadHistoryPageData` +
   `loadRoutinesBestEffort`, falling back to `DEFAULT_ROUTINES`).
   - Month boundaries use `Europe/Amsterdam` local calendar dates; invalid,
     out-of-bounds or future `?month=` values fall back cleanly to the current
-    month, and URL-backed `← Prev` / `<select>` / `Next →` controls preserve
-    the inspected month across Back navigation from workout/exercise links.
+    month. The month in the header title is the native `<select>` month list
+    (omitting the current year in the title, always including the year in the
+    list), with `‹` and `›` stepping one month back or forward, gated via
+    `GatedSlot` so sign-out hides the owner's month range. Keeping `month` in
+    the URL preserves the inspected month across Back navigation from workout
+    and lift links.
   - Strict temporal cutoff: workouts and body metrics dated after the target
     month's end (`today` when the month is in progress) are excluded before
     any calculation so past reports never change from later training or
     weigh-ins. Exercise grouping follows the **current** routine templates.
-  - Partial-month comparison (Decision 7A): the current calendar month is
-    labelled `In progress`; count comparisons (workouts, active days, working
-    sets, PR count and regular-exercise frequency) compare against the same
+  - Partial-month comparison (Decision 7A): three top figures (`workouts`,
+    `sets`, `PRs`) show signed deltas (`±0` when unchanged) against the same
     elapsed day span of the preceding calendar month
-    (`01..min(todayDay, daysInPrevMonth)`), while peak lift performance and
+    (`vs 1–<d> <prev>`, clamping to `daysInPrevMonth`, replacing the separate
+    `In progress` badge and `Active days` tile) while peak lift performance and
     body-metric averages compare against the full preceding month. Completed
-    past months compare full month vs full preceding month, handling year
-    rollover (`Jan` vs `Dec`).
-  - Overview workout counts match `attendance()`, and PR counts and
-    `★` highlights (linking to `/history?workout=<id>#workout-<id>`) match
-    `recaps()` over all workouts up to the cutoff date. Missing preceding-month
-    baselines omit deltas and distinguish missing comparisons from declines.
-  - Improved lifts compare record-eligible exercises logged in both the
-    target month and full preceding month (`e1rmPoints` for `weight_reps`,
-    `bodyweightPoints` weighted then BW for `bw_plus` per `#20`, best seconds
-    with matching timing for `duration`), linking to
-    `/progress/lift?exercise=<id>`.
-  - Less frequent or absent regular exercises map each working entry (ignoring
-    warm-up-only entries) to its canonical ID
-    `entry.substitute_for ?? entry.exercise_id`, partition exercises by
-    transitive closure over all slots of all current routines (counting each
-    workout at most once per group, labelled by the unique shared slot
-    `choice.label` or else the most-logged member's label), require `>= 3`
-    sessions in the preceding count-comparison window (`R2-N1`), and flag
-    only groups at `0` (absent) or `<= prevCount / 2` (linking to
-    `/progress/lift?exercise=<id>`). Omitted when no preceding-month baseline
-    exists.
-  - Body metrics report rounded 1-decimal monthly means (`roundWeight`) for
-    weight and waist with deltas vs the full preceding month only when both
-    months have `>= 1` reading; missing weight shows `"No weight readings"`,
-    missing waist is omitted, and missing values never become `0`.
+    past months compare full month vs full preceding month (`vs <prev>`),
+    handling year rollover (`Jan` vs `Dec`). Missing preceding-month baselines
+    omit deltas and comparison labels.
+  - Overview workout counts match `attendance()`, and PR counts and PR rows
+    match `recaps()` over all workouts up to the cutoff date.
+  - `Lifts` (`liftRows` in `src/domain/monthly-report.ts`) merges improved
+    lifts (`e1rmPoints` for `weight_reps`, `bodyweightPoints` weighted then BW
+    for `bw_plus` per `#20`, best seconds with matching timing for `duration`)
+    and PR-only lifts into one row per lift: improved lifts first, then PR-only
+    lifts alphabetically, so row PR counts always sum to the overview PR
+    figure. The left column shows the change (omitting `e1RM`, which stays in
+    `before → after` below the name); lifts with PRs open in place (`<details>`)
+    to list each PR newest first (`→` to `/history?workout=<id>#workout-<id>`)
+    followed by `Chart` (`→` to `/progress/lift?exercise=<id>`), while lifts
+    without PRs link directly to `/progress/lift?exercise=<id>`. Empty when no
+    lift improved or earned a PR, and omitted when empty.
+  - `Less often` maps each working entry (ignoring warm-up-only entries) to its
+    canonical ID `entry.substitute_for ?? entry.exercise_id`, partitions
+    exercises by transitive closure over all slots of all current routines
+    (counting each workout at most once per group, labelled by the unique
+    shared slot `choice.label` or else the most-logged member's label),
+    requires `>= 3` sessions in the preceding count-comparison window
+    (`R2-N1`), and flags only groups at `0` or `<= prevCount / 2` as
+    `<curr> vs <prev>` linking to `/progress/lift?exercise=<id>`. Omitted when
+    no preceding-month baseline exists or no group dropped.
+  - `Body` reports rounded 1-decimal monthly means (`roundWeight`) for `Weight`
+    (`kg`) and `Waist` (`cm`) with unitless deltas vs the full preceding month
+    only when both months have `>= 1` reading, omitting reading counts,
+    `Trends →` and empty rows. The section is omitted when neither metric has a
+    reading, and shows `"Weigh-ins can't be loaded right now. Try again later."`
+    when the body-metrics read fails.
 
 ## ADR-016 — House style
 

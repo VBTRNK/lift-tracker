@@ -842,3 +842,51 @@ export function buildMonthlyReport(
     bodyMetrics: monthlyBodyMetrics,
   };
 }
+
+export interface ReportRow {
+  id: string;
+  label: string;
+  change: string | null;
+  below: string;
+  prs: PrHighlight[];
+}
+
+/**
+ * One row per lift for the Monthly report (4a, ADR-015): improved lifts first
+ * (keeping `improvedLifts` order), then lifts with only PRs sorted by label.
+ * Each lift's PRs keep `prHighlights` order (newest first), so the row PR
+ * counts always add up to `report.overview.prs.value`.
+ */
+export function liftRows(report: MonthlyReport): ReportRow[] {
+  const prsFor = (id: string) => report.prHighlights.filter((pr) => pr.exerciseId === id);
+  const improved = report.improvedLifts.map(
+    (lift): ReportRow => ({
+      id: lift.exerciseId,
+      label: lift.label,
+      change: lift.deltaText,
+      below: lift.detailText,
+      prs: prsFor(lift.exerciseId),
+    }),
+  );
+  const seen = new Set(improved.map((row) => row.id));
+  const prOnlyIds: string[] = [];
+  for (const pr of report.prHighlights) {
+    if (!seen.has(pr.exerciseId)) {
+      seen.add(pr.exerciseId);
+      prOnlyIds.push(pr.exerciseId);
+    }
+  }
+  const prOnly = prOnlyIds
+    .map((id): ReportRow => {
+      const prs = prsFor(id);
+      return {
+        id,
+        label: prs[0].exerciseLabel,
+        change: null,
+        below: prs[0].setText,
+        prs,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return [...improved, ...prOnly];
+}

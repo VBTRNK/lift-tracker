@@ -22,6 +22,7 @@ export function PageShell({
   children,
   title = "Lift Tracker",
   gatedTitle,
+  gatedHeader,
   today,
   sub = false,
   back,
@@ -34,10 +35,12 @@ export function PageShell({
   ownSignOut = false,
 }: {
   children: ReactNode;
-  /** The screen's own name (also shown when `gatedTitle` hides on sign-out). */
+  /** The screen's own name (also shown when `gatedTitle` or `gatedHeader` hides on sign-out). */
   title?: string;
   /** User-specific heading (e.g. a lift's label); hidden and replaced by `title` once signed out. */
   gatedTitle?: string;
+  /** User-specific header content (heading and controls, e.g. report month picker); replaced by `title` once signed out. */
+  gatedHeader?: ReactNode;
   /** Home shows the date instead: the day it was rendered on, or null where that isn't known. */
   today?: string | null;
   /** A page one step below a tab. */
@@ -62,7 +65,7 @@ export function PageShell({
     <main className={shellFrame}>
       <SessionScope sessionId={sessionId ?? null}>
         <header className={`${pageHeader} -mb-6`}>
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {backNode ??
               (back ? (
                 <NavLink
@@ -73,7 +76,15 @@ export function PageShell({
                   icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
                 />
               ) : null)}
-            {today === undefined ? (
+            {gatedHeader && sessionId ? (
+              <GatedSlot
+                sessionId={sessionId}
+                as="div"
+                fallback={<h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>}
+              >
+                {gatedHeader}
+              </GatedSlot>
+            ) : today === undefined ? (
               <h1 className={sub ? pageSubtitle : pageTitle}>
                 {gatedTitle && sessionId ? (
                   <GatedSlot sessionId={sessionId} fallback={title}>
