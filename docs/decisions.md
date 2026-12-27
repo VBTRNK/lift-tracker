@@ -554,9 +554,12 @@ Applies ADR-007 and ADR-008.
   `SafeLink` (`src/components/move-guard.tsx`), never `next/link` directly,
   on any page that can hold a draft. `Sign out` tries to store it too, before
   the session is listed; when the phone still refuses, it asks once and then
-  gives up only what wasn't stored. With full storage a workout can't be
-  started. For other ways out, such as Back or a reload, the browser's
-  "Leave site?" prompt is on meanwhile, which browsers don't guarantee.
+  gives up only what wasn't stored. The link to Settings is blocked until
+  then, so Home offers `Sign out` beside Retry and Discard. On a page without a
+  `Sign out` the warning about a refused move offers it. With full storage a
+  workout can't be started. For other ways out, such as Back or a reload, the
+  browser's "Leave site?" prompt is on meanwhile, which browsers don't
+  guarantee.
 - The in-memory copy counts only while storage still holds what it was to
   replace, so a move never stores over, or brings back, a workout another
   tab changed, finished or discarded.
@@ -952,7 +955,8 @@ Applies ADR-007, ADR-009 and ADR-013.
   - `/settings`, behind the icon beside Home's title (live only): a way to
     `/routines`, Export, and `Sign out`. It reads no data. `No access` and
     `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
-    Settings from there.
+    Settings from there. A page without one gets it only in the warning that
+    the phone refused to store a workout (ADR-013).
   - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
     blank-means-keep form staying on `/weight` after save, clear-one-metric
     buttons when both weight and waist are stored on the selected date, and

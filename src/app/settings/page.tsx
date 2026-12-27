@@ -22,6 +22,7 @@ export default async function SettingsPage() {
       title="Settings"
       sub
       back={{ href: "/", pending: "Opening Home…" }}
+      ownSignOut
     >
       <div className="flex flex-col">
         <NavLink

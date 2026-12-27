@@ -33,7 +33,7 @@ export function NotOwner({ access }: { access: Exclude<OwnerRead<never>, { state
  */
 export function DataUnavailable({ sessionId, saved = false }: { sessionId: string | null; saved?: boolean }) {
   return (
-    <PageShell sessionId={sessionId ?? undefined}>
+    <PageShell sessionId={sessionId ?? undefined} ownSignOut>
       <div className="flex flex-col gap-3">
         {saved ? <SavedBanner /> : null}
         <p>

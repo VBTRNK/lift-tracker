@@ -40,7 +40,7 @@ export function WorkoutFrame({
           {status}
         </div>
       </header>
-      <div className="mx-auto flex w-full max-w-xl flex-col px-4 pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
+      <div className="mx-auto flex w-full max-w-xl flex-col px-4 pb-[calc(11.5rem+env(safe-area-inset-bottom))]">
         {children}
       </div>
     </main>

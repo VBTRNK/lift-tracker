@@ -6,14 +6,17 @@ import { formatClock } from "@/domain/format";
 import { holdPhase, isActiveHoldStage, type HoldTimer } from "@/domain/hold-timer";
 
 const barButton =
-  "inline-flex h-14 w-full items-center justify-center px-1 leading-tight font-bold tabular-nums whitespace-nowrap";
+  "inline-flex h-11 w-full items-center @min-[22rem]:h-14 justify-center px-1 leading-tight font-bold tabular-nums whitespace-nowrap";
 
 const progressBar =
   "block h-1.5 w-full appearance-none overflow-hidden border-0 bg-bar-track [&::-webkit-progress-bar]:bg-bar-track";
 const progressTone = "[&::-moz-progress-bar]:bg-on-bar [&::-webkit-progress-value]:bg-on-bar";
 const pauseTone = "[&::-moz-progress-bar]:bg-bar-muted [&::-webkit-progress-value]:bg-bar-muted";
 
-/** Black while it counts, red when it needs the owner. */
+/**
+ * Black while it counts, red when it needs the owner. With large text the
+ * buttons go under the countdown, so it and the hold's stage have their room.
+ */
 function Bar({ label, now = false, children }: { label: string; now?: boolean; children: ReactNode }) {
   return (
     <div
@@ -21,10 +24,14 @@ function Bar({ label, now = false, children }: { label: string; now?: boolean; c
       aria-label={label}
       className={`on-dark fixed inset-x-0 bottom-0 z-20 pb-[env(safe-area-inset-bottom)] ${now ? "bg-now text-on-now" : "bg-bar text-on-bar"}`}
     >
-      <div className="mx-auto flex h-28 w-full max-w-xl flex-col gap-4 px-4 pt-[18px]">{children}</div>
+      <div className="mx-auto w-full max-w-xl px-4">
+        <div className="@container flex min-h-28 flex-col gap-4 pt-[18px] pb-4">{children}</div>
+      </div>
     </div>
   );
 }
+
+const holdGrid = "grid items-center gap-x-2 gap-y-1 @min-[22rem]:grid-cols-[minmax(0,1fr)_5.25rem]";
 
 /** The big line and the exercise under it. */
 const countdown = "-mt-1 mb-1 shrink-0 text-countdown font-extrabold tracking-[-0.02em] tabular-nums";
@@ -65,8 +72,8 @@ export function BottomBar({
     const button = `${barButton} ${over ? "bg-now-button" : "bg-bar-button"}`;
     return (
       <Bar label="Rest timer" now={over}>
-        <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_5.25rem] items-center gap-1">
-          <div className="mr-1 flex h-14 min-w-0 flex-col justify-center">
+        <div className="grid grid-cols-[1fr_1fr_1.5fr] items-center gap-1 @min-[22rem]:grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_5.25rem]">
+          <div className="col-span-3 flex h-14 min-w-0 flex-col justify-center @min-[22rem]:col-span-1 @min-[22rem]:mr-1">
             {over ? (
               <span role="timer" className={alarm}>
                 Rest over
@@ -119,7 +126,7 @@ export function BottomBar({
   if (phase.status === "interrupted") {
     return (
       <Bar label="Hold timer" now>
-        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-2">
+        <div className={holdGrid}>
           <div className="flex h-14 min-w-0 flex-col justify-center gap-1">
             <span role="status" className={alarm}>
               Interrupted
@@ -136,7 +143,7 @@ export function BottomBar({
 
   return (
     <Bar label="Hold timer">
-      <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-2">
+      <div className={holdGrid}>
         <div className="flex h-14 min-w-0 flex-col justify-center">
           <div className="flex min-w-0 items-baseline gap-2.5">
             <span role="timer" className={countdown}>

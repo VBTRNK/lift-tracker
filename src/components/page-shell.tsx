@@ -24,6 +24,7 @@ export function PageShell({
   settings = false,
   sessionId,
   activeTab,
+  ownSignOut = false,
 }: {
   children: ReactNode;
   /** The screen's own name. */
@@ -37,37 +38,37 @@ export function PageShell({
   /** The session an owner page was rendered for: gates the content. */
   sessionId?: string;
   activeTab?: PrimaryTab;
+  /** The content has a Sign out, so the warning about a refused move adds none. */
+  ownSignOut?: boolean;
 }) {
   return (
     <main className={shellFrame}>
       <SessionScope sessionId={sessionId ?? null}>
-        <header className="-mb-6 flex flex-col">
-          <div className={pageHeader}>
-            <div className="flex min-w-0 items-center gap-1.5">
-              {back ? (
-                <NavLink
-                  href={back.href}
-                  ariaLabel="Back"
-                  pendingLabel={back.pending}
-                  className={`${iconButton} -ml-2.5`}
-                  icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
-                />
-              ) : null}
-              <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
-            </div>
-            {settings ? (
+        <header className={`${pageHeader} -mb-6`}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {back ? (
               <NavLink
-                href="/settings"
-                ariaLabel="Settings"
-                pendingLabel="Opening Settings…"
-                className={`${iconButton} -mr-2.5`}
-                icon={<Icon name="settings" />}
+                href={back.href}
+                ariaLabel="Back"
+                pendingLabel={back.pending}
+                className={`${iconButton} -ml-2.5`}
+                icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
               />
             ) : null}
+            <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
           </div>
-          {/* Home shows the workout itself, with its own warning and Retry. */}
-          {activeTab === "home" && !sub ? null : <MoveBlocked />}
+          {settings ? (
+            <NavLink
+              href="/settings"
+              ariaLabel="Settings"
+              pendingLabel="Opening Settings…"
+              className={`${iconButton} -mr-2.5`}
+              icon={<Icon name="settings" />}
+            />
+          ) : null}
         </header>
+        {/* Home shows the workout itself, with its own warning, Retry and Sign out. */}
+        {activeTab === "home" && !sub ? null : <MoveBlocked signOut={ownSignOut ? undefined : sessionId} />}
         {activeTab ? (
           <nav aria-label="Primary" className={tabBar}>
             {TABS.map((tab) => {

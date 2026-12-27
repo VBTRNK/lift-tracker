@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useCallback, useSyncExternalStore, type ComponentProps } from "react";
 import { useSession } from "@/components/session-gate";
+import { SignOutButton } from "@/components/sign-out-button";
 import { noticeRule } from "@/components/styles";
 import { hasUnstoredDraft, storeUnstoredDraft } from "@/lib/draft-storage";
+import { isSignedOut, subscribeSignedOut } from "@/lib/signed-out";
 
 // Next.js can turn any in-app move into a full page load, which loses a
 // workout the phone refused to store. So every move asks here first (ADR-013).
@@ -50,17 +52,28 @@ export function SafeLink({ onNavigate, ...props }: ComponentProps<typeof Link>) 
   );
 }
 
-/** Says why a tap didn't move, on pages that don't show the workout itself. */
-export function MoveBlocked() {
+/**
+ * Says why a tap didn't move, on pages that don't show the workout itself.
+ * Stays in view, because the tabs work from anywhere on the page. `signOut` is
+ * the page's session, on a page without a Sign out: Settings, which has it, is
+ * out of reach meanwhile.
+ */
+export function MoveBlocked({ signOut }: { signOut?: string }) {
   const shown = useSyncExternalStore(
     subscribe,
     () => blocked && hasUnstoredDraft(),
     () => false,
   );
+  const open = useSyncExternalStore(
+    subscribeSignedOut,
+    () => signOut !== undefined && !isSignedOut(signOut),
+    () => false,
+  );
   if (!shown) return null;
   return (
-    <p role="alert" className={`${noticeRule} mb-3`}>
-      This device didn&apos;t store the workout, so a reload or a closed tab loses it.
-    </p>
+    <div className={`sticky top-0 z-10 flex flex-col gap-3 bg-paper pb-3 ${noticeRule}`}>
+      <p role="alert">This device didn&apos;t store the workout, so a reload or a closed tab loses it.</p>
+      {signOut !== undefined && open ? <SignOutButton sessionId={signOut} /> : null}
+    </div>
   );
 }

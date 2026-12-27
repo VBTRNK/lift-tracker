@@ -25,6 +25,7 @@ import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
 import { RetryButton } from "@/components/retry-button";
 import { SavedBanner } from "@/components/saved-banner";
 import { useSession } from "@/components/session-gate";
+import { SignOutButton } from "@/components/sign-out-button";
 import {
   buttonPrimary,
   buttonQuiet,
@@ -328,6 +329,8 @@ function Primary({
             Discard workout…
           </button>
         )}
+        {/* Settings is out of reach until this is stored (move-guard.tsx), and its Sign out with it. */}
+        {!read.stored && !offline && session.id ? <SignOutButton sessionId={session.id} /> : null}
       </section>
     );
   }
