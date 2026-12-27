@@ -23,6 +23,7 @@ export function PageShell({
   title = "Lift Tracker",
   gatedTitle,
   gatedHeader,
+  hideHeader = false,
   today,
   sub = false,
   back,
@@ -41,6 +42,8 @@ export function PageShell({
   gatedTitle?: string;
   /** User-specific header content (heading and controls, e.g. report month picker); replaced by `title` once signed out. */
   gatedHeader?: ReactNode;
+  /** The gated content draws its own sticky header (e.g. routine/workout editors). */
+  hideHeader?: boolean;
   /** Home shows the date instead: the day it was rendered on, or null where that isn't known. */
   today?: string | null;
   /** A page one step below a tab. */
@@ -64,58 +67,60 @@ export function PageShell({
   return (
     <main className={shellFrame}>
       <SessionScope sessionId={sessionId ?? null}>
-        <header className={`${pageHeader} -mb-6`}>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {backNode ??
-              (back ? (
-                <NavLink
-                  href={back.href}
-                  ariaLabel="Back"
-                  pendingLabel={back.pending}
-                  className={`${iconButton} -ml-2.5`}
-                  icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
-                />
-              ) : null)}
-            {gatedHeader && sessionId ? (
-              <GatedSlot
-                sessionId={sessionId}
-                as="div"
-                fallback={<h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>}
-              >
-                {gatedHeader}
+        {hideHeader ? null : (
+          <header className={`${pageHeader} -mb-6`}>
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              {backNode ??
+                (back ? (
+                  <NavLink
+                    href={back.href}
+                    ariaLabel="Back"
+                    pendingLabel={back.pending}
+                    className={`${iconButton} -ml-2.5`}
+                    icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+                  />
+                ) : null)}
+              {gatedHeader && sessionId ? (
+                <GatedSlot
+                  sessionId={sessionId}
+                  as="div"
+                  fallback={<h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>}
+                >
+                  {gatedHeader}
+                </GatedSlot>
+              ) : today === undefined ? (
+                <h1 className={sub ? pageSubtitle : pageTitle}>
+                  {gatedTitle && sessionId ? (
+                    <GatedSlot sessionId={sessionId} fallback={title}>
+                      {gatedTitle}
+                    </GatedSlot>
+                  ) : (
+                    title
+                  )}
+                </h1>
+              ) : (
+                <h1 className={pageDate}>
+                  <HomeDate rendered={today} />
+                </h1>
+              )}
+            </div>
+            {headerRight}
+            {gatedHeaderRight && sessionId ? (
+              <GatedSlot sessionId={sessionId} as="div">
+                {gatedHeaderRight}
               </GatedSlot>
-            ) : today === undefined ? (
-              <h1 className={sub ? pageSubtitle : pageTitle}>
-                {gatedTitle && sessionId ? (
-                  <GatedSlot sessionId={sessionId} fallback={title}>
-                    {gatedTitle}
-                  </GatedSlot>
-                ) : (
-                  title
-                )}
-              </h1>
-            ) : (
-              <h1 className={pageDate}>
-                <HomeDate rendered={today} />
-              </h1>
-            )}
-          </div>
-          {headerRight}
-          {gatedHeaderRight && sessionId ? (
-            <GatedSlot sessionId={sessionId} as="div">
-              {gatedHeaderRight}
-            </GatedSlot>
-          ) : null}
-          {settings ? (
-            <NavLink
-              href="/settings"
-              ariaLabel="Settings"
-              pendingLabel="Opening Settings…"
-              className={`${iconButton} -mr-2.5`}
-              icon={<Icon name="settings" />}
-            />
-          ) : null}
-        </header>
+            ) : null}
+            {settings ? (
+              <NavLink
+                href="/settings"
+                ariaLabel="Settings"
+                pendingLabel="Opening Settings…"
+                className={`${iconButton} -mr-2.5`}
+                icon={<Icon name="settings" />}
+              />
+            ) : null}
+          </header>
+        )}
         {/* Home shows the workout itself, with its own warning, Retry and Sign out. */}
         {activeTab === "home" && !sub ? null : <MoveBlocked signOut={ownSignOut ? undefined : sessionId} />}
         {activeTab ? (

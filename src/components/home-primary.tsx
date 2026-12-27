@@ -608,7 +608,7 @@ function StartScreen({
           <div key={bad.key} role="alert" className="flex min-h-[62px] items-center gap-3 py-2">
             <p className="flex-1 font-semibold wrap-anywhere">{bad.title} couldn&apos;t be read.</p>
             {offline ? null : (
-              <NavLink href="/routines" className={`${buttonSecondary} scroll-mt-20`} pendingLabel="Opening routines…">
+              <NavLink href="/settings" className={`${buttonSecondary} scroll-mt-20`} pendingLabel="Opening Settings…">
                 Edit routines
               </NavLink>
             )}

@@ -1,19 +1,32 @@
 import type { Metadata } from "next";
 import { NotOwner } from "@/components/access-gate";
 import { ExportSection } from "@/components/export-section";
-import { Icon } from "@/components/icon";
-import { NavLink } from "@/components/nav-link";
 import { PageShell } from "@/components/page-shell";
+import { RetryButton } from "@/components/retry-button";
+import { SettingsRoutines } from "@/components/settings-routines";
 import { SignOutButton } from "@/components/sign-out-button";
 import { heading } from "@/components/styles";
 import { readAsOwner } from "@/lib/access";
+import { loadRoutines, type RoutinesRead } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "Settings · Lift Tracker" };
 
-/** Routines, export and Sign out (ADR-015): live-only, owner-only, and reads no data. */
+/**
+ * Routines, export and Sign out (#85 S5b, ADR-015): live-only, owner-only.
+ * Isolates routine read failures so Export and Sign out stay usable even when
+ * routines can't be loaded.
+ */
 export default async function SettingsPage() {
-  const read = await readAsOwner(async () => null);
+  const read = await readAsOwner(async (supabase): Promise<RoutinesRead> => {
+    try {
+      return await loadRoutines(supabase);
+    } catch {
+      return { status: "error" };
+    }
+  });
   if (read.state !== "owner") return <NotOwner access={read} />;
+
+  const routines = read.data;
 
   return (
     <PageShell
@@ -25,14 +38,28 @@ export default async function SettingsPage() {
       ownSignOut
     >
       <div className="flex flex-col">
-        <NavLink
-          href="/routines"
-          className={`flex min-h-[58px] items-center justify-between gap-3 border-t-3 border-ink ${heading}`}
-          pendingLabel="Opening routines…"
-        >
-          Routines
-          <Icon name="forward" className="size-5 text-muted" />
-        </NavLink>
+        {routines.status === "ok" ? (
+          <SettingsRoutines userId={read.userId} initialItems={routines.items} />
+        ) : routines.status === "unsupported" ? (
+          <section aria-labelledby="routines-heading" className="flex flex-col border-t-3 border-ink">
+            <h2 id="routines-heading" className={`flex min-h-[46px] items-center ${heading}`}>
+              Routines
+            </h2>
+            <p className="border-t border-line py-3">Routine editing isn&apos;t available right now.</p>
+          </section>
+        ) : (
+          <section aria-labelledby="routines-heading" className="flex flex-col border-t-3 border-ink">
+            <h2 id="routines-heading" className={`flex min-h-[46px] items-center ${heading}`}>
+              Routines
+            </h2>
+            <div role="alert" className="flex min-h-[62px] items-center gap-3 border-t border-line py-2">
+              <p className="flex-1 font-semibold">Routines can&apos;t be loaded right now.</p>
+              <div>
+                <RetryButton />
+              </div>
+            </div>
+          </section>
+        )}
         <ExportSection />
         <div className="border-t-3 border-ink pl-20">
           <SignOutButton sessionId={read.sessionId} row />

@@ -223,7 +223,7 @@ function Row({
       ) : null}
       {editRoutines ? (
         <div className="col-span-2 col-start-2">
-          <NavLink href="/routines" className={buttonQuiet} pendingLabel="Opening routines…">
+          <NavLink href="/settings" className={buttonQuiet} pendingLabel="Opening Settings…">
             Edit routines
           </NavLink>
         </div>

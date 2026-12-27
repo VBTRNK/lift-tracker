@@ -69,7 +69,7 @@ export function NavLink({
         aria-label={ariaLabel}
         onClick={(event) => {
           if (onNavigate) onNavigate(event);
-          else if (!mayMove()) event.preventDefault();
+          else if (!mayMove(href)) event.preventDefault();
         }}
       >
         {icon}
