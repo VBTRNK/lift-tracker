@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { deleteWorkout } from "@/app/actions/workouts";
 import { useSession } from "@/components/session-gate";
-import { buttonQuiet } from "@/components/styles";
+import { buttonQuiet, errorText } from "@/components/styles";
 import { ConfirmPanel } from "@/components/ui";
 
 /** Deletes a finished workout behind one confirmation (D3, ADR-008). */
@@ -38,7 +38,7 @@ export function DeleteWorkout({ id, title, date }: { id: string; title: string; 
         onCancel={() => setConfirming(false)}
         busy={busy}
       >
-        <p className="font-semibold">
+        <p>
           Delete {title} from {date}?
         </p>
         <p>
@@ -51,13 +51,13 @@ export function DeleteWorkout({ id, title, date }: { id: string; title: string; 
   return (
     <div className="flex flex-col gap-2">
       {message ? (
-        <p role="alert" className="text-red-700 dark:text-red-400">
+        <p role="alert" className={errorText}>
           {message}
         </p>
       ) : null}
       <button
         type="button"
-        className={`${buttonQuiet} self-start text-red-700 dark:text-red-400`}
+        className={`${buttonQuiet} self-start`}
         onClick={() => {
           setMessage(null);
           setConfirming(true);

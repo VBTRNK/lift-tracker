@@ -4,7 +4,7 @@ import { HISTORY_PREVIEW, HistoryList } from "@/components/history-list";
 import { LiftProgress } from "@/components/lift-progress";
 import { SafeLink } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
-import { buttonQuiet } from "@/components/styles";
+import { buttonQuiet, heading, mutedText, noticeRule, part } from "@/components/styles";
 import { niceTicks } from "@/domain/chart";
 import { formatDate, formatSet, formatShortDate } from "@/domain/format";
 import { instant } from "@/domain/history";
@@ -13,8 +13,6 @@ import { liftPlots, type LiftPlot } from "@/domain/lift-plot";
 import { DEFAULT_ROUTINE_LIST, type Routine } from "@/domain/routines";
 import type { Workout } from "@/domain/types";
 import { historyHref, workoutHref } from "@/lib/history-navigation";
-
-const muted = "text-sm text-neutral-600 dark:text-neutral-400";
 
 /**
  * History on `/history` (#16, ADR-015): every workout, or, after choosing an
@@ -43,13 +41,13 @@ export function HistorySection({
   const canReset = !selected && (showAll || workout !== null);
 
   return (
-    <section id="history" aria-labelledby="history-heading" className="flex scroll-mt-4 flex-col gap-3">
+    <section id="history" aria-labelledby="history-heading" className={`flex scroll-mt-4 flex-col gap-3 ${part}`}>
       <div className="flex items-center justify-between gap-3">
-        <h2 id="history-heading" className="text-lg font-semibold">
+        <h2 id="history-heading" className={heading}>
           Workouts
         </h2>
         {canReset ? (
-          <NavLink href={historyHref()} pendingLabel="Loading…" className={`${buttonQuiet} -my-2 -mr-3`}>
+          <NavLink href={historyHref()} pendingLabel="Loading…" className={`${buttonQuiet} -my-2`}>
             Show recent
           </NavLink>
         ) : null}
@@ -58,7 +56,7 @@ export function HistorySection({
         <ExercisePicker groups={groupLoggedExercises(exercises, routines)} selectedId={selected?.id ?? ""} />
       ) : null}
       {exercise && !selected ? (
-        <p role="status" className="rounded-lg border border-amber-600 p-3">
+        <p role="status" className={noticeRule}>
           That exercise has no finished workouts, so all workouts are shown.
         </p>
       ) : null}
@@ -108,7 +106,7 @@ function PlotAndLog({
   return (
     <>
       {points.length === 0 ? (
-        <p className={muted}>{plot.empty}</p>
+        <p className={mutedText}>{plot.empty}</p>
       ) : (
         <LineChart
           label={`${plot.title}: ${points.length} ${points.length === 1 ? "workout" : "workouts"} from ${formatShortDate(first.started_at)} to ${formatShortDate(last.started_at)}, best ${plot.format(Math.max(...values))}, latest ${plot.format(last.y)} ${plot.unit}.${plot.summary ? ` ${plot.summary}.` : ""}`}
@@ -132,18 +130,18 @@ function PlotAndLog({
       <h3 className="font-semibold">
         {exercise.label} · {log.length} {log.length === 1 ? "workout" : "workouts"}
       </h3>
-      <ul className="flex flex-col divide-y divide-neutral-300 dark:divide-neutral-700">
+      <ul className="flex flex-col divide-y divide-line">
         {shown.map((workout) => {
           const point = byWorkout.get(workout.id);
           return (
             <li key={workout.id} className="flex flex-col gap-1 py-2">
               <SafeLink
                 href={workoutHref(workout.id)}
-                className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-1 underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400"
+                className="flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1 py-1 underline-offset-4"
               >
                 <span className="font-medium tabular-nums">{formatDate(workout.started_at)}</span>
-                <span className="text-neutral-600 dark:text-neutral-400">{workout.title}</span>
-                <span aria-hidden="true" className="ml-auto text-sm text-neutral-600 dark:text-neutral-400">
+                <span className="text-muted">{workout.title}</span>
+                <span aria-hidden="true" className="ml-auto text-meta text-muted">
                   →
                 </span>
               </SafeLink>
@@ -160,7 +158,7 @@ function PlotAndLog({
                       </span>
                     </span>
                   ))}
-                {point?.note ? <span className="text-neutral-600 dark:text-neutral-400"> · {point.note}</span> : null}
+                {point?.note ? <span className="text-muted"> · {point.note}</span> : null}
               </p>
             </li>
           );

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { exportHistory, type ExportResult } from "@/app/actions/export";
 import { useSession } from "@/components/session-gate";
-import { buttonSecondary, toggleButton } from "@/components/styles";
+import { buttonSecondary, errorText, heading, switchButton, switchGroup } from "@/components/styles";
 import type { ExportRange } from "@/domain/export";
 
 const RANGES: readonly { id: ExportRange; label: string }[] = [
@@ -13,9 +13,6 @@ const RANGES: readonly { id: ExportRange; label: string }[] = [
 ];
 
 const BLOB_REVOKE_DELAY_MS = 10_000;
-const muted = "text-sm text-neutral-600 dark:text-neutral-400";
-const statusText = "text-sm text-emerald-800 dark:text-emerald-300";
-const errorText = "text-sm font-medium text-red-700 dark:text-red-400";
 
 type PendingExport = "copy" | "markdown" | "json" | null;
 
@@ -30,11 +27,11 @@ async function writeClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * Collapsed Export disclosure at the bottom of `/history` (#37, W4-3):
- * - AI Markdown digest (`30D | 90D | All`, default `90D`) with `Copy AI digest`
- *   (+ synchronous `Tap to copy` fallback if mobile clipboard user activation
- *   expires after the Server Action) and `Download .md`.
- * - Visually separate `Download full JSON backup` (always full history).
+ * Export on `/settings` (#37, W4-3), always in view:
+ * - AI Markdown digest (`30D | 90D | All`, default `90D`) to copy (with a
+ *   synchronous `Tap to copy` fallback if mobile clipboard user activation
+ *   expires after the Server Action) or download as `.md`.
+ * - The full JSON backup, which always has the whole history.
  */
 export function ExportSection() {
   const session = useSession();
@@ -45,7 +42,6 @@ export function ExportSection() {
   const [error, setError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
-  const openRef = useRef(false);
   const scopeRef = useRef(0);
   const blobTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -77,17 +73,6 @@ export function ExportSection() {
       blobTimersRef.current.delete(url);
     }, BLOB_REVOKE_DELAY_MS);
     blobTimersRef.current.set(url, timer);
-  }
-
-  function handleToggle(event: SyntheticEvent<HTMLDetailsElement>) {
-    const isOpen = event.currentTarget.open;
-    openRef.current = isOpen;
-    if (!isOpen) {
-      scopeRef.current += 1;
-      setPendingCopy(null);
-      setStatus(null);
-      setError(null);
-    }
   }
 
   function selectRange(next: ExportRange) {
@@ -126,16 +111,16 @@ export function ExportSection() {
       }
       if (session.ended()) return;
       if (result.status !== "ok") {
-        if (openRef.current && scope === scopeRef.current) {
+        if (scope === scopeRef.current) {
           setError("Couldn't export right now. Check the connection and try again.");
         }
         return;
       }
-      if (scope !== scopeRef.current || !openRef.current) return;
+      if (scope !== scopeRef.current) return;
 
       if (mode === "copy") {
         const copied = await writeClipboard(result.content);
-        if (!mountedRef.current || session.ended() || scope !== scopeRef.current || !openRef.current) return;
+        if (!mountedRef.current || session.ended() || scope !== scopeRef.current) return;
         if (copied) {
           setStatus("Copied AI digest.");
         } else {
@@ -157,109 +142,80 @@ export function ExportSection() {
     const scope = scopeRef.current;
     setError(null);
     const copied = await writeClipboard(text);
-    if (!mountedRef.current || session.ended() || scope !== scopeRef.current || !openRef.current) return;
+    if (!mountedRef.current || session.ended() || scope !== scopeRef.current) return;
     if (copied) {
       setPendingCopy(null);
       setStatus("Copied AI digest.");
     } else {
-      setError("Couldn't copy automatically. Use Download .md instead.");
+      setError("Couldn't copy automatically. Use Download instead.");
     }
   }
 
   const busy = pending !== null;
 
+  // The visible words are short, because their row says what they are about.
+  const action = (mode: Exclude<PendingExport, null>, text: string, name: string) => (
+    <button
+      type="button"
+      className={`${buttonSecondary} text-meta`}
+      aria-label={pending === mode ? undefined : name}
+      disabled={busy}
+      onClick={() => runExport(mode)}
+    >
+      {pending === mode ? "Preparing…" : text}
+    </button>
+  );
+
   return (
-    <section id="export" aria-label="Export" className="scroll-mt-4">
-      <details
-        onToggle={handleToggle}
-        className="group rounded-xl border border-neutral-300 dark:border-neutral-700"
-      >
-        <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 font-semibold focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
-          <span>Export</span>
-          <span
-            aria-hidden="true"
-            className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400"
-          >
-            ▾
-          </span>
-        </summary>
-        <div className="flex flex-col gap-4 border-t border-neutral-300 p-4 dark:border-neutral-700">
-          <div className="flex flex-col gap-3">
-            <h2 className="text-base font-semibold">AI digest</h2>
-            <div role="group" aria-label="Digest range" className="flex flex-wrap gap-1">
-              {RANGES.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={range === option.id}
-                  disabled={busy}
-                  onClick={() => selectRange(option.id)}
-                  className={`${toggleButton} min-w-[52px]`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
+    <section aria-labelledby="export-heading" className="flex flex-col border-t-3 border-ink">
+      <h2 id="export-heading" className={`flex min-h-[46px] items-center ${heading}`}>
+        Export
+      </h2>
+      <div className="flex flex-col gap-2 border-t border-line pt-1.5 pb-3 pl-20">
+        <div className="flex items-center justify-between gap-2">
+          <h3>AI digest</h3>
+          <div role="group" aria-label="Digest range" className={`${switchGroup} w-[180px]`}>
+            {RANGES.map((option) => (
               <button
+                key={option.id}
                 type="button"
-                className={buttonSecondary}
+                aria-pressed={range === option.id}
                 disabled={busy}
-                onClick={() => runExport("copy")}
+                onClick={() => selectRange(option.id)}
+                className={`${switchButton} basis-0`}
               >
-                {pending === "copy" ? "Preparing…" : "Copy AI digest"}
+                {option.label}
               </button>
-              <button
-                type="button"
-                className={buttonSecondary}
-                disabled={busy}
-                onClick={() => runExport("markdown")}
-              >
-                {pending === "markdown" ? "Preparing…" : "Download .md"}
-              </button>
-            </div>
-            {pendingCopy !== null ? (
-              <div className="flex flex-col gap-2">
-                <p role="status" className={statusText}>
-                  Digest ready. Tap to copy it to your clipboard.
-                </p>
-                <button
-                  type="button"
-                  className={`${buttonSecondary} self-start`}
-                  disabled={busy}
-                  onClick={handleTapToCopy}
-                >
-                  Tap to copy
-                </button>
-              </div>
-            ) : null}
+            ))}
           </div>
-
-          <div className="flex flex-col gap-2 border-t border-neutral-300 pt-4 dark:border-neutral-700">
-            <h2 className="text-base font-semibold">Full backup</h2>
-            <p className={muted}>Always includes all workouts and weigh-ins.</p>
-            <button
-              type="button"
-              className={`${buttonSecondary} self-start`}
-              disabled={busy}
-              onClick={() => runExport("json")}
-            >
-              {pending === "json" ? "Preparing…" : "Download full JSON backup"}
-            </button>
-          </div>
-
-          {status ? (
-            <p role="status" className={statusText}>
-              {status}
-            </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className={errorText}>
-              {error}
-            </p>
-          ) : null}
         </div>
-      </details>
+        <div className="grid grid-cols-2 gap-2">
+          {action("copy", "Copy", "Copy AI digest")}
+          {action("markdown", "Download", "Download .md")}
+        </div>
+        {pendingCopy !== null ? (
+          <>
+            <p role="status">Digest ready. Tap to copy it to your clipboard.</p>
+            <button type="button" className={buttonSecondary} disabled={busy} onClick={handleTapToCopy}>
+              Tap to copy
+            </button>
+          </>
+        ) : null}
+      </div>
+      <div className="grid min-h-[60px] grid-cols-2 items-center gap-2 border-t border-line pl-20">
+        <h3>Full backup</h3>
+        {action("json", "Download", "Download full JSON backup")}
+      </div>
+      {status ? (
+        <p role="status" className="pt-1 pb-3 pl-20 wrap-anywhere">
+          {status}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className={`pt-1 pb-3 pl-20 ${errorText}`}>
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

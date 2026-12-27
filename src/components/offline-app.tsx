@@ -2,10 +2,19 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { HomePrimary } from "@/components/home-primary";
+import { Icon } from "@/components/icon";
 import { Logger } from "@/components/logger/logger";
 import { useMayMove } from "@/components/move-guard";
 import { OfflineContext, OfflineRetry } from "@/components/offline-mode";
-import { shellFrame, tabClass, TABS } from "@/components/page-frame";
+import {
+  pageHeader,
+  pageTitle,
+  shellFrame,
+  tabBar,
+  tabClass,
+  TABS,
+  tabStroke,
+} from "@/components/page-frame";
 import { SessionGate } from "@/components/session-gate";
 import { useIsClient } from "@/components/ui";
 import { offlineView, type OfflineView } from "@/lib/offline-path";
@@ -73,7 +82,7 @@ function Loaded() {
 function NoConnection() {
   return (
     <div className="flex items-center justify-between gap-3">
-      <p>No connection.</p>
+      <p className="font-semibold">No connection.</p>
       <OfflineRetry />
     </div>
   );
@@ -81,24 +90,29 @@ function NoConnection() {
 
 /** `shows` adds the tabs; there are none before the snapshot is read, or without one. */
 function Frame({ shows, children }: { shows?: OfflineView; children?: ReactNode }) {
+  const tab = shows && TABS.find((tab) => isActive(tab, shows));
   return (
     <main className={shellFrame}>
-      <header className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Lift Tracker</h1>
-        {shows ? <OfflineTabs shows={shows} /> : null}
+      <header className={`${pageHeader} -mb-6`}>
+        <h1 className={pageTitle}>{tab?.label ?? "Lift Tracker"}</h1>
       </header>
+      {shows ? <OfflineTabs shows={shows} /> : null}
       {children}
     </main>
   );
+}
+
+function isActive(tab: (typeof TABS)[number], shows: OfflineView): boolean {
+  return tab.id === "home" ? shows.view === "home" : shows.path.startsWith(tab.href);
 }
 
 /** Home is here; the others need signal, so they load the live page. */
 function OfflineTabs({ shows }: { shows: OfflineView }) {
   const mayMove = useMayMove();
   return (
-    <nav aria-label="Primary" className="grid grid-cols-3 gap-2">
+    <nav aria-label="Primary" className={tabBar}>
       {TABS.map((tab) => {
-        const active = tab.id === "home" ? shows.view === "home" : shows.path.startsWith(tab.href);
+        const active = isActive(tab, shows);
         return (
           <a
             key={tab.id}
@@ -109,6 +123,7 @@ function OfflineTabs({ shows }: { shows: OfflineView }) {
               if (tab.id !== "home" && !mayMove()) event.preventDefault();
             }}
           >
+            <Icon name={tab.icon} strokeWidth={tabStroke(active)} />
             {tab.label}
           </a>
         );

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { OfflineRetry, OpenOffline, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
+import { buttonPrimary, buttonQuiet, buttonSecondary, noticeRule } from "@/components/styles";
 import { ConfirmPanel } from "@/components/ui";
 import { clearUnreadable } from "@/lib/draft-storage";
 
@@ -36,18 +36,18 @@ export function UnreadableDraft({
 
   return (
     <div className="flex flex-col gap-3">
-      <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
+      <p role="alert" className={noticeRule}>
         This phone holds a workout this version can&apos;t read.
       </p>
       {offline ? (
         <OfflineRetry />
       ) : confirming === text ? (
         <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setConfirming(null)}>
-          <p className="font-semibold">Discard this workout?</p>
+          <p>Discard this workout?</p>
           <p>It may not be in your history. This can&apos;t be undone.</p>
         </ConfirmPanel>
       ) : (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
           <button type="button" className={buttonSecondary} onClick={() => window.location.reload()}>
             Reload
           </button>
@@ -68,7 +68,7 @@ export function UnreadableDraft({
 export function UnstoredDraft({ opening, onRetry }: { opening: boolean; onRetry: () => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
+      <p role="alert" className={noticeRule}>
         This device didn&apos;t store the workout, so a reload or a closed tab loses it.
       </p>
       <button type="button" className={`${buttonPrimary} self-start`} disabled={opening} onClick={onRetry}>

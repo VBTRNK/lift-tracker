@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { buttonDanger, buttonSecondary } from "@/components/styles";
+import { buttonDanger, buttonSecondary, part } from "@/components/styles";
 
 const noSubscribe = () => () => {};
 
@@ -34,12 +34,16 @@ export function ConfirmPanel({
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <div className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-4 dark:border-red-500">
-      <div role="alert" className="flex flex-col gap-1">
+    <div className={`flex flex-col gap-3 ${part}`}>
+      {/* The question first, large; then what it means. */}
+      <div
+        role="alert"
+        className="flex flex-col gap-1 text-meta text-muted *:first:text-heading *:first:font-extrabold *:first:text-ink"
+      >
         {children}
       </div>
-      <div className="flex flex-wrap gap-3">
-        <button ref={cancel} type="button" className={buttonSecondary} onClick={onCancel} disabled={busy}>
+      <div className="flex flex-wrap gap-2">
+        <button ref={cancel} type="button" className={`${buttonSecondary} min-w-28`} onClick={onCancel} disabled={busy}>
           Cancel
         </button>
         <button type="button" className={buttonDanger} onClick={onConfirm} disabled={busy}>

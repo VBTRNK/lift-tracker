@@ -40,7 +40,10 @@ export function DataUnavailable({ sessionId, saved = false }: { sessionId: strin
           Lift Tracker can&apos;t reach its data right now.
           {saved ? null : " A workout in progress stays on this device."}
         </p>
-        <RetryButton />
+        <div className="flex flex-wrap items-start gap-2">
+          <RetryButton />
+          {sessionId ? <SignOutButton sessionId={sessionId} /> : null}
+        </div>
       </div>
     </PageShell>
   );

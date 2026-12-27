@@ -30,9 +30,8 @@ export default async function RoutinesPage() {
   const { routines, summaries } = read.data;
   if (routines.status === "unsupported") {
     return (
-      <PageShell sessionId={read.sessionId} activeTab="home">
+      <PageShell sessionId={read.sessionId} activeTab="home" title="Routines" sub>
         <div className="flex flex-col gap-3">
-          <h2 className="text-lg font-semibold">Routines</h2>
           <p>Routine editing isn&apos;t available right now.</p>
           <NavLink href="/" className={`${buttonSecondary} self-start`} pendingLabel="Opening Home…">
             Back to Home
@@ -49,7 +48,7 @@ export default async function RoutinesPage() {
   const customs = mergeCustomExercises(customExercises(summaries.rows), templateCustomExercises(validRoutines));
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="home">
+    <PageShell sessionId={read.sessionId} activeTab="home" title="Routines" sub>
       <RoutineEditor userId={read.userId} initialItems={routines.items} customs={customs} />
     </PageShell>
   );

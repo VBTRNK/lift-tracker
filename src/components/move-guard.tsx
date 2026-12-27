@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useSyncExternalStore, type ComponentProps } from "react";
 import { useSession } from "@/components/session-gate";
+import { noticeRule } from "@/components/styles";
 import { hasUnstoredDraft, storeUnstoredDraft } from "@/lib/draft-storage";
 
 // Next.js can turn any in-app move into a full page load, which loses a
@@ -58,7 +59,7 @@ export function MoveBlocked() {
   );
   if (!shown) return null;
   return (
-    <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
+    <p role="alert" className={`${noticeRule} mb-3`}>
       This device didn&apos;t store the workout, so a reload or a closed tab loses it.
     </p>
   );

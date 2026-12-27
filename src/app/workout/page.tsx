@@ -27,7 +27,7 @@ export default async function WorkoutPage() {
   if (!read.data.summaries.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   return (
-    <SessionGate sessionId={read.sessionId} frame="mx-auto flex w-full max-w-xl flex-col gap-4 px-3 pt-4 pb-16">
+    <SessionGate sessionId={read.sessionId} frame="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pt-4 pb-16">
       <Logger userId={read.userId} {...loggerData(read.data.summaries.rows, read.data.routines)} />
     </SessionGate>
   );

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AttendanceHeatmap } from "@/components/attendance-heatmap";
 import { BarChart } from "@/components/charts";
-import { toggleButton } from "@/components/styles";
+import { heading, part, switchButton, switchGroup } from "@/components/styles";
 import {
   ATTENDANCE_CHART_PERIODS,
   type AttendancePeriod,
@@ -44,20 +44,20 @@ export function AttendanceCard({
   const tickEvery = shown.length <= 6 ? 1 : 3;
 
   return (
-    <section aria-labelledby="attendance-heading" className="flex flex-col gap-3">
+    <section aria-labelledby="attendance-heading" className={`flex flex-col gap-3 ${part}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="attendance-heading" className="text-lg font-semibold">
+        <h2 id="attendance-heading" className={heading}>
           Attendance
         </h2>
         {!hasHistory ? null : (
-          <div role="group" aria-label="Count by" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Count by" className={switchGroup}>
             {VIEWS.map((option) => (
               <button
                 key={option.id}
                 type="button"
                 aria-pressed={view === option.id}
                 onClick={() => setView(option.id)}
-                className={toggleButton}
+                className={switchButton}
               >
                 {option.label}
               </button>
@@ -66,7 +66,7 @@ export function AttendanceCard({
         )}
       </div>
       {!hasHistory ? (
-        <p className="text-neutral-600 dark:text-neutral-400">Attendance appears here once you finish a workout.</p>
+        <p className="text-muted">Attendance appears here once you finish a workout.</p>
       ) : view === "days" ? (
         <AttendanceHeatmap days={heatmapDays} today={today} />
       ) : (

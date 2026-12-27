@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { clearWeighInMetric, saveWeighIn } from "@/app/actions/body-metrics";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet } from "@/components/styles";
+import { buttonPrimary, buttonQuiet, errorText, field, mutedText, part } from "@/components/styles";
 import type { BodyMetricKind, WeighInErrors } from "@/domain/body-metrics";
 import { formatCalendarDate, formatDay, formatDecimal } from "@/domain/format";
 import type { BodyMetric } from "@/domain/types";
@@ -16,12 +16,7 @@ import {
   type PendingWeighInAction,
 } from "@/lib/body-metrics-actions";
 
-// focus-within: a date input passes focus to an inner field, so neither
-// :focus nor :focus-visible matches it in Chromium.
-const field =
-  "min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 tabular-nums disabled:opacity-60 placeholder:text-neutral-500 focus-within:outline-3 focus-within:outline-emerald-500 aria-invalid:border-2 aria-invalid:border-red-700 dark:border-neutral-600 dark:bg-neutral-900 dark:aria-invalid:border-red-400";
-const muted = "text-sm text-neutral-600 dark:text-neutral-400";
-const errorText = "text-sm font-medium text-red-700 dark:text-red-400";
+const input = `${field} w-full tabular-nums`;
 
 function describe(metric: BodyMetric): string {
   const parts: string[] = [];
@@ -117,23 +112,20 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
   }
 
   return (
-    <section aria-labelledby="weight-heading" className="flex flex-col gap-3">
-      <h2 id="weight-heading" className="text-lg font-semibold">
-        Weight
-      </h2>
+    <section aria-label="Weight" className="flex flex-col gap-3">
       {latest ? (
         <p className="tabular-nums">
           Latest {formatDecimal(roundWeight(latest.weight_kg!))} kg on {formatDay(latest.logged_date)}
           {todayTrend.average !== null ? ` · 7-day average ${formatDecimal(roundWeight(todayTrend.average))} kg` : ""}
         </p>
       ) : null}
-      <form onSubmit={save} noValidate className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700">
+      <form onSubmit={save} noValidate className={`flex flex-col gap-3 ${part}`}>
         <fieldset disabled={busy} className="m-0 grid min-w-0 grid-cols-[1.4fr_1fr_1fr] gap-2 border-0 p-0">
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Date</span>
+            <span className="text-meta font-medium">Date</span>
             <input
               type="date"
-              className={field}
+              className={input}
               value={date}
               max={today}
               required
@@ -149,9 +141,9 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Weight kg</span>
+            <span className="text-meta font-medium">Weight kg</span>
             <input
-              className={field}
+              className={input}
               inputMode="decimal"
               autoComplete="off"
               enterKeyHint="next"
@@ -163,9 +155,9 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Waist cm</span>
+            <span className="text-meta font-medium">Waist cm</span>
             <input
-              className={field}
+              className={input}
               inputMode="decimal"
               autoComplete="off"
               enterKeyHint="done"
@@ -187,14 +179,14 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
         {/* A save names only the fields typed, so a blank one keeps that day's value (B7). */}
         {stored ? (
           <div className="flex flex-col gap-1">
-            <p id={`${ids}-stored`} className={muted}>
+            <p id={`${ids}-stored`} className={mutedText}>
               {formatCalendarDate(date)} has {describe(stored)}. A blank field keeps it.
             </p>
             {canClearBoth ? (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-5">
                 <button
                   type="button"
-                  className={`${buttonQuiet} text-sm`}
+                  className={`${buttonQuiet} text-meta`}
                   disabled={busy}
                   onClick={() => clear("weight", stored.weight_kg!)}
                 >
@@ -202,7 +194,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
                 </button>
                 <button
                   type="button"
-                  className={`${buttonQuiet} text-sm`}
+                  className={`${buttonQuiet} text-meta`}
                   disabled={busy}
                   onClick={() => clear("waist", stored.waist_cm!)}
                 >
@@ -218,7 +210,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
           </p>
         ) : null}
         {message ? (
-          <p role="status" className="font-medium text-emerald-800 dark:text-emerald-300">
+          <p role="status" className="font-semibold">
             {message}
           </p>
         ) : null}

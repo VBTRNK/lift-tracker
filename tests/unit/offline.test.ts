@@ -501,6 +501,7 @@ test("only the app's own pages are accepted from the address", () => {
     ["#/history/report", "none", "/history/report"],
     ["#/history/report?month=2026-11", "none", "/history/report?month=2026-11"],
     ["#/routines", "none", "/routines"],
+    ["#/settings", "none", "/settings"],
     ["#/weight", "none", "/weight"],
     ["#/login", "none", "/"],
     ["#/nowhere", "none", "/"],

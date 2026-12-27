@@ -10,12 +10,25 @@ import {
   saveRoutineTemplate,
 } from "@/app/actions/routines";
 import { ExerciseIcon } from "@/components/exercise-icon";
-import { TrashIcon, trashButton } from "@/components/logger/exercise-card";
+import { Icon } from "@/components/icon";
+import { trashButton } from "@/components/logger/exercise-card";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { useMayMove } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, buttonSecondary, toggleButton } from "@/components/styles";
+import {
+  buttonPrimary,
+  buttonQuiet,
+  buttonSecondary,
+  errorText,
+  field,
+  iconButton,
+  numberField,
+  part,
+  stepButton,
+  switchButton,
+  switchGroup,
+} from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { parseCount } from "@/domain/decimal";
 import { exerciseIcon } from "@/domain/exercise-icons";
@@ -55,13 +68,9 @@ import {
 import { clearRestDefaults, readRestDefaults } from "@/lib/draft-storage";
 import type { RoutineReadItem } from "@/lib/routines";
 
-const field =
-  "min-h-[44px] rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-900 dark:focus-visible:outline-emerald-400";
-const numField = `${field} w-20 min-w-[44px] text-right tabular-nums`;
-const stepButton =
-  "inline-flex size-11 items-center justify-center rounded-lg border border-neutral-400 text-xl font-semibold hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-40 dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400";
-const restButton =
-  "inline-flex min-h-[44px] min-w-[52px] items-center justify-center rounded-md border border-neutral-400 px-2 text-sm font-semibold tabular-nums hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-40 dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400";
+const numField = `${numberField} w-20`;
+/** One more or one less, or one place up or down. */
+const signButton = `${iconButton} bg-fill`;
 
 const SLOT_KINDS: readonly { value: RoutineSlot["kind"]; label: string }[] = [
   { value: "main", label: "Main" },
@@ -275,7 +284,7 @@ function buildRoutineFromEditor(
 /** Routine template list and editor on `/routines` (#33, W4-8). */
 export function RoutineEditor(props: Props) {
   if (!useIsClient()) {
-    return <p className="text-neutral-600 dark:text-neutral-400">Opening routines…</p>;
+    return <p className="text-muted">Opening routines…</p>;
   }
   return <EditorShell {...props} />;
 }
@@ -700,10 +709,10 @@ function EditorShell({ userId, initialItems, customs }: Props) {
       ref={pendingGuardRef}
       tabIndex={-1}
       role="alert"
-      className="flex flex-col gap-3 rounded-lg border-2 border-amber-600 p-3 focus:outline-none"
+      className="flex flex-col gap-3 border-t-3 border-now pt-3 focus:outline-none"
     >
-      <p className="font-medium">Unsaved changes — Save or Discard changes first.</p>
-      <div className="flex flex-wrap gap-2">
+      <p className="font-semibold">Unsaved changes — Save or Discard changes first.</p>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
         <button
           type="button"
           className={buttonSecondary}
@@ -724,29 +733,24 @@ function EditorShell({ userId, initialItems, customs }: Props) {
 
   return (
     <div className="flex flex-col gap-5">
-      <section aria-labelledby="routines-heading" className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="routines-heading" className="text-lg font-semibold">
-            Routines
-          </h2>
-          <button
-            type="button"
-            className={buttonSecondary}
-            disabled={busy || items.length >= MAX_ROUTINE_TEMPLATES}
-            onClick={() => requestAction({ kind: "new" })}
-          >
-            + New routine
-          </button>
-        </div>
+      <section aria-label="Routines" className="flex flex-col gap-3">
+        <button
+          type="button"
+          className={`${buttonSecondary} self-start`}
+          disabled={busy || items.length >= MAX_ROUTINE_TEMPLATES}
+          onClick={() => requestAction({ kind: "new" })}
+        >
+          + New routine
+        </button>
 
         {listAlert ? (
           <div
             ref={listAlertRef}
             tabIndex={-1}
             role="alert"
-            className="flex flex-col gap-2 rounded-lg border-2 border-amber-600 p-3 focus:outline-none"
+            className="flex flex-col gap-2 border-t-3 border-now pt-3 focus:outline-none"
           >
-            <p className="font-medium">{listAlert.text}</p>
+            <p className="font-semibold">{listAlert.text}</p>
             {listAlert.reload ? (
               <button
                 type="button"
@@ -761,7 +765,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
 
         {pendingAction && pendingAction.kind !== "close" ? pendingGuard : null}
 
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col">
           {items.map((item, i) => {
             const key = itemKey(item);
             if (item.status === "invalid") {
@@ -769,10 +773,10 @@ function EditorShell({ userId, initialItems, customs }: Props) {
               const canDelete = !canResetDefault && items.length >= 2;
               const isConfirmingThis = confirming !== null && confirming.key === item.key;
               return (
-                <li key={key} className="flex flex-col gap-3 rounded-xl border-2 border-amber-600 p-3">
+                <li key={key} className="flex flex-col gap-3 border-t-3 border-now py-3">
                   <div className="flex flex-col gap-1">
                     <p className="font-semibold wrap-anywhere">{item.title}</p>
-                    <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">
+                    <p role="alert" className={`text-meta ${errorText}`}>
                       This routine couldn&apos;t be read.
                     </p>
                   </div>
@@ -783,7 +787,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                       onCancel={() => setConfirming(null)}
                       onConfirm={() => void confirmReset(item.key, item.revision)}
                     >
-                      <p className="font-semibold">Reset {item.title} to default?</p>
+                      <p>Reset {item.title} to default?</p>
                       <p>
                         Restores the built-in title, exercises, sets, targets and rest. Keeps its order and
                         rotation setting.
@@ -796,7 +800,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                       onCancel={() => setConfirming(null)}
                       onConfirm={() => void confirmDelete(item.key, item.revision)}
                     >
-                      <p className="font-semibold">Delete {item.title}?</p>
+                      <p>Delete {item.title}?</p>
                       <p>Past workouts stay in History.</p>
                     </ConfirmPanel>
                   ) : isConfirmingThis && confirming.kind === "restore" ? (
@@ -806,7 +810,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                       onCancel={() => setConfirming(null)}
                       onConfirm={() => void confirmRestoreDefaults(item.key, item.revision)}
                     >
-                      <p className="font-semibold">Restore Workout A &amp; B defaults?</p>
+                      <p>Restore Workout A &amp; B defaults?</p>
                       <p>Removes this unreadable routine and restores built-in defaults. Past workouts stay in History.</p>
                     </ConfirmPanel>
                   ) : (
@@ -857,15 +861,11 @@ function EditorShell({ userId, initialItems, customs }: Props) {
             return (
               <li
                 key={key}
-                className={
-                  isOpen
-                    ? "flex flex-col gap-2 rounded-xl border-2 border-emerald-700 p-3 dark:border-emerald-400"
-                    : "flex flex-col gap-2 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
-                }
+                className={`flex flex-col gap-2 border-t py-3 ${isOpen ? "border-ink" : "border-line"}`}
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                   <span className="font-semibold wrap-anywhere">{routine.title}</span>
-                  <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                  <span className="text-meta text-muted">
                     {routine.in_rotation ? "In rotation" : "Not in rotation"} · {slotCount}{" "}
                     {slotCount === 1 ? "exercise" : "exercises"}
                   </span>
@@ -874,26 +874,26 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                   <span className="flex gap-2">
                     <button
                       type="button"
-                      className={stepButton}
+                      className={signButton}
                       aria-label={`Move ${routine.title} up`}
                       disabled={busy || i === 0}
                       onClick={() => requestAction({ kind: "reorder", index: i, by: -1 })}
                     >
-                      ↑
+                      <Icon name="up" />
                     </button>
                     <button
                       type="button"
-                      className={stepButton}
+                      className={signButton}
                       aria-label={`Move ${routine.title} down`}
                       disabled={busy || i === items.length - 1}
                       onClick={() => requestAction({ kind: "reorder", index: i, by: 1 })}
                     >
-                      ↓
+                      <Icon name="down" />
                     </button>
                   </span>
                   <button
                     type="button"
-                    className={buttonSecondary}
+                    className={`${buttonSecondary} aria-pressed:bg-ink aria-pressed:text-paper`}
                     aria-label={`Edit ${routine.title}`}
                     aria-pressed={isOpen}
                     disabled={busy}
@@ -929,9 +929,9 @@ function EditorShell({ userId, initialItems, customs }: Props) {
       {editor ? (
         <section
           aria-labelledby="editor-heading"
-          className="flex flex-col gap-4 border-t border-neutral-300 pt-4 dark:border-neutral-700"
+          className={`flex flex-col gap-4 ${part}`}
         >
-          <h2 id="editor-heading" ref={editorHeadingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">
+          <h2 id="editor-heading" ref={editorHeadingRef} tabIndex={-1} className="text-heading font-extrabold focus:outline-none">
             {editor.isNew ? "New routine" : `Edit ${editor.title || editor.key}`}
           </h2>
 
@@ -942,7 +942,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
             <legend className="sr-only">Routine details</legend>
 
             <label className="flex flex-col gap-1">
-              <span className="font-medium">Title</span>
+              <span className="font-semibold">Title</span>
               <input
                 className={field}
                 value={editor.title}
@@ -959,18 +959,18 @@ function EditorShell({ userId, initialItems, customs }: Props) {
             <label className="flex min-h-[44px] cursor-pointer items-center gap-3 self-start">
               <input
                 type="checkbox"
-                className="size-5 accent-emerald-700"
+                className="size-5 accent-ink"
                 checked={editor.inRotation}
                 onChange={(event) => {
                   const inRotation = event.target.checked;
                   mutateEditor((current) => ({ ...current, inRotation }));
                 }}
               />
-              <span className="font-medium">Include in rotation</span>
+              <span className="font-semibold">Include in rotation</span>
             </label>
 
             {editor.slots.length === 0 ? (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+              <p className="text-meta text-muted">
                 No exercises yet. Add the first one below.
               </p>
             ) : (
@@ -1022,7 +1022,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                 onAdd={addSlotExercise}
               />
               {addExerciseError ? (
-                <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+                <p role="alert" className={errorText}>
                   {addExerciseError}
                 </p>
               ) : null}
@@ -1030,29 +1030,29 @@ function EditorShell({ userId, initialItems, customs }: Props) {
           </fieldset>
 
           {phase === "changed" ? (
-            <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+            <p role="alert" className={errorText}>
               This routine changed elsewhere. Reload.
             </p>
           ) : phase === "deleted" ? (
-            <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+            <p role="alert" className={errorText}>
               This routine was deleted elsewhere. Reload.
             </p>
           ) : editorMessage ? (
-            <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+            <p role="alert" className={errorText}>
               {editorMessage}
             </p>
           ) : null}
 
           {pendingAction?.kind === "close" ? pendingGuard : null}
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             {phase === "changed" || phase === "deleted" ? (
               <button type="button" className={buttonPrimary} onClick={() => window.location.reload()}>
                 Reload
               </button>
             ) : (
               <button type="button" className={buttonPrimary} disabled={busy} onClick={() => void saveEditor()}>
-                {phase === "saving" ? "Saving…" : phase === "saved" ? "✓ Saved" : "Save"}
+                {phase === "saving" ? "Saving…" : phase === "saved" ? "Saved" : "Save"}
               </button>
             )}
             <button
@@ -1066,7 +1066,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
           </div>
 
           {!editor.isNew && phase !== "changed" && phase !== "deleted" ? (
-            <div className="flex flex-col gap-3 border-t border-neutral-300 pt-3 dark:border-neutral-700">
+            <div className="flex flex-col gap-3 border-t border-line pt-3">
               {confirming?.kind === "reset" && confirming.key === editor.key ? (
                 <ConfirmPanel
                   confirmLabel="Reset to default"
@@ -1074,7 +1074,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                   onCancel={() => setConfirming(null)}
                   onConfirm={() => void confirmReset(editor.key, editor.revision)}
                 >
-                  <p className="font-semibold">Reset {editor.title || editor.key} to default?</p>
+                  <p>Reset {editor.title || editor.key} to default?</p>
                   <p>
                     Restores the built-in title, exercises, sets, targets and rest. Keeps its order and rotation
                     setting.
@@ -1087,7 +1087,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                   onCancel={() => setConfirming(null)}
                   onConfirm={() => void confirmDelete(editor.key, editor.revision)}
                 >
-                  <p className="font-semibold">Delete {editor.title || editor.key}?</p>
+                  <p>Delete {editor.title || editor.key}?</p>
                   <p>
                     {isDefaultRoutineKey(editor.key)
                       ? `Past workouts stay in History. You can restore ${DEFAULT_ROUTINES[editor.key].title} anytime.`
@@ -1095,7 +1095,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                   </p>
                 </ConfirmPanel>
               ) : (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                   {isDefaultRoutineKey(editor.key) ? (
                     <button
                       type="button"
@@ -1131,7 +1131,7 @@ function EditorShell({ userId, initialItems, customs }: Props) {
                     Delete routine…
                   </button>
                   {items.length <= 1 ? (
-                    <span className="text-sm text-neutral-600 dark:text-neutral-400">
+                    <span className="text-meta text-muted">
                       Keep at least one routine.
                     </span>
                   ) : null}
@@ -1142,7 +1142,8 @@ function EditorShell({ userId, initialItems, customs }: Props) {
         </section>
       ) : (
         <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
-          ← Home
+          <Icon name="back" className="mr-2 size-5" />
+          Home
         </NavLink>
       )}
     </div>
@@ -1272,10 +1273,10 @@ function SlotCard({
   return (
     <li
       aria-labelledby={`${cardId}-title`}
-      className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+      className={`flex flex-col gap-3 ${part}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <h3 id={`${cardId}-title`} className="min-w-0 text-base font-semibold leading-tight wrap-anywhere">
+        <h3 id={`${cardId}-title`} className="min-w-0 text-subtitle font-extrabold wrap-anywhere">
           {displayName}
         </h3>
         <ExerciseIcon name={exerciseIcon(primaryId, primaryMetric)} />
@@ -1284,35 +1285,35 @@ function SlotCard({
       {/* Sets & Rest */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div role="group" aria-label={`Sets for ${displayName}`} className="flex items-center gap-2">
-          <span className="text-sm font-medium">Sets</span>
+          <span className="text-meta">Sets</span>
           <button
             type="button"
-            className={stepButton}
+            className={signButton}
             aria-label={`Fewer sets for ${displayName}`}
             disabled={locked || slot.sets <= 1}
             onClick={() => onChange({ ...slot, sets: Math.max(1, slot.sets - 1) })}
           >
-            −
+            <Icon name="minus" />
           </button>
           <span className="min-w-6 text-center font-semibold tabular-nums">{slot.sets}</span>
           <button
             type="button"
-            className={stepButton}
+            className={signButton}
             aria-label={`More sets for ${displayName}`}
             disabled={locked || slot.sets >= MAX_SLOT_SETS}
             onClick={() => onChange({ ...slot, sets: Math.min(MAX_SLOT_SETS, slot.sets + 1) })}
           >
-            +
+            <Icon name="plus" />
           </button>
         </div>
 
         <div role="group" aria-label={`Rest for ${displayName}`} className="flex items-center gap-2">
-          <span className="text-sm font-medium">
-            Rest <span className="font-semibold tabular-nums">{formatClock(slot.restSec)}</span>
+          <span className="text-meta">
+            Rest <span className="font-bold tabular-nums">{formatClock(slot.restSec)}</span>
           </span>
           <button
             type="button"
-            className={restButton}
+            className={stepButton}
             aria-label={`Rest for ${displayName}: ${REST_STEP_SEC} seconds less`}
             disabled={locked || slot.restSec <= MIN_REST_SEC}
             onClick={() =>
@@ -1327,7 +1328,7 @@ function SlotCard({
           </button>
           <button
             type="button"
-            className={restButton}
+            className={stepButton}
             aria-label={`Rest for ${displayName}: ${REST_STEP_SEC} seconds more`}
             disabled={locked || slot.restSec >= MAX_REST_SEC}
             onClick={() =>
@@ -1344,7 +1345,7 @@ function SlotCard({
       </div>
 
       {slot.hasDifferingPhoneRests && !slot.restEdited && slot.phoneNotes.length > 0 ? (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-meta text-muted">
           Phone rest:{" "}
           {slot.phoneNotes.map((note) => `${note.label} ${formatClock(note.restSec)}`).join(", ")}
         </p>
@@ -1352,13 +1353,13 @@ function SlotCard({
 
       {/* Target */}
       {mode === "mixed" ? (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-meta text-muted">
           Target unavailable when variants use different units.
         </p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Target min</span>
+            <span className="text-meta font-semibold">Target min</span>
             <input
               className={numField}
               inputMode="numeric"
@@ -1369,11 +1370,11 @@ function SlotCard({
               onChange={(event) => onChange({ ...slot, targetMin: event.target.value })}
             />
           </label>
-          <span aria-hidden="true" className="pb-2.5 text-neutral-600 dark:text-neutral-400">
+          <span aria-hidden="true" className="pb-2.5 text-muted">
             –
           </span>
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Target max</span>
+            <span className="text-meta font-semibold">Target max</span>
             <input
               className={numField}
               inputMode="numeric"
@@ -1384,19 +1385,19 @@ function SlotCard({
               onChange={(event) => onChange({ ...slot, targetMax: event.target.value })}
             />
           </label>
-          <span className="pb-2.5 text-sm text-neutral-600 dark:text-neutral-400">
+          <span className="pb-2.5 text-meta text-muted">
             {mode === "seconds" ? "s" : "reps"}
           </span>
         </div>
       )}
 
       {/* Kind */}
-      <div role="group" aria-label={`Slot type for ${displayName}`} className="flex flex-wrap gap-2">
+      <div role="group" aria-label={`Slot type for ${displayName}`} className={`${switchGroup} self-start`}>
         {SLOT_KINDS.map((option) => (
           <button
             key={option.value}
             type="button"
-            className={toggleButton}
+            className={switchButton}
             aria-pressed={slot.kind === option.value}
             disabled={locked}
             onClick={() => onChange({ ...slot, kind: option.value })}
@@ -1407,7 +1408,7 @@ function SlotCard({
       </div>
 
       {/* Variants & Choice settings */}
-      <div className="flex flex-col gap-2 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+      <div className="flex flex-col gap-2 border-t border-line pt-2">
         {slot.exercise_ids.length > 1 ? (
           <>
             <ul className="flex flex-col gap-1">
@@ -1415,22 +1416,22 @@ function SlotCard({
                 const label = slotDefinition(slot, id)?.label ?? id;
                 return (
                   <li key={id} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 text-sm wrap-anywhere">{label}</span>
+                    <span className="min-w-0 text-meta wrap-anywhere">{label}</span>
                     <button
                       type="button"
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-lg text-red-700 hover:bg-red-50 focus-visible:outline-3 focus-visible:outline-red-500 disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950"
+                      className={`${iconButton} text-muted`}
                       aria-label={`Remove variant ${label}`}
                       disabled={locked}
                       onClick={() => removeVariant(id)}
                     >
-                      ×
+                      <Icon name="close" className="size-5" />
                     </button>
                   </li>
                 );
               })}
             </ul>
             <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Choice label</span>
+              <span className="text-meta font-semibold">Choice label</span>
               <input
                 className={field}
                 value={slot.choiceLabel}
@@ -1444,11 +1445,11 @@ function SlotCard({
             <label className="flex min-h-[44px] cursor-pointer items-center gap-3 self-start">
               <input
                 type="checkbox"
-                className="size-5 accent-emerald-700"
+                className="size-5 accent-ink"
                 checked={slot.askFirst}
                 onChange={(event) => onChange({ ...slot, askFirst: event.target.checked })}
               />
-              <span className="text-sm font-medium">Ask before first session</span>
+              <span className="text-meta font-semibold">Ask before first session</span>
             </label>
           </>
         ) : null}
@@ -1464,7 +1465,7 @@ function SlotCard({
                 onAdd={addVariant}
               />
               {variantError ? (
-                <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">
+                <p role="alert" className={`text-meta ${errorText}`}>
                   {variantError}
                 </p>
               ) : null}
@@ -1496,25 +1497,25 @@ function SlotCard({
       </div>
 
       {/* Move & remove slot (matching ExerciseCard's bottom control bar) */}
-      <div className="flex items-center justify-between gap-2 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+      <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
         <span className="flex gap-2">
           <button
             type="button"
-            className={stepButton}
+            className={signButton}
             aria-label={`Move ${displayName} up`}
             disabled={locked || first}
             onClick={() => onMove(-1)}
           >
-            ↑
+            <Icon name="up" />
           </button>
           <button
             type="button"
-            className={stepButton}
+            className={signButton}
             aria-label={`Move ${displayName} down`}
             disabled={locked || last}
             onClick={() => onMove(1)}
           >
-            ↓
+            <Icon name="down" />
           </button>
         </span>
         <button
@@ -1524,7 +1525,7 @@ function SlotCard({
           disabled={locked}
           onClick={onRemove}
         >
-          <TrashIcon />
+          <Icon name="trash" />
         </button>
       </div>
     </li>

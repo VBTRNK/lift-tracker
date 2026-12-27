@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent, type ReactNode } from "react";
+import { Icon } from "@/components/icon";
+import { buttonSecondary, errorText, numberField, toggleButton } from "@/components/styles";
 import type { RowComparison } from "@/domain/comparisons";
 import {
   setRowState,
@@ -16,33 +18,20 @@ import { formatLoadWithUnit, formatSet } from "@/domain/format";
 // Done. In a narrow container (large text) it becomes two lines, Set and
 // Previous above the fields, with the same widths as the labels.
 export const rowGrid =
-  "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 @min-[19rem]:grid-cols-[2.75rem_minmax(0,1fr)_4.5rem_3.5rem_3rem]";
-export const fieldsLine = "col-span-2 flex items-center gap-1.5 @min-[19rem]:contents";
-export const loadWidth = "w-[4.5rem] @min-[19rem]:w-full";
-export const countWidth = "w-[3.5rem] @min-[19rem]:w-full";
-export const doneWidth = "w-12 @min-[19rem]:w-full";
+  "grid grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 @min-[19rem]:grid-cols-[2.25rem_minmax(0,1fr)_5.375rem_4.125rem_3.25rem]";
+export const fieldsLine = "col-span-2 flex items-center gap-2 @min-[19rem]:contents";
+export const loadWidth = "w-[5.375rem] @min-[19rem]:w-full";
+export const countWidth = "w-[4.125rem] @min-[19rem]:w-full";
+export const doneWidth = "w-[3.25rem] @min-[19rem]:w-full";
+/** Lines under a row start where Previous does. */
+const underRow = "pb-1 pl-11 text-meta";
 
-const input =
-  "min-h-[44px] min-w-0 rounded-md border border-neutral-400 bg-white px-1.5 text-right text-lg tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-70 aria-invalid:border-red-700 aria-invalid:inset-ring-1 aria-invalid:inset-ring-red-700 dark:border-neutral-600 dark:bg-neutral-900 dark:focus-visible:outline-emerald-400 dark:aria-invalid:border-red-400 dark:aria-invalid:inset-ring-red-400";
-const smallButton =
-  "inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-400 px-3 text-sm font-medium focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-60 dark:border-neutral-600 dark:focus-visible:outline-emerald-400";
-const holdButton =
-  "inline-flex min-h-[44px] items-center justify-center rounded-md border text-base font-semibold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 dark:focus-visible:outline-emerald-400";
-const holdIdleTone =
-  "border-neutral-400 text-neutral-800 hover:bg-neutral-100 dark:border-neutral-600 dark:text-neutral-100 dark:hover:bg-neutral-800";
-const holdActiveTone =
-  "border-emerald-700 bg-emerald-50 text-emerald-800 disabled:opacity-90 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-300";
+const smallButton = `${buttonSecondary} text-meta`;
 
 function PlayIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-      className="size-4"
-      fill="currentColor"
-    >
-      <path d="M7 5v14l12-7z" />
+    <svg viewBox="0 0 16 18" aria-hidden="true" focusable="false" className="h-[18px] w-4" fill="currentColor">
+      <path d="M1 0L16 9L1 18z" />
     </svg>
   );
 }
@@ -55,27 +44,24 @@ function holdButtonLabel(entry: LocalExercise, name: string, seconds: number | n
 }
 
 /** The line under a row once it is done: a record, or a first at this load. The PR to beat sits in the card header. */
-export function comparisonText(entry: LocalExercise, row: RowComparison | null): string | null {
-  if (!row) return null;
-  const parts: string[] = [];
-  if (row.position !== row.row_number) parts.push(`Compared with set ${row.position}`);
-  const timed = entry.metric_type === "duration";
-  switch (row.status) {
-    case "exercise_record":
-      parts.push("★ New PR");
-      break;
-    case "position_record":
-      parts.push(`★ Best set ${row.position} yet`);
-      break;
-    case "first_at_load":
-      if (!timed && row.load_kg !== null) parts.push(`First time at ${formatLoadWithUnit(entry.metric_type, row.load_kg)}`);
-      break;
-    case "first_at_position":
-    case "none":
-    case null:
-      break;
+function Comparison({ entry, row }: { entry: LocalExercise; row: RowComparison }) {
+  const compared = row.position !== row.row_number ? `Compared with set ${row.position}` : null;
+  let result: ReactNode = null;
+  if (row.status === "exercise_record") {
+    result = <span className="inline-block bg-ink px-1.5 py-1 text-small leading-none font-bold text-paper">New PR</span>;
+  } else if (row.status === "position_record") {
+    result = <span className="font-semibold text-ink">Best set {row.position} yet</span>;
+  } else if (row.status === "first_at_load" && entry.metric_type !== "duration" && row.load_kg !== null) {
+    result = `First time at ${formatLoadWithUnit(entry.metric_type, row.load_kg)}`;
   }
-  return parts.length > 0 ? parts.join(" · ") : null;
+  if (!compared && !result) return null;
+  return (
+    <p className={`${underRow} text-muted tabular-nums`}>
+      {compared}
+      {compared && result ? " · " : null}
+      {result}
+    </p>
+  );
 }
 
 export function SetRow({
@@ -83,6 +69,7 @@ export function SetRow({
   set,
   row,
   open,
+  next,
   locked,
   restShowing,
   holdRunning,
@@ -96,6 +83,8 @@ export function SetRow({
   set: LocalSet;
   row: RowComparison | null;
   open: boolean;
+  /** The set to do next. */
+  next: boolean;
   locked: boolean;
   restShowing: boolean;
   holdRunning: boolean;
@@ -129,44 +118,39 @@ export function SetRow({
   });
   const rowState = setRowState(entry, set, { deferPartialLoad });
   const problemId = `${set.key}-problem`;
-  const line = comparisonText(entry, row);
-  const isRecord = row?.status === "exercise_record" || row?.status === "position_record";
   const previousText = !row ? "Warm-up" : row.previous ? formatSet(entry.metric_type, row.previous) : "–";
   const assisted = set.weight.trim().startsWith("-");
   const holdSec = holdDuration(entry, set);
   const holdOff = isHoldButtonDisabled(entry, set, { locked, restShowing, holdRunning });
 
-  const rowSurface =
-    rowState.status === "valid_done"
-      ? "bg-emerald-50 dark:bg-emerald-950"
-      : rowState.status === "invalid_done"
-        ? "bg-amber-50 dark:bg-amber-950"
-        : "";
+  const invalid = rowState.status === "invalid_done";
   const doneSurface =
     rowState.status === "valid_done"
-      ? "border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500"
-      : rowState.status === "invalid_done"
-        ? "border-amber-700 bg-amber-700 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-amber-950"
-        : "border-neutral-500 text-neutral-500 dark:border-neutral-500 dark:text-neutral-400";
-  const problemTone =
-    rowState.status === "invalid_done"
-      ? "text-amber-800 dark:text-amber-300"
-      : "text-red-700 dark:text-red-400";
+      ? "bg-ink text-paper"
+      : invalid
+        ? "bg-now text-on-now"
+        : next
+          ? "border-2 border-now text-now-text"
+          : "border-2 border-muted text-muted";
 
   return (
-    <li id={`set-${set.key}`} className={`flex flex-col gap-1 rounded-lg px-1 py-1 ${rowSurface}`}>
+    <li
+      id={`set-${set.key}`}
+      aria-current={next ? "step" : undefined}
+      className="flex flex-col gap-1 border-t border-line py-[5px]"
+    >
       <div role="group" aria-label={name} className={rowGrid}>
         <button
           type="button"
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-neutral-200 px-2 font-semibold text-neutral-800 tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-60 dark:bg-neutral-800 dark:text-neutral-100 dark:focus-visible:outline-emerald-400"
+          className={`-mr-2 flex min-h-[44px] w-11 items-stretch text-control font-bold tabular-nums disabled:opacity-60 ${next || invalid ? "text-now-text" : ""}`}
           aria-label={`${name}: more actions`}
           aria-expanded={open}
           onClick={onToggleActions}
           disabled={locked}
         >
-          {row ? row.row_number : "W"}
+          <span className="flex w-9 items-center justify-center bg-fill">{row ? row.row_number : "W"}</span>
         </button>
-        <p className="min-w-0 text-sm tabular-nums text-neutral-700 dark:text-neutral-300">
+        <p className="min-w-0 text-meta text-muted tabular-nums">
           <span className="sr-only">Previous: </span>
           {previousText}
         </p>
@@ -177,7 +161,7 @@ export function SetRow({
             ) : (
               <button
                 type="button"
-                className={`${holdButton} ${loadWidth} ${holdActive ? holdActiveTone : holdIdleTone}`}
+                className={`inline-flex min-h-[44px] items-center justify-center border border-ink ${loadWidth} ${holdActive ? "bg-ink text-paper disabled:opacity-90" : "disabled:opacity-50"}`}
                 aria-label={holdButtonLabel(entry, name, holdSec)}
                 onClick={onStartHold}
                 disabled={holdOff}
@@ -187,7 +171,7 @@ export function SetRow({
             )
           ) : (
             <input
-              className={`${input} ${loadWidth}`}
+              className={`${numberField} ${loadWidth}`}
               inputMode="decimal"
               enterKeyHint="next"
               autoComplete="off"
@@ -202,7 +186,7 @@ export function SetRow({
             />
           )}
           <input
-            className={`${input} ${countWidth}`}
+            className={`${numberField} ${countWidth}`}
             inputMode="numeric"
             enterKeyHint="done"
             autoComplete="off"
@@ -217,31 +201,25 @@ export function SetRow({
             type="button"
             aria-pressed={set.done}
             aria-label={`${name} done`}
-            className={`inline-flex min-h-[44px] items-center justify-center rounded-md border-2 text-xl font-bold focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60 dark:focus-visible:outline-emerald-400 ${doneWidth} ${doneSurface}`}
+            className={`inline-flex min-h-[44px] items-center justify-center text-subtitle font-extrabold disabled:opacity-60 ${doneWidth} ${doneSurface}`}
             onClick={() => {
               setRevealedByDone(true);
               dispatch({ type: "toggle_done", exercise: entry.key, set: set.key });
             }}
             disabled={locked}
           >
-            {rowState.status === "invalid_done" ? "!" : "✓"}
+            {invalid ? "!" : <Icon name="check" className="size-[26px]" strokeWidth={2.8} />}
           </button>
         </div>
       </div>
-      {line ? (
-        <p
-          className={`pl-1 text-sm tabular-nums ${isRecord ? "font-semibold text-emerald-800 dark:text-emerald-300" : "text-neutral-700 dark:text-neutral-300"}`}
-        >
-          {line}
-        </p>
-      ) : null}
+      {row ? <Comparison entry={entry} row={row} /> : null}
       {rowState.problem ? (
-        <p id={problemId} className={`pl-1 text-sm font-medium ${problemTone}`}>
+        <p id={problemId} className={`${underRow} ${errorText}`}>
           {rowState.problem}
         </p>
       ) : null}
       {open && !locked ? (
-        <div role="group" aria-label={`${name} actions`} className="flex flex-wrap gap-2 pt-1 pl-1">
+        <div role="group" aria-label={`${name} actions`} className="flex flex-wrap gap-2 py-1">
           <button
             type="button"
             className={smallButton}
@@ -252,7 +230,7 @@ export function SetRow({
           {entry.metric_type === "bw_plus" ? (
             <button
               type="button"
-              className={smallButton}
+              className={`${toggleButton} text-meta`}
               aria-pressed={assisted}
               onClick={() =>
                 dispatch({
@@ -269,7 +247,7 @@ export function SetRow({
           ) : null}
           <button
             type="button"
-            className={`${smallButton} text-red-700 dark:text-red-400`}
+            className={smallButton}
             onClick={() => dispatch({ type: "remove_set", exercise: entry.key, set: set.key })}
           >
             Remove {name.toLowerCase()}

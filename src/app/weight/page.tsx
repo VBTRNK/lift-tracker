@@ -19,7 +19,7 @@ export default async function WeightPage() {
   if (!read.data.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="weight">
+    <PageShell sessionId={read.sessionId} activeTab="weight" title="Weight">
       <WeightCheckIn today={localDate(new Date())} metrics={read.data.rows} />
     </PageShell>
   );

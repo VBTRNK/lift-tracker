@@ -377,6 +377,11 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   presentation attributes and Tailwind classes; dynamic widths use SVG,
   `<progress>` or `<meter>`. Components that emit inline styles (such as
   `next/image`) need a check first.
+- A server component draws no SVG itself: React may send a server-drawn one
+  in pieces, each hidden with a `style` that the CSP blocks. So every chart
+  and icon is one client component that gets plain values as props
+  (`src/components/drawing.tsx`, `icon.tsx`; measured for #85: a lift chart
+  gave 90 blocked styles, the report's small arrows 2, now none).
 - Charts, the timer and the logger are checked on `next build && next start`.
 - The web manifest and its icons answer without credentials, because Chrome
   fetches manifests without cookies.
@@ -500,7 +505,7 @@ Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30);
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
   pages (`/`, `/history`, `/history/edit`, `/history/report`, `/routines`,
-  `/weight` and `/workout`) pre-check verified JWT claims with `getClaims()`
+  `/settings`, `/weight` and `/workout`) pre-check verified JWT claims with `getClaims()`
   (ADR-009) so rejected or missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
@@ -658,11 +663,16 @@ Applies ADR-007 and ADR-008.
   next row that has one (none: no PR shown); once done, that row says
   "First time at" its load. Rows show no best before Done; after Done, only
   valid completed working sets earn a record or advance the working-set
-  position for rows below them (invalid checked rows show an amber warning
+  position for rows below them (invalid checked rows show a red `!`
   instead). Every
   set of last time stays on the card under the dated Previous: sets no row
   shows are listed with their place. Warm-up, the assisted sign and Remove
   sit behind the set number, away from Done.
+- One row is marked as next (`nextSet` in `src/domain/draft.ts`, #85), in red
+  and with `aria-current="step"`: the first open set of the exercise that is
+  begun but not finished (the lowest one, if there are several), else the
+  first open set from the top. A checked set is never open, also with a value
+  missing. Nothing is marked while the draft is locked, and nothing is stored.
 - Removing a set or an exercise needs no confirmation: a single Undo slot
   (the last removal, its position and keys) is stored and validated inside
   the local draft so it survives a reload and a second removal replaces it;
@@ -768,8 +778,8 @@ Applies ADR-007 and ADR-008.
   `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
   exercise's Previous, records and custom exercises; `/history` slices
   attendance periods to the 12 shown before serializing and lists the newest
-  20 workouts (plus any deep-linked `?workout=` target). `/`, `/history`,
-  `/weight` and `/workout` provide `loading.tsx` route skeletons plus
+  20 workouts (plus any deep-linked `?workout=` target). Every owner page
+  provides a `loading.tsx` route skeleton plus
   immediate client-side pending feedback on primary navigation, Resume,
   Start and Repeat controls (`useLinkStatus()` and `useTransition()`, with
   no inline styles, ADR-009) so navigation never feels dead even before
@@ -781,7 +791,7 @@ Applies ADR-007 and ADR-008.
   announcer sets its one inline style through the CSSOM, which
   `style-src` doesn't govern; no CSP violation is reported.
 - The manifest is `src/app/manifest.ts`; `scripts/generate-icons.mjs`
-  draws the icons inside the maskable safe zone.
+  draws the icons, white on black, inside the maskable safe zone.
 
 ## ADR-014 — Presets, variant choices and custom workouts
 
@@ -904,13 +914,14 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
 on-demand monthly training report (#50) 2026-12-26; the place beside a
-change (#77) 2026-12-26.
+change (#77) 2026-12-26; tabs at the bottom and `/settings` 2026-12-27 (#85).
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
-  (`Home | History | Weight`, `aria-current="page"`) directly under the
-  title in `PageShell` (omitted on `/login`, 404, `No access` and
-  `DataUnavailable`, with `Sign out` last in normal flow; ADR-009):
+  (`Home | History | Weight`, `aria-current="page"`), pinned to the bottom of
+  the screen by `PageShell` and `/offline` alike (omitted on `/login`, 404,
+  `No access`, `DataUnavailable` and `/workout`, where the timer takes its
+  place). Each page's title is its own name:
   - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
     across all sources with no weigh-in reads. Legacy `/?exercise=…` and
     `/?history=all` links redirect to `/history?…#history`. A confirmed
@@ -938,6 +949,10 @@ Applies ADR-007, ADR-009 and ADR-013.
     link to `/workout`. Expanded workouts logged in the app offer `Edit`
     (`/history/edit?workout=<id>`, ADR-008); `Save` and `Cancel` return to
     that session, replacing the edit screen in the browser's history.
+  - `/settings`, behind the icon beside Home's title (live only): a way to
+    `/routines`, Export, and `Sign out`. It reads no data. `No access` and
+    `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
+    Settings from there.
   - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
     blank-means-keep form staying on `/weight` after save, clear-one-metric
     buttons when both weight and waist are stored on the selected date, and
@@ -1008,7 +1023,7 @@ Applies ADR-007, ADR-009 and ADR-013.
   decimal). A single terse caption line directly under the `Volume` header
   names the active unit and date span (`Working sets · …` for weekly totals,
   `Sets / week · …` for `4w avg`). `HorizontalBarChart` draws proportional
-  emerald horizontal SVG bars (`viewBox="0 0 360 ..."`, zero inline styles,
+  horizontal SVG bars (`viewBox="0 0 360 ..."`, zero inline styles,
   ADR-009) with fixed
   anatomical group order (`Chest`, `Back`, `Shoulders`, `Arms`, `Quads`,
   `Hamstrings`, `Calves`, `Core`), comma-decimal `tabular-nums` counts at
@@ -1093,12 +1108,11 @@ Applies ADR-007, ADR-009 and ADR-013.
   or rejected) from workouts and access: Body metrics shows an unavailable
   notice, and everything else on the page keeps working.
 - Export (#37, `src/domain/export.ts`, `src/components/export-section.tsx`)
-  sits in a collapsed `Export` disclosure at the bottom of `/history` (no new
-  top-level tab; live-only). The AI Markdown digest (`30D | 90D | All`,
-  default `90D`, anchored on `Europe/Amsterdam`) offers `Copy AI digest`
-  (with a synchronous `Tap to copy` fallback cleared on range change, panel
-  close or sign-out when mobile clipboard activation expires after the Server
-  Action) and `Download .md`, applying a consistent `Europe/Amsterdam`
+  sits on `/settings` (live-only), always open. The AI Markdown digest
+  (`30D | 90D | All`, default `90D`, anchored on `Europe/Amsterdam`) offers
+  `Copy AI digest` (with a synchronous `Tap to copy` fallback, cleared on a
+  range change, on leaving the page or on sign-out, for when mobile clipboard
+  activation expires after the Server Action) and `Download .md`, applying a consistent `Europe/Amsterdam`
   as-of-today upper bound across every digest section while keeping earlier
   lifetime PRs (`recordsFor`), `★` new-PR markers (`recaps`) and 7-day
   rolling weight average carry-in (`rollingAverage`), and dividing
@@ -1154,3 +1168,30 @@ Applies ADR-007, ADR-009 and ADR-013.
     weight and waist with deltas vs the full preceding month only when both
     months have `>= 1` reading; missing weight shows `"No weight readings"`,
     missing waist is omitted, and missing values never become `0`.
+
+## ADR-016 — House style
+
+Date: 2026-12-27 (#85).
+Applies ADR-009 and ADR-013.
+
+One look for the whole app: black on white, large plain type, red for what
+needs the owner now. It must read at arm's length between two sets.
+
+- `src/app/globals.css` holds the colours, by role, for light and dark, and
+  the text sizes. Tailwind's own palette, corners and sizes are switched off
+  there, so a class outside the style does nothing. Shared classes are in
+  `src/components/styles.ts`, the frame and tabs in `page-frame.ts`, the
+  signs in `icon.tsx`.
+- Red (`now`): the next set, the main action, a problem, rest over. A
+  running rest isn't red.
+- Black (`ink`): done or selected, and confirming a delete or a discard,
+  with the way back beside it. Dark mode turns ink and paper around.
+- Grey fill: what can be tapped or typed in. Orange (`average`): a 4-week
+  average, nothing else.
+- Lists are lines: a 3 px rule above a part, a 1 px line between rows. No
+  boxes, shadows or rounded corners. One joined switch for every either/or.
+- Public Sans through `next/font/google`: downloaded at build time and served
+  from the app itself, so `font-src 'self'` stands and the offline copy has
+  it. Equal-width digits in tables, timers and fields.
+- Targets are at least 44 px. One focus ring for everything: 3 px in ink, or
+  white on black and red (`on-dark`).

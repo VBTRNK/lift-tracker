@@ -769,6 +769,19 @@ export function isExerciseComplete(entry: LocalExercise): boolean {
 }
 
 /**
+ * The key of the set to do next, marked on the logger: the first open set of
+ * the exercise that is begun but not finished (the lowest one, if there are
+ * several), else the first open set from the top. A ticked set is never open,
+ * also when its values are missing: it has its own warning.
+ */
+export function nextSet(exercises: readonly LocalExercise[]): string | null {
+  const open = (entry: LocalExercise) => entry.sets.find((set) => !set.done);
+  const begun = exercises.filter((entry) => open(entry) && entry.sets.some((set) => set.done));
+  const entry = begun.at(-1) ?? exercises.find(open);
+  return (entry && open(entry)?.key) ?? null;
+}
+
+/**
  * Drops view-local collapse keys for exercises that are gone or no longer
  * complete, plus any exercise whose removed set was just restored via Undo
  * (#28, #56). Keeps collapse strictly manual so an exercise never

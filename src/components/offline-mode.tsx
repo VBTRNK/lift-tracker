@@ -79,7 +79,7 @@ export function OpenOffline({ to, className = "" }: { to: "/" | "/workout"; clas
   return (
     <a
       href={`/offline#${to}`}
-      className={`open-offline rounded-lg px-3 font-medium underline underline-offset-4 focus-visible:outline-3 focus-visible:outline-emerald-500 ${className}`}
+      className={`open-offline px-3 font-medium underline underline-offset-4 ${className}`}
     >
       Open offline
     </a>

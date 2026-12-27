@@ -1,12 +1,134 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: light dark;
+/*
+ * The house style (docs/decisions.md, ADR-016). Colours are named by role;
+ * Tailwind's own palette, corners and text sizes are switched off, so only
+ * these exist.
+ */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.25;
+  --text-meta: 0.9375rem;
+  --text-meta--line-height: 1.25;
+  --text-base: 1rem;
+  --text-base--line-height: 1.375;
+  --text-control: 1.125rem;
+  --text-control--line-height: 1.25;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.2;
+  --text-subtitle: 1.375rem;
+  --text-subtitle--line-height: 1.15;
+  --text-notice: 1.75rem;
+  --text-notice--line-height: 1;
+  --text-title: 1.875rem;
+  --text-title--line-height: 1.15;
+  --text-countdown: 2.875rem;
+  --text-countdown--line-height: 0.8;
 }
 
-/* Keeps a focused field clear of the logger's pinned timer and undo bar. */
-html {
-  scroll-padding-bottom: 12rem;
+@theme inline {
+  --font-sans: var(--font-public-sans), "Helvetica Neue", Arial, sans-serif;
+
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  /* Second-rank text. */
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  /* What can be tapped or typed in. */
+  --color-fill: var(--fill);
+  /* Needs the owner now: the next set, the main action, a problem. */
+  --color-now: #e2001a;
+  --color-now-text: var(--now-text);
+  --color-now-button: #b00016;
+  --color-on-now: #ffffff;
+  /* The black bars: tabs, the workout's header and the timer. */
+  --color-bar: var(--bar);
+  --color-on-bar: var(--on-bar);
+  --color-bar-active: var(--bar-active);
+  --color-bar-muted: var(--bar-muted);
+  --color-bar-button: var(--bar-button);
+  --color-bar-track: var(--bar-track);
+  /* The 4-week average, nothing else. */
+  --color-average: var(--average);
+  /* Marks in charts: more than planned, still to do, a day without a workout. */
+  --color-extra: var(--extra);
+  --color-open: var(--open);
+  --color-empty: var(--empty);
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --ink: #111111;
+  --muted: #5d6269;
+  --line: #d3d6da;
+  --fill: #e6e8eb;
+  --now-text: #d10018;
+  --bar: #111111;
+  --on-bar: #ffffff;
+  --bar-active: #111111;
+  --bar-muted: #b9bdc3;
+  --bar-button: #383c42;
+  --bar-track: #4b5057;
+  --average: #e06a00;
+  --extra: #8a9099;
+  --open: #7c838c;
+  --empty: #e9ebed;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0d0e0f;
+    --ink: #f4f4f2;
+    --muted: #a3a8af;
+    --line: #2f3236;
+    --fill: #2a2d31;
+    --now-text: #ff6166;
+    --bar: #1e2023;
+    --on-bar: #f4f4f2;
+    --bar-active: #0d0e0f;
+    --bar-muted: #a3a8af;
+    --bar-button: #3c4046;
+    --bar-track: #50555c;
+    --average: #ff9a3d;
+    --extra: #7e858e;
+    --open: #8a9099;
+    --empty: #24272a;
+  }
+}
+
+@layer base {
+  /* Keeps a focused field clear of the pinned tabs, timer and undo bar. */
+  html {
+    scroll-padding-bottom: 12rem;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  /* One focus ring for everything: ink, or white on black and red (`on-dark`). */
+  :focus-visible {
+    outline: 3px solid var(--focus, var(--ink));
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  /* A date input passes focus to an inner field, so it never matches itself. */
+  input[type="date"]:focus-within {
+    outline: 3px solid var(--ink);
+    outline-offset: 0;
+  }
+}
+
+@utility on-dark {
+  --focus: #ffffff;
 }
 
 /*
