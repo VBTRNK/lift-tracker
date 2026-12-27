@@ -923,8 +923,8 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
 on-demand monthly training report (#50) 2026-12-26; the place beside a
-change (#77) 2026-12-26; tabs at the bottom, `/settings` and Home's week
-2026-12-27 (#85).
+change (#77) 2026-12-26; tabs at the bottom, `/settings`, Home's week, and
+the trend and weigh-ins on `/weight` 2026-12-27 (#85).
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
@@ -952,9 +952,8 @@ Applies ADR-007, ADR-009 and ADR-013.
     for the verified owner; `saved` and `rev` stay in the address there, so
     `Retry` brings back both the recap and any prompt.
   - `/history`: Attendance (Week, Month, Year, Days), Volume (This week,
-    Last week, 4w avg), Body metrics (`#body-metrics`,
-    with the `Weight | Waist` trend visible directly above the
-    swipe-to-delete list), and Lift progress & Workouts (`#history`).
+    Last week, 4w avg), and Lift progress & Workouts (`#history`). It reads no
+    weigh-ins.
     Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
     beside the working-set count, omitting duration for zero-length Strong
     imports (`ended_at === started_at`, `src/import/strong.ts`). Filtered exercise
@@ -970,11 +969,11 @@ Applies ADR-007, ADR-009 and ADR-013.
     `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
     Settings from there. A page without one gets it only in the warning that
     the phone refused to store a workout (ADR-013).
-  - `/weight`: Fast weigh-in check-in with latest weight, 7-day average,
-    blank-means-keep form staying on `/weight` after save, clear-one-metric
-    buttons when both weight and waist are stored on the selected date, and
-    a link to `/history#body-metrics`; reads only `body_metrics` with no
-    workout reads.
+  - `/weight`: everything about weigh-ins: the fields, the trend below them
+    and every weigh-in below that. Reads only `body_metrics`, no workouts.
+    The day stands in the header as `Today` or its date, and a tap picks
+    another. Until one is picked it follows the clock, because the installed
+    app can stay open overnight.
 - The recap (#44, `src/domain/recap.ts`) is derived on read, for Home's
   confirmation (`52m, 18 sets, 3 PRs`) and History alike. By then the
   draft is gone, so nothing in it can send a workout again (ADR-008).
@@ -1002,7 +1001,7 @@ Applies ADR-007, ADR-009 and ADR-013.
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
   revalidate `/`, `/history`, `/history/report`, `/routines` and `/workout`;
   `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when `cleared` or
-  `stale`) revalidate `/weight`, `/history` and `/history/report`;
+  `stale`) revalidate `/weight` and `/history/report`;
   `saveRoutineTemplate`, `deleteRoutineTemplate`, `reorderRoutines`,
   `restoreDefaultRoutine` and `restoreDefaultRoutines` revalidate `/`,
   `/routines`, `/history`, `/history/edit`, `/history/report` and `/workout`.
@@ -1066,23 +1065,26 @@ Applies ADR-007, ADR-009 and ADR-013.
   revalidate and show the refreshed day. Date, value inputs, Save and Clear
   buttons stay locked together while any save or clear is in flight. When
   only one metric is stored, Clear buttons stay hidden and deleting the day
-  happens on `/history`: a weigh-in row swipes left to show Delete, and
+  happens in the list: a weigh-in row swipes left to show Delete, and
   tapping it deletes (the swipe is the confirmation, D3 as revised) via a
   horizontal scroll-snap strip with no script or inline style, while Tab
   reaches Delete and scrolls it into view.
-- Body metrics toggles between `Weight` and `Waist` in the card header,
-  sharing `30D`, `90D`, `6M` or `All` ending today (Europe/Amsterdam), with
-  `All` starting at the earliest reading for the selected metric (or today
-  when none exists) and concise empty states (`No weight data.` / `No waist
-  data.`). `Weight` shows daily dots and the 7-calendar-day rolling average
+- The trend switches between `Weight` and `Waist` with one button that names
+  the other, sharing `30D`, `90D`, `6M` or `All` ending today
+  (Europe/Amsterdam), with `All` starting at the earliest reading for the
+  selected metric (or today when none exists) and concise empty states in the
+  chart's place, at its height (`No points in this range.`, or without any
+  reading `No weight data.` / `No waist data.`). One figure heads it (`metricHead`): the
+  7-day average when today has one, else the latest weight with its date; for
+  the waist always the latest with its date.
+  `Weight` shows daily dots and the 7-calendar-day rolling average
   (readings up to six days before the range feed its first days; an
   isolated single-day carried-in average with no observed dot renders as a
-  hollow SVG ring marker and is named separately from observed weigh-ins in
+  hollow SVG marker and is named separately from observed weigh-ins in
   the SVG `aria-label`; a day without a reading in its window is a break in
   the line, never zero). `Waist` plots actual logged `cm` readings connected
   directly (`dots` + `line`, never inventing zero for missing days),
-  aligned to the range domain and centred when `All` collapses to one day,
-  with a dated latest summary (`Latest 84,5 cm on 19 Dec`).
+  aligned to the range domain and centred when `All` collapses to one day.
 - The lift graph has at most one point per finished workout, from its
   eligible working sets, over repeated instances of the exercise; the first
   of equal sets wins. It is computed from history on the server, with no
@@ -1120,9 +1122,10 @@ Applies ADR-007, ADR-009 and ADR-013.
   attribute (B8), each with a text label that states its range and values.
   The space left of a line chart grows with its widest y label
   (`yAxisLeft`, F12).
-- Weigh-ins are read in pages like workouts (`readAllPages`). On `/history`,
-  `Promise.allSettled` isolates weigh-in read failures (returned `{ ok: false }`
-  or rejected) from workouts and access: Body metrics shows an unavailable
+- Weigh-ins are read in pages like workouts (`readAllPages`). When they can't
+  be read, `/weight` says so as a whole, with `Retry`. On `/history/report`,
+  `Promise.allSettled` isolates that failure (returned `{ ok: false }` or
+  rejected) from workouts and access: Body metrics shows an unavailable
   notice, and everything else on the page keeps working.
 - Export (#37, `src/domain/export.ts`, `src/components/export-section.tsx`)
   sits on `/settings` (live-only), always open. The AI Markdown digest
@@ -1199,12 +1202,14 @@ needs the owner now. It must read at arm's length between two sets.
   there, so a class outside the style does nothing. Shared classes are in
   `src/components/styles.ts`, the frame and tabs in `page-frame.ts`, the
   signs in `icon.tsx`.
-- Red (`now`): the next set, the main action, a problem, rest over. A
-  running rest isn't red.
+- Red (`now`): the next set, the main action, a problem, rest over, the
+  latest point in a large chart. A running rest isn't red. Save is grey until
+  there is something to save.
 - Black (`ink`): done or selected, and confirming a delete or a discard,
   with the way back beside it. Dark mode turns ink and paper around.
-- Grey fill: what can be tapped or typed in. Orange (`average`): a 4-week
-  average, nothing else.
+- Grey fill: what can be tapped or typed in. On `/weight` the two fields stand
+  on a line instead: what is typed there is that page's large figure. Orange
+  (`average`): a 4-week average, nothing else.
 - Lists are lines: a 3 px rule above a part, a 1 px line between rows. No
   boxes, shadows or rounded corners. One joined switch for every either/or.
 - Public Sans through `next/font/google`: downloaded at build time and served

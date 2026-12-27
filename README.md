@@ -23,9 +23,7 @@ variants, sets, optional targets and rest, with catalogue or custom
 exercises) without touching active drafts or past finished workouts. History
 (`/history`) counts attendance by week, month, year or a 52-week daily
 heatmap, charts weekly working-set volume by primary muscle group (`This
-week`, `Last week`, `4w avg`), shows Weight (7-day
-rolling average) and Waist trends (30 days, 90 days, 6 months or everything)
-above the swipe-to-delete weigh-ins list, and lists finished workouts with
+week`, `Last week`, `4w avg`), and lists finished workouts with
 duration (omitted on zero-length Strong imports), working sets, a star on
 each new PR and, for presets, what changed since the previous session of the
 same routine: each can be deleted, those logged here can be edited (title,
@@ -38,10 +36,12 @@ quiet `Monthly report` link near the top of History opens an on-demand report
 sets, PR highlights, improved lifts, less frequent or absent regular
 exercises, and mean weight and waist against the preceding month (labelling
 the current month `In progress`). Weight (`/weight`) takes
-a quick weigh-in (weight, waist or both, one per day, blank fields kept, or
-clear one field when both are stored) with the latest reading and 7-day
-average. Settings copies or downloads an AI-ready Markdown digest (30 days,
-90 days or all history), downloads a full JSON backup (routines, workouts and
+a weigh-in for today or another day (weight, waist or both, one per day, blank
+fields kept, or clear one field when both are stored), and below it shows the
+trend of the weight (7-day rolling average) or the waist over 30 days, 90 days,
+6 months or everything, and every weigh-in, swiped to delete. Settings copies
+or downloads an AI-ready Markdown digest (30 days, 90 days or all history),
+downloads a full JSON backup (routines, workouts and
 weigh-ins), leads to the routines and signs out. The logger (`/workout`) marks
 the set to do next and shows each exercise's PR and Previous (plus
 a terse advisory progression cue such as `Try 22 kg` or `Try +5 s` when every

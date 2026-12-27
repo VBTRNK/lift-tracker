@@ -323,7 +323,7 @@ export default async function MonthlyReportPage({
           </h3>
           {report.bodyMetrics && (report.bodyMetrics.weight || report.bodyMetrics.waist) ? (
             <SafeLink
-              href="/history#body-metrics"
+              href="/weight"
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 -my-2 -mr-2 text-small font-semibold underline underline-offset-4"
             >
               Trends

@@ -17,7 +17,6 @@ export type { ClearWeighInMetricResult, DeleteWeighInResult, SaveWeighInResult }
 /** Every route whose server render reads body metrics (#16, #50, F6). */
 function revalidateBodyMetricRoutes() {
   revalidatePath("/weight");
-  revalidatePath("/history");
   revalidatePath("/history/report");
 }
 

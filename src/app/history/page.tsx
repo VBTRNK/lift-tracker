@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { AttendanceCard } from "@/components/attendance-card";
-import { BodyMetricsCard } from "@/components/body-metrics-card";
 import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
 import { NavLink } from "@/components/nav-link";
@@ -12,7 +11,7 @@ import { attendance, ATTENDANCE_CHART_PERIODS, localDate } from "@/domain/attend
 import { summarizeHeatmapDays } from "@/domain/heatmap";
 import { summarizeWeeklyVolume } from "@/domain/volume";
 import { readAsOwner } from "@/lib/access";
-import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
+import { loadHistory } from "@/lib/history";
 import { loadRoutinesBestEffort } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "History · Lift Tracker" };
@@ -23,9 +22,7 @@ function param(value: string | string[] | undefined): string | null {
 
 /**
  * History & Trends (#16, #36, #46, ADR-015): Attendance (Week/Month/Year/Days),
- * Volume (This week/Last week/4w avg), Body metrics (trend directly visible +
- * swipe-to-delete list), and Lift progress & Workouts. `loadHistoryPageData`
- * isolates body-metrics read failures from workouts and auth.
+ * Volume (This week/Last week/4w avg), and Lift progress & Workouts.
  */
 export default async function HistoryPage({
   searchParams,
@@ -34,20 +31,14 @@ export default async function HistoryPage({
 }) {
   const [read, params] = await Promise.all([
     readAsOwner(async (supabase) => {
-      const [pageData, routines] = await Promise.all([
-        loadHistoryPageData(
-          () => loadHistory(supabase),
-          () => loadBodyMetrics(supabase),
-        ),
-        loadRoutinesBestEffort(supabase),
-      ]);
-      return { ...pageData, routines };
+      const [history, routines] = await Promise.all([loadHistory(supabase), loadRoutinesBestEffort(supabase)]);
+      return { history, routines };
     }),
     searchParams,
   ]);
   if (read.state !== "owner") return <NotOwner access={read} />;
 
-  const { history, metrics, routines } = read.data;
+  const { history, routines } = read.data;
   if (!history.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   const now = new Date();
@@ -74,7 +65,6 @@ export default async function HistoryPage({
         heatmapDays={summarizeHeatmapDays(history.workouts, now)}
       />
       <VolumeCard volume={summarizeWeeklyVolume(history.workouts, now)} />
-      <BodyMetricsCard today={today} metrics={metrics.ok ? metrics.rows : null} />
       <HistorySection
         userId={read.userId}
         workouts={history.workouts}

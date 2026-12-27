@@ -288,7 +288,6 @@ test("#16 (R1-3): canonical /history URLs, full-session links, and legacy / redi
   assert.equal(hashTargetId("#"), null);
   assert.equal(hashTargetId("history"), null);
   assert.equal(hashTargetId("#history"), "history");
-  assert.equal(hashTargetId("#body-metrics"), "body-metrics");
   assert.equal(hashTargetId(`#workout-${id}`), `workout-${id}`);
   assert.equal(hashTargetId("#workout-w%2F1%2B2"), "workout-w/1+2");
   assert.equal(hashTargetId("#%E0%A4%A"), "%E0%A4%A", "malformed percent encoding does not throw");

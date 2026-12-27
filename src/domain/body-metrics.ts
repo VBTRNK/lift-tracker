@@ -74,11 +74,6 @@ export function parseWeighIn(input: WeighInInput, today: string): WeighInParse {
 
 export type BodyMetricKind = "weight" | "waist";
 
-export const BODY_METRIC_KINDS: readonly { id: BodyMetricKind; label: string }[] = [
-  { id: "weight", label: "Weight" },
-  { id: "waist", label: "Waist" },
-];
-
 export function isBodyMetricKind(value: unknown): value is BodyMetricKind {
   return value === "weight" || value === "waist";
 }
