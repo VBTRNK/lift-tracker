@@ -1,22 +1,30 @@
 // The frame and tabs the live pages (page-shell.tsx) and `/offline` share.
 
+import type { IconName } from "@/components/icon";
+
 export type PrimaryTab = "home" | "history" | "weight";
 
-export const TABS: readonly { id: PrimaryTab; href: string; label: string; pending: string }[] = [
-  { id: "home", href: "/", label: "Home", pending: "Home…" },
-  { id: "history", href: "/history", label: "History", pending: "History…" },
-  { id: "weight", href: "/weight", label: "Weight", pending: "Weight…" },
+export const TABS: readonly { id: PrimaryTab; href: string; label: string; pending: string; icon: IconName }[] = [
+  { id: "home", href: "/", label: "Home", pending: "Home…", icon: "home" },
+  { id: "history", href: "/history", label: "History", pending: "History…", icon: "history" },
+  { id: "weight", href: "/weight", label: "Weight", pending: "Weight…", icon: "weight" },
 ];
 
-export const shellFrame = "mx-auto flex w-full max-w-xl flex-col gap-6 px-3 pt-4 pb-16";
+/** Its room below keeps the last line clear of the pinned tabs. */
+export const shellFrame =
+  "mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]";
+export const pageHeader = "flex min-h-[62px] items-center justify-between gap-3";
+export const pageTitle = "min-w-0 text-title font-extrabold tracking-[-0.02em] wrap-anywhere";
+/** The title of a page one step below a tab. */
+export const pageSubtitle = "min-w-0 text-subtitle font-extrabold tracking-[-0.01em] wrap-anywhere";
 
-const tabBase =
-  "inline-flex min-h-[44px] items-center justify-center rounded-lg px-3 text-base focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400";
-const tabActive =
-  "border-2 border-emerald-700 bg-emerald-50 font-semibold text-emerald-950 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-100";
-const tabInactive =
-  "border border-neutral-400 font-medium hover:bg-neutral-100 dark:border-neutral-600 dark:hover:bg-neutral-800";
+export const tabBar =
+  "on-dark fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col bg-bar pb-[env(safe-area-inset-bottom)] text-on-bar";
 
 export function tabClass(active: boolean): string {
-  return `${tabBase} ${active ? tabActive : tabInactive}`;
+  return `flex h-[72px] flex-col items-center justify-center gap-[5px] text-small focus-visible:-outline-offset-4 ${
+    active ? "bg-on-bar font-bold text-bar-active [--focus:var(--bar-active)]" : "font-medium"
+  }`;
 }
+
+export const tabStroke = (active: boolean): number => (active ? 2.4 : 1.9);

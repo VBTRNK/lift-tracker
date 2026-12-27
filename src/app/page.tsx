@@ -55,7 +55,7 @@ export default async function Home({
   const homeRoutines = splitHomeRoutines(routines);
   if (homeRoutines.status === "error") {
     return (
-      <PageShell sessionId={read.sessionId} activeTab="home">
+      <PageShell sessionId={read.sessionId} activeTab="home" title="Home" settings>
         <HomePrimary
           userId={read.userId}
           routines={[]}
@@ -80,7 +80,7 @@ export default async function Home({
   const cacheable = homeRoutines.invalid.length === 0 && homeRoutines.routines.length > 0;
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="home">
+    <PageShell sessionId={read.sessionId} activeTab="home" title="Home" settings>
       <HomePrimary
         userId={snapshot.userId}
         routines={snapshot.routines}

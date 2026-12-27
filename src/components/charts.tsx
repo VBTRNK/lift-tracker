@@ -1,14 +1,14 @@
 // SVG charts drawn with geometry, presentation attributes and Tailwind
 // classes only: no `style` attribute, so the nonce-only CSP holds (B8,
-// ADR-015). No hooks, so server and client components can both render them.
+// ADR-015). No hooks, so server and client components can both render them; a
+// chart with a mark per workout is drawn in the browser (drawing.tsx).
 
+import { Drawing } from "@/components/drawing";
 import { isolatedLinePoints, linearScale, pathWithGaps, px, yAxisLeft } from "@/domain/chart";
 
 const WIDTH = 360;
-const TEXT = "fill-neutral-600 dark:fill-neutral-400";
-const GRID = "stroke-neutral-300 dark:stroke-neutral-700";
-const INK = "stroke-emerald-700 dark:stroke-emerald-400";
-const DOT = "fill-emerald-700 dark:fill-emerald-400";
+const TEXT = "fill-muted";
+const GRID = "stroke-line";
 
 export interface XLabel {
   x: number;
@@ -52,55 +52,26 @@ export function LineChart({
     ? pathWithGaps(line.map((point) => ({ x: x(point.x), y: point.y === null ? null : y(point.y) })))
     : "";
   const isolated = line ? isolatedLinePoints(line, dots) : [];
+  const lastLabel = xLabels.length - 1;
   return (
-    <svg viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={label} className="h-auto w-full" fontSize={12}>
-      <text x={4} y={12} className={TEXT}>
-        {yUnit}
-      </text>
-      {yTicks.map((tick) => (
-        <g key={tick}>
-          <line x1={left} x2={right} y1={px(y(tick))} y2={px(y(tick))} className={GRID} strokeWidth={1} />
-          <text x={left - 6} y={px(y(tick)) + 4} textAnchor="end" className={TEXT}>
-            {formatY(tick)}
-          </text>
-        </g>
-      ))}
-      {xLabels.map((tick, i) => (
-        <text
-          key={i}
-          x={px(x(tick.x))}
-          y={height - 6}
-          textAnchor={xLabels.length === 1 ? "middle" : i === 0 ? "start" : i === xLabels.length - 1 ? "end" : "middle"}
-          className={TEXT}
-        >
-          {tick.text}
-        </text>
-      ))}
-      {pathD !== "" ? (
-        <path
-          d={pathD}
-          fill="none"
-          strokeWidth={2.5}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          className={INK}
-        />
-      ) : null}
-      {isolated.map((point, i) => (
-        <circle
-          key={i}
-          cx={px(x(point.x))}
-          cy={px(y(point.y))}
-          r={dotRadius + 0.5}
-          fill="none"
-          strokeWidth={2}
-          className={INK}
-        />
-      ))}
-      {dots.map((dot, i) => (
-        <circle key={i} cx={px(x(dot.x))} cy={px(y(dot.y))} r={dotRadius} className={DOT} />
-      ))}
-    </svg>
+    <Drawing
+      label={label}
+      width={WIDTH}
+      height={height}
+      unit={yUnit}
+      left={left}
+      right={right}
+      grid={yTicks.map((tick) => ({ y: px(y(tick)), text: formatY(tick) }))}
+      xs={xLabels.map((tick, i) => ({
+        x: px(x(tick.x)),
+        text: tick.text,
+        anchor: lastLabel === 0 ? "middle" : i === 0 ? "start" : i === lastLabel ? "end" : "middle",
+      }))}
+      d={pathD}
+      rings={isolated.map((point) => [px(x(point.x)), px(y(point.y))] as const)}
+      dots={dots.map((dot) => [px(x(dot.x)), px(y(dot.y))] as const)}
+      dotRadius={dotRadius}
+    />
   );
 }
 
@@ -139,12 +110,7 @@ export function BarChart({
                 y={px(barTop)}
                 width={px(barWidth)}
                 height={px(bottom - barTop)}
-                rx={2}
-                className={
-                  bar.partial
-                    ? "fill-emerald-700/15 stroke-emerald-700 dark:fill-emerald-400/15 dark:stroke-emerald-400"
-                    : "fill-emerald-700 dark:fill-emerald-500"
-                }
+                className={bar.partial ? "fill-fill stroke-ink" : "fill-ink"}
                 strokeWidth={bar.partial ? 1.5 : 0}
                 strokeDasharray={bar.partial ? "4 3" : undefined}
               />
@@ -154,9 +120,8 @@ export function BarChart({
                 y={bottom - 6}
                 width={px(barWidth)}
                 height={6}
-                rx={2}
                 fill="none"
-                className="stroke-emerald-700 dark:stroke-emerald-400"
+                className="stroke-ink"
                 strokeWidth={1.5}
                 strokeDasharray="4 3"
               />
@@ -231,8 +196,7 @@ export function HorizontalBarChart({
                 y={px(barY)}
                 width={px(barWidth)}
                 height={barHeight}
-                rx={2}
-                className="fill-emerald-700 dark:fill-emerald-500"
+                className="fill-ink"
               />
             ) : null}
             <text

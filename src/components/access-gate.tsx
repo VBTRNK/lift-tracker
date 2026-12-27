@@ -33,14 +33,17 @@ export function NotOwner({ access }: { access: Exclude<OwnerRead<never>, { state
  */
 export function DataUnavailable({ sessionId, saved = false }: { sessionId: string | null; saved?: boolean }) {
   return (
-    <PageShell sessionId={sessionId ?? undefined}>
+    <PageShell sessionId={sessionId ?? undefined} ownSignOut>
       <div className="flex flex-col gap-3">
         {saved ? <SavedBanner /> : null}
         <p>
           Lift Tracker can&apos;t reach its data right now.
           {saved ? null : " A workout in progress stays on this device."}
         </p>
-        <RetryButton />
+        <div className="flex flex-wrap items-start gap-2">
+          <RetryButton />
+          {sessionId ? <SignOutButton sessionId={sessionId} /> : null}
+        </div>
       </div>
     </PageShell>
   );

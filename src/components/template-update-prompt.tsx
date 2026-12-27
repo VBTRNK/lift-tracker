@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { saveRoutineTemplate } from "@/app/actions/routines";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonQuiet, buttonSecondary } from "@/components/styles";
+import { buttonQuiet, buttonSecondary, errorText, noticeRule, part } from "@/components/styles";
 import type { TemplateUpdatePromptData } from "@/lib/routines";
 
 type Phase =
@@ -143,9 +143,9 @@ export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptD
     return (
       <section
         aria-label="Template update"
-        className="flex flex-col gap-2 rounded-xl border-2 border-amber-600 p-3"
+        className={`flex flex-col gap-2 ${noticeRule}`}
       >
-        <p role="alert" className="font-medium wrap-anywhere">
+        <p role="alert" className="font-semibold wrap-anywhere">
           {phase.message}
         </p>
         <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
@@ -159,17 +159,17 @@ export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptD
     return (
       <section
         aria-label="Template update"
-        className="flex flex-col gap-2 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+        className={`flex flex-col gap-2 ${part}`}
       >
-        <p role="status" className="font-medium text-emerald-800 wrap-anywhere dark:text-emerald-300">
-          ✓ {prompt.title} updated
+        <p role="status" className="font-semibold wrap-anywhere">
+          {prompt.title} updated
         </p>
         {phase.error ? (
-          <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">
+          <p role="alert" className={`text-meta ${errorText}`}>
             {phase.error}
           </p>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <button
             type="button"
             className={`${buttonSecondary} min-w-[44px]`}
@@ -190,10 +190,10 @@ export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptD
     return (
       <section
         aria-label="Template update"
-        className="flex flex-col gap-2 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+        className={`flex flex-col gap-2 ${part}`}
       >
-        <p role="status" className="font-medium wrap-anywhere">
-          ✓ {prompt.title} restored
+        <p role="status" className="font-semibold wrap-anywhere">
+          {prompt.title} restored
         </p>
         <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
           Edit routines
@@ -205,17 +205,17 @@ export function TemplateUpdatePrompt({ prompt }: { prompt: TemplateUpdatePromptD
   return (
     <section
       aria-label="Template update"
-      className="flex flex-col gap-2 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+      className={`flex flex-col gap-2 ${part}`}
     >
-      <p className="text-sm wrap-anywhere">
+      <p className="text-meta wrap-anywhere">
         <span className="font-semibold">{prompt.title}:</span> {prompt.summary.join(" · ")}
       </p>
       {phase.error ? (
-        <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">
+        <p role="alert" className={`text-meta ${errorText}`}>
           {phase.error}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <button
           type="button"
           className={`${buttonSecondary} max-w-full py-2 text-left wrap-anywhere`}

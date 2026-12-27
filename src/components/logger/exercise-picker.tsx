@@ -1,12 +1,10 @@
 "use client";
 
 import { useId, useState } from "react";
-import { buttonSecondary } from "@/components/styles";
+import { buttonSecondary, errorText, field, mutedText, part } from "@/components/styles";
 import { CUSTOM_ID_PREFIX, nameKey, newCustomExercise, type ExerciseDefinition } from "@/domain/exercises";
 import type { MetricType, TimingConvention } from "@/domain/types";
 
-const field =
-  "min-h-[44px] rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900";
 const NEW = "__new__";
 
 type Kind = "weight_reps" | "bw_plus" | "per_side" | "single";
@@ -97,7 +95,7 @@ export function ExercisePicker({
   // Beside the control the owner just used: under the list, or above the
   // form's button while the form is open.
   const message = (
-    <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+    <p role="alert" className={errorText}>
       {problem}
     </p>
   );
@@ -106,7 +104,7 @@ export function ExercisePicker({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 grow flex-col gap-1">
-          <span className="font-medium">{label ?? (replacing ? "Replace with" : "Add an exercise")}</span>
+          <span className="font-semibold">{label ?? (replacing ? "Replace with" : "Add an exercise")}</span>
           <select
             className={field}
             value={adding}
@@ -130,9 +128,9 @@ export function ExercisePicker({
       </div>
       {problem && adding !== NEW ? message : null}
       {adding === NEW ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700">
+        <div className={`flex flex-col gap-3 ${part}`}>
           <label className="flex flex-col gap-1">
-            <span className="font-medium">Name</span>
+            <span className="font-semibold">Name</span>
             <input
               className={field}
               value={name}
@@ -145,13 +143,13 @@ export function ExercisePicker({
             />
           </label>
           <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 font-medium">Logged as</legend>
+            <legend className="mb-1 font-semibold">Logged as</legend>
             {KINDS.map((option) => (
               <label key={option.value} className="flex min-h-[44px] items-center gap-3">
                 <input
                   type="radio"
                   name={kindName}
-                  className="size-5 accent-emerald-700"
+                  className="size-5 accent-ink"
                   checked={kind === option.value}
                   onChange={() => setKind(option.value)}
                 />
@@ -159,7 +157,7 @@ export function ExercisePicker({
               </label>
             ))}
           </fieldset>
-          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p className={mutedText}>
             The name and how it&apos;s logged keep its history together: use both again next time.
           </p>
           {problem ? message : null}

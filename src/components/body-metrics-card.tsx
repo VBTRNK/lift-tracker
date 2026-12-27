@@ -5,7 +5,15 @@ import { deleteWeighIn } from "@/app/actions/body-metrics";
 import { LineChart } from "@/components/charts";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonQuiet, toggleButton } from "@/components/styles";
+import {
+  buttonQuiet,
+  errorText,
+  heading,
+  mutedText,
+  part,
+  switchButton,
+  switchGroup,
+} from "@/components/styles";
 import {
   BODY_METRIC_KINDS,
   WEIGHT_RANGES,
@@ -17,8 +25,6 @@ import { formatCalendarDate, formatDecimal } from "@/domain/format";
 import type { BodyMetric } from "@/domain/types";
 import { roundWeight } from "@/domain/weight";
 
-const muted = "text-sm text-neutral-600 dark:text-neutral-400";
-const errorText = "text-sm font-medium text-red-700 dark:text-red-400";
 
 /** How many readings the list shows before "Show all". */
 const READINGS_PREVIEW = 10;
@@ -42,8 +48,8 @@ export function BodyMetricsCard({ today, metrics }: { today: string; metrics: Bo
 
   if (metrics === null) {
     return (
-      <section id="body-metrics" aria-labelledby="body-metrics-heading" className="flex scroll-mt-4 flex-col gap-3">
-        <h2 id="body-metrics-heading" className="text-lg font-semibold">
+      <section id="body-metrics" aria-labelledby="body-metrics-heading" className={`flex scroll-mt-4 flex-col gap-3 ${part}`}>
+        <h2 id="body-metrics-heading" className={heading}>
           Body metrics
         </h2>
         <p>Weigh-ins can&apos;t be loaded right now. Try again later.</p>
@@ -54,20 +60,20 @@ export function BodyMetricsCard({ today, metrics }: { today: string; metrics: Bo
   const series = metrics.length > 0 ? buildBodyMetricSeries(metric, range, today, metrics) : null;
 
   return (
-    <section id="body-metrics" aria-labelledby="body-metrics-heading" className="flex scroll-mt-4 flex-col gap-3">
+    <section id="body-metrics" aria-labelledby="body-metrics-heading" className={`flex scroll-mt-4 flex-col gap-3 ${part}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="body-metrics-heading" className="text-lg font-semibold">
+        <h2 id="body-metrics-heading" className={heading}>
           Body metrics
         </h2>
         {metrics.length === 0 ? null : (
-          <div role="group" aria-label="Metric" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Metric" className={switchGroup}>
             {BODY_METRIC_KINDS.map((option) => (
               <button
                 key={option.id}
                 type="button"
                 aria-pressed={metric === option.id}
                 onClick={() => setMetric(option.id)}
-                className={toggleButton}
+                className={switchButton}
               >
                 {option.label}
               </button>
@@ -78,22 +84,22 @@ export function BodyMetricsCard({ today, metrics }: { today: string; metrics: Bo
       {series?.latestSummary ? <p className="tabular-nums">{series.latestSummary}</p> : null}
       {metrics.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <p className={muted}>No weigh-ins yet.</p>
+          <p className={mutedText}>No weigh-ins yet.</p>
           <NavLink href="/weight" className={`${buttonQuiet} self-start`} pendingLabel="Opening Weight…">
             Log a weigh-in
           </NavLink>
         </div>
       ) : (
-        <div className="flex flex-col gap-4 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700">
+        <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
-            <div role="group" aria-label="Range" className="flex flex-wrap gap-1">
+            <div role="group" aria-label="Range" className={switchGroup}>
               {WEIGHT_RANGES.map((option) => (
                 <button
                   key={option.id}
                   type="button"
                   aria-pressed={range === option.id}
                   onClick={() => setRange(option.id)}
-                  className={`${toggleButton} min-w-[52px]`}
+                  className={switchButton}
                 >
                   {option.label}
                 </button>
@@ -112,7 +118,7 @@ export function BodyMetricsCard({ today, metrics }: { today: string; metrics: Bo
                 dotRadius={series.chart.dotRadius}
               />
             ) : (
-              <p className={muted}>{series?.emptyMessage ?? "No weight data."}</p>
+              <p className={mutedText}>{series?.emptyMessage ?? "No weight data."}</p>
             )}
           </div>
           <Readings metrics={metrics} />
@@ -128,8 +134,8 @@ function Readings({ metrics }: { metrics: BodyMetric[] }) {
   const shown = showAll ? newestFirst : newestFirst.slice(0, READINGS_PREVIEW);
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-semibold">Weigh-ins</h3>
-      <ul className="flex flex-col divide-y divide-neutral-300 dark:divide-neutral-700">
+      <h3 className="font-bold">Weigh-ins</h3>
+      <ul className="flex flex-col divide-y divide-line">
         {shown.map((metric) => (
           <Reading key={metric.logged_date} metric={metric} />
         ))}
@@ -180,7 +186,7 @@ function Reading({ metric }: { metric: BodyMetric }) {
         </p>
         <button
           type="button"
-          className="w-24 shrink-0 snap-end bg-red-700 font-semibold text-white focus-visible:outline-3 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:opacity-70"
+          className="w-24 shrink-0 snap-end on-dark bg-now font-bold text-on-now focus-visible:-outline-offset-4 disabled:opacity-70"
           aria-label={`Delete the weigh-in of ${date}`}
           onClick={remove}
           disabled={busy}

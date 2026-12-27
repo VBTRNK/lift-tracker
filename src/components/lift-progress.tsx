@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { toggleButton } from "@/components/styles";
+import { switchButton, switchGroup } from "@/components/styles";
 
 export interface LiftView {
   id: string;
@@ -25,14 +25,14 @@ export function LiftProgress({ views }: { views: readonly LiftView[] }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">{view.title}</h3>
           {views.length > 1 ? (
-            <div role="group" aria-label="Series" className="flex flex-wrap gap-1">
+            <div role="group" aria-label="Series" className={switchGroup}>
               {views.map((option) => (
                 <button
                   key={option.id}
                   type="button"
                   aria-pressed={option.id === view.id}
                   onClick={() => setChosen(option.id)}
-                  className={toggleButton}
+                  className={switchButton}
                 >
                   {option.label}
                 </button>
@@ -41,7 +41,7 @@ export function LiftProgress({ views }: { views: readonly LiftView[] }) {
           ) : null}
         </div>
         {view.summary ? (
-          <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{view.summary}</p>
+          <p className="text-meta text-muted tabular-nums">{view.summary}</p>
         ) : null}
       </div>
       {view.content}

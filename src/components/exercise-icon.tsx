@@ -1,33 +1,29 @@
 import { ICONS, type IconName, type IconShape } from "@/domain/exercise-icons";
 
-/** An exercise's pictogram on a tinted tile. Decorative: the name beside it says what it is. */
-export function ExerciseIcon({ name }: { name: IconName }) {
+/** An exercise's pictogram. Decorative: the name beside it says what it is. */
+export function ExerciseIcon({ name, small = false }: { name: IconName; small?: boolean }) {
   const shape: IconShape = ICONS[name];
   return (
-    <span
+    <svg
+      viewBox="0 0 32 32"
       aria-hidden="true"
-      className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+      focusable="false"
+      className={`shrink-0 ${small ? "size-[34px]" : "size-11"}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
     >
-      <svg
-        viewBox="0 0 32 32"
-        className="size-9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        focusable="false"
-      >
-        {shape.lines.map((d) => (
-          <path key={d} d={d} />
-        ))}
-        {shape.dots?.map(([cx, cy, r]) => (
-          <circle key={`d${cx},${cy}`} cx={cx} cy={cy} r={r} fill="currentColor" stroke="none" />
-        ))}
-        {shape.rings?.map(([cx, cy, r]) => (
-          <circle key={`r${cx},${cy}`} cx={cx} cy={cy} r={r} />
-        ))}
-      </svg>
-    </span>
+      {shape.lines.map((d) => (
+        <path key={d} d={d} />
+      ))}
+      {shape.dots?.map(([cx, cy, r]) => (
+        <circle key={`d${cx},${cy}`} cx={cx} cy={cy} r={r} fill="currentColor" stroke="none" />
+      ))}
+      {shape.rings?.map(([cx, cy, r]) => (
+        <circle key={`r${cx},${cy}`} cx={cx} cy={cy} r={r} />
+      ))}
+    </svg>
   );
 }

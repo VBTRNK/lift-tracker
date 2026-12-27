@@ -1,28 +1,42 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { restRemaining, TIMER_STEP_SEC, type RestTimer } from "@/domain/draft";
 import { formatClock } from "@/domain/format";
 import { holdPhase, isActiveHoldStage, type HoldTimer } from "@/domain/hold-timer";
 
 const barButton =
-  "inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-1 text-sm leading-tight font-semibold tabular-nums whitespace-nowrap focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400";
-
-const progressBase =
-  "block h-3 w-full appearance-none overflow-hidden rounded-full border-0 bg-neutral-200 dark:bg-neutral-700 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-neutral-200 dark:[&::-webkit-progress-bar]:bg-neutral-700";
+  "inline-flex h-11 w-full items-center @min-[22rem]:h-14 justify-center px-1 leading-tight font-bold tabular-nums whitespace-nowrap";
 
 const progressBar =
-  `${progressBase} [&::-webkit-progress-value]:bg-emerald-700 dark:[&::-webkit-progress-value]:bg-emerald-400 [&::-moz-progress-bar]:bg-emerald-700 dark:[&::-moz-progress-bar]:bg-emerald-400`;
+  "block h-1.5 w-full appearance-none overflow-hidden border-0 bg-bar-track [&::-webkit-progress-bar]:bg-bar-track";
+const progressTone = "[&::-moz-progress-bar]:bg-on-bar [&::-webkit-progress-value]:bg-on-bar";
+const pauseTone = "[&::-moz-progress-bar]:bg-bar-muted [&::-webkit-progress-value]:bg-bar-muted";
 
-const pauseProgressBar =
-  `${progressBase} [&::-webkit-progress-value]:bg-amber-600 dark:[&::-webkit-progress-value]:bg-amber-400 [&::-moz-progress-bar]:bg-amber-600 dark:[&::-moz-progress-bar]:bg-amber-400`;
+/**
+ * Black while it counts, red when it needs the owner. With large text the
+ * buttons go under the countdown, so it and the hold's stage have their room.
+ */
+function Bar({ label, now = false, children }: { label: string; now?: boolean; children: ReactNode }) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      className={`on-dark fixed inset-x-0 bottom-0 z-20 pb-[env(safe-area-inset-bottom)] ${now ? "bg-now text-on-now" : "bg-bar text-on-bar"}`}
+    >
+      <div className="mx-auto w-full max-w-xl px-4">
+        <div className="@container flex min-h-28 flex-col gap-4 pt-[18px] pb-4">{children}</div>
+      </div>
+    </div>
+  );
+}
 
-const idleButtonTone =
-  "border-neutral-400 hover:bg-neutral-100 dark:border-neutral-500 dark:hover:bg-neutral-800";
-const emeraldButtonTone =
-  "border-neutral-400 hover:bg-emerald-100 dark:border-neutral-500 dark:hover:bg-emerald-900";
-const amberButtonTone =
-  "border-neutral-400 hover:bg-amber-100 dark:border-neutral-500 dark:hover:bg-amber-900";
+const holdGrid = "grid items-center gap-x-2 gap-y-1 @min-[22rem]:grid-cols-[minmax(0,1fr)_5.25rem]";
+
+/** The big line and the exercise under it. */
+const countdown = "-mt-1 mb-1 shrink-0 text-countdown font-extrabold tracking-[-0.02em] tabular-nums";
+const alarm = "text-notice font-extrabold tracking-[-0.01em]";
+const exerciseLine = "truncate text-meta";
 
 /**
  * The pinned bottom timer bar: rest timer (§4 "Timer", #26, F15) or timed-hold
@@ -55,72 +69,53 @@ export function BottomBar({
   }, [over]);
 
   if (timer) {
-    const buttonTone = over ? emeraldButtonTone : idleButtonTone;
+    const button = `${barButton} ${over ? "bg-now-button" : "bg-bar-button"}`;
     return (
-      <div className="fixed inset-x-0 bottom-0 z-20 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div
-          role="region"
-          aria-label="Rest timer"
-          className={`mx-auto flex w-full max-w-xl flex-col gap-2 rounded-lg border px-2 py-2 shadow-lg ${
-            over
-              ? "border-emerald-600 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950"
-              : "border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
-          }`}
-        >
-          <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_5.25rem] items-center gap-1">
-            <div className="mr-1 flex h-14 min-w-0 flex-col justify-center">
-              {over ? (
-                <span
-                  role="timer"
-                  className="text-2xl leading-none font-bold text-emerald-800 dark:text-emerald-300"
-                >
-                  Rest over
+      <Bar label="Rest timer" now={over}>
+        <div className="grid grid-cols-[1fr_1fr_1.5fr] items-center gap-1 @min-[22rem]:grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_5.25rem]">
+          <div className="col-span-3 flex h-14 min-w-0 flex-col justify-center @min-[22rem]:col-span-1 @min-[22rem]:mr-1">
+            {over ? (
+              <span role="timer" className={alarm}>
+                Rest over
+              </span>
+            ) : (
+              <>
+                <span role="timer" className={countdown}>
+                  {formatClock(remaining)}
                 </span>
-              ) : (
-                <>
-                  <span role="timer" className="text-4xl leading-none font-bold tabular-nums">
-                    {formatClock(remaining)}
-                  </span>
-                  {timer.exercise_label ? (
-                    <span className="truncate text-sm leading-5 text-neutral-700 dark:text-neutral-300">
-                      {timer.exercise_label}
-                    </span>
-                  ) : null}
-                </>
-              )}
-            </div>
-            <button
-              type="button"
-              className={`${barButton} ${buttonTone}`}
-              aria-label={`Rest: ${TIMER_STEP_SEC} seconds less`}
-              onClick={() => onAdjust(-TIMER_STEP_SEC)}
-            >
-              −{TIMER_STEP_SEC} s
-            </button>
-            <button
-              type="button"
-              className={`${barButton} ${buttonTone}`}
-              aria-label={`Rest: ${TIMER_STEP_SEC} seconds more`}
-              onClick={() => onAdjust(TIMER_STEP_SEC)}
-            >
-              +{TIMER_STEP_SEC} s
-            </button>
-            <button
-              type="button"
-              className={`${barButton} ${buttonTone}`}
-              onClick={onSkip}
-            >
-              {over ? "Close" : "Skip rest"}
-            </button>
+                {timer.exercise_label ? (
+                  <span className={`${exerciseLine} text-bar-muted`}>{timer.exercise_label}</span>
+                ) : null}
+              </>
+            )}
           </div>
-          <progress
-            className={over ? `${progressBar} invisible` : progressBar}
-            max={timer.duration_sec}
-            value={Math.min(remaining, timer.duration_sec)}
-            aria-hidden="true"
-          />
+          <button
+            type="button"
+            className={button}
+            aria-label={`Rest: ${TIMER_STEP_SEC} seconds less`}
+            onClick={() => onAdjust(-TIMER_STEP_SEC)}
+          >
+            −{TIMER_STEP_SEC} s
+          </button>
+          <button
+            type="button"
+            className={button}
+            aria-label={`Rest: ${TIMER_STEP_SEC} seconds more`}
+            onClick={() => onAdjust(TIMER_STEP_SEC)}
+          >
+            +{TIMER_STEP_SEC} s
+          </button>
+          <button type="button" className={button} onClick={onSkip}>
+            {over ? "Close" : "Skip rest"}
+          </button>
         </div>
-      </div>
+        <progress
+          className={`${progressBar} ${progressTone} ${over ? "invisible" : ""}`}
+          max={timer.duration_sec}
+          value={Math.min(remaining, timer.duration_sec)}
+          aria-hidden="true"
+        />
+      </Bar>
     );
   }
 
@@ -130,85 +125,44 @@ export function BottomBar({
 
   if (phase.status === "interrupted") {
     return (
-      <div className="fixed inset-x-0 bottom-0 z-20 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div
-          role="region"
-          aria-label="Hold timer"
-          className="mx-auto flex w-full max-w-xl flex-col gap-2 rounded-lg border border-amber-600 bg-amber-50 px-2 py-2 shadow-lg dark:border-amber-700 dark:bg-amber-950"
-        >
-          <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-2">
-            <div className="flex h-14 min-w-0 flex-col justify-center">
-              <span
-                role="status"
-                className="text-2xl leading-none font-bold text-amber-800 dark:text-amber-300"
-              >
-                Interrupted
-              </span>
-              <span className="truncate text-sm leading-5 text-neutral-700 dark:text-neutral-300">
-                {hold.exercise_label}
-              </span>
-            </div>
-            <button
-              type="button"
-              className={`${barButton} ${amberButtonTone}`}
-              onClick={onStopHold}
-            >
-              Close
-            </button>
+      <Bar label="Hold timer" now>
+        <div className={holdGrid}>
+          <div className="flex h-14 min-w-0 flex-col justify-center gap-1">
+            <span role="status" className={alarm}>
+              Interrupted
+            </span>
+            <span className={exerciseLine}>{hold.exercise_label}</span>
           </div>
-          <progress className={`${progressBar} invisible`} max={1} value={0} aria-hidden="true" />
+          <button type="button" className={`${barButton} bg-now-button`} onClick={onStopHold}>
+            Close
+          </button>
         </div>
-      </div>
+      </Bar>
     );
   }
 
-  const holding = isActiveHoldStage(phase.stage.kind);
   return (
-    <div className="fixed inset-x-0 bottom-0 z-20 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-      <div
-        role="region"
-        aria-label="Hold timer"
-        className={`mx-auto flex w-full max-w-xl flex-col gap-2 rounded-lg border px-2 py-2 shadow-lg ${
-          holding
-            ? "border-emerald-600 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950"
-            : "border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
-        }`}
-      >
-        <div className="grid grid-cols-[minmax(0,1fr)_5.25rem] items-center gap-2">
-          <div className="flex h-14 min-w-0 flex-col justify-center">
-            <div className="flex min-w-0 items-baseline gap-2.5">
-              <span role="timer" className="shrink-0 text-4xl leading-none font-bold tabular-nums">
-                {formatClock(phase.remaining_sec)}
-              </span>
-              <span
-                className={`truncate text-lg leading-none font-semibold ${
-                  holding
-                    ? "text-emerald-800 dark:text-emerald-300"
-                    : "text-amber-800 dark:text-amber-300"
-                }`}
-              >
-                {phase.stage.label}
-              </span>
-            </div>
-            <span className="truncate text-sm leading-5 text-neutral-700 dark:text-neutral-300">
-              {hold.exercise_label}
+    <Bar label="Hold timer">
+      <div className={holdGrid}>
+        <div className="flex h-14 min-w-0 flex-col justify-center">
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <span role="timer" className={countdown}>
+              {formatClock(phase.remaining_sec)}
             </span>
+            <span className="truncate text-heading font-bold">{phase.stage.label}</span>
           </div>
-          <button
-            type="button"
-            className={`${barButton} ${holding ? emeraldButtonTone : idleButtonTone}`}
-            onClick={onStopHold}
-          >
-            Stop
-          </button>
+          <span className={`${exerciseLine} text-bar-muted`}>{hold.exercise_label}</span>
         </div>
-        <progress
-          className={holding ? progressBar : pauseProgressBar}
-          max={phase.stage.duration_sec}
-          value={Math.min(phase.remaining_sec, phase.stage.duration_sec)}
-          aria-hidden="true"
-        />
+        <button type="button" className={`${barButton} bg-bar-button`} onClick={onStopHold}>
+          Stop
+        </button>
       </div>
-    </div>
+      <progress
+        className={`${progressBar} ${isActiveHoldStage(phase.stage.kind) ? progressTone : pauseTone}`}
+        max={phase.stage.duration_sec}
+        value={Math.min(phase.remaining_sec, phase.stage.duration_sec)}
+        aria-hidden="true"
+      />
+    </Bar>
   );
 }

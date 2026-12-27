@@ -1,9 +1,10 @@
 import { Fragment, type ReactNode } from "react";
 import { DeleteWorkout } from "@/components/delete-workout";
+import { Icon } from "@/components/icon";
 import { SafeLink } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { RepeatWorkout } from "@/components/repeat-workout";
-import { buttonQuiet, buttonSecondary } from "@/components/styles";
+import { buttonQuiet, buttonSecondary, noticeRule } from "@/components/styles";
 import { exerciseLabel } from "@/domain/catalogue";
 import { formatDate, formatDuration, formatSet } from "@/domain/format";
 import { formatChange, formatLater, recaps, setsText } from "@/domain/recap";
@@ -57,16 +58,16 @@ export function HistoryList({
   return (
     <div className="flex flex-col gap-3">
       {missingTarget ? (
-        <p role="status" className="rounded-lg border border-amber-600 p-3">
+        <p role="status" className={noticeRule}>
           That workout wasn&apos;t found, so recent workouts are shown.
         </p>
       ) : null}
       {shown.length === 0 ? (
-        <p className="text-neutral-600 dark:text-neutral-400">
+        <p className="text-muted">
           No finished workouts yet. A workout appears here once you finish it.
         </p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col border-b border-line">
           {shown.map((workout) => {
             const date = formatDate(workout.started_at);
             const recap = recapOf.get(workout.id)!;
@@ -76,20 +77,20 @@ export function HistoryList({
                 <details
                   id={`workout-${workout.id}`}
                   open={workout.id === expandedId}
-                  className="group scroll-mt-4 rounded-lg border border-neutral-300 dark:border-neutral-700"
+                  className="group scroll-mt-4 border-t border-line"
                 >
-                  <summary className="flex min-h-[48px] cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
-                    <span className="font-medium tabular-nums">{date}</span>
-                    <span>{workout.title}</span>
-                    <span className="ml-auto text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
-                      {duration ? `${duration} · ` : ""}
-                      {setsText(recap.working_sets)}
+                  <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
+                    <span className="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-medium">{date}</span>
+                      <span>{workout.title}</span>
+                      <span className="ml-auto text-meta text-muted tabular-nums">
+                        {duration ? `${duration} · ` : ""}
+                        {setsText(recap.working_sets)}
+                      </span>
                     </span>
-                    <span aria-hidden="true" className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400">
-                      ▾
-                    </span>
+                    <Icon name="open" className="size-5 text-muted group-open:rotate-180" />
                   </summary>
-                  <div className="flex flex-col gap-3 border-t border-neutral-300 px-3 py-3 dark:border-neutral-700">
+                  <div className="flex flex-col gap-3 pt-1 pb-4">
                     <ul className="flex flex-col gap-2">
                       {workout.exercises.map((entry, i) => {
                         const change = recap.changes.get(entry);
@@ -99,13 +100,13 @@ export function HistoryList({
                             <p className="flex flex-wrap items-baseline justify-between gap-x-3">
                               <span className="font-medium">{exerciseLabel(entry.exercise_id, entry.label)}</span>
                               {change ? (
-                                <span className="text-sm text-neutral-600 tabular-nums dark:text-neutral-400">
+                                <span className="text-meta text-muted tabular-nums">
                                   {formatChange(change)}
                                   {later ? ` · ${formatLater(later)}` : ""}
                                 </span>
                               ) : null}
                             </p>
-                            <p className="text-neutral-700 tabular-nums dark:text-neutral-300">
+                            <p className="text-muted tabular-nums">
                               {setsLine(entry, recap.prs)}
                             </p>
                           </li>

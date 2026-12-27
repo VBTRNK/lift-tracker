@@ -35,7 +35,7 @@ export default async function EditPage({
   if (target.status === "error" || !summaries.ok) return <DataUnavailable sessionId={read.sessionId} />;
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="history">
+    <PageShell sessionId={read.sessionId} activeTab="history" title="Edit workout" sub>
       {target.status === "found" && target.workout.source !== "strong_import" ? (
         <EditWorkout
           userId={read.userId}

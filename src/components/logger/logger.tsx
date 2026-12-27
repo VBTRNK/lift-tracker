@@ -7,10 +7,20 @@ import { UnreadableDraft } from "@/components/kept-draft";
 import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
 import { BottomBar } from "@/components/logger/bottom-bar";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
+import { WorkoutFrame } from "@/components/logger/workout-frame";
 import { NavLink } from "@/components/nav-link";
 import { useGo, useOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
+import {
+  buttonPrimary,
+  buttonQuiet,
+  buttonSecondary,
+  errorText,
+  field,
+  heading,
+  mutedText,
+  noticeRule,
+} from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { rowComparisons } from "@/domain/comparisons";
 import { LOGGABLE_CATALOGUE, withOpenExercises, type ExerciseDefinition } from "@/domain/exercises";
@@ -23,6 +33,7 @@ import {
   finishHint,
   isExerciseComplete,
   nextRevision,
+  nextSet,
   reconcileCollapsed,
   summarizeDraft,
   timerExercise,
@@ -78,9 +89,9 @@ export function Logger(props: Props) {
 
 function Opening() {
   return (
-    <Frame>
-      <p className="text-neutral-600 dark:text-neutral-400">Opening the workout on this device…</p>
-    </Frame>
+    <WorkoutFrame>
+      <p className="pt-4 text-muted">Opening the workout on this device…</p>
+    </WorkoutFrame>
   );
 }
 
@@ -128,48 +139,40 @@ function LoggerOpening(props: Props) {
   if (state === "opening") return <Opening />;
   if (state === "waiting") {
     return (
-      <Frame>
-        <h1 className="text-2xl font-semibold">Workout</h1>
-        <div role="alert" className="flex flex-col gap-1 rounded-lg border-2 border-amber-600 p-3">
+      <WorkoutFrame>
+        <div role="alert" className={`mt-4 flex flex-col gap-1 ${noticeRule}`}>
           <p className="font-semibold">This workout is open in another tab.</p>
           <p>Go back to that tab.</p>
         </div>
-        <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
-          ← Home
-        </NavLink>
-      </Frame>
+      </WorkoutFrame>
     );
   }
   const editor = { held: state === "held", now, take: () => setTurn((n) => n + 1), onAsked };
   return <LoggerLoaded {...props} editor={editor} />;
 }
 
-function Frame({ children }: { children: ReactNode }) {
-  return <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-2 pt-2 pb-48">{children}</main>;
-}
-
 function LoggerLoaded({ userId, summaries, customs, editor }: Props & { editor: Editor }) {
   const [read, setRead] = useState(() => readDraft(userId));
   if (read.status === "unreadable") {
     return (
-      <Frame>
-        <h1 className="text-2xl font-semibold">Workout</h1>
-        <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
-        <NavLink href="/" className={`${buttonQuiet} self-start`} pendingLabel="Opening Home…">
-          ← Home
-        </NavLink>
-      </Frame>
+      <WorkoutFrame>
+        <div className="pt-4">
+          <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
+        </div>
+      </WorkoutFrame>
     );
   }
   if (read.status !== "draft") {
     return (
-      <Frame>
-        <h1 className="text-2xl font-semibold">No workout in progress</h1>
-        <p>There is no workout in progress on this device. Start one from Home.</p>
-        <NavLink href="/" className={`${buttonPrimary} self-start`} pendingLabel="Opening Home…">
-          Go to Home
-        </NavLink>
-      </Frame>
+      <WorkoutFrame>
+        <div className="flex flex-col gap-4 pt-4">
+          <h2 className={heading}>No workout in progress</h2>
+          <p>There is no workout in progress on this device. Start one from Home.</p>
+          <NavLink href="/" className={`${buttonPrimary} self-start`} pendingLabel="Opening Home…">
+            Go to Home
+          </NavLink>
+        </div>
+      </WorkoutFrame>
     );
   }
   return (
@@ -683,39 +686,35 @@ function Session({
     () => (finishRowErrorsActive ? checkedRowProblems(draft).length : 0),
     [draft, finishRowErrorsActive],
   );
+  const nextKey = useMemo(() => (locked ? null : nextSet(draft.exercises)), [draft.exercises, locked]);
   const discarded = discardedText(summary.done_sets);
   // New custom exercises in this draft join the ones from finished workouts.
   const pickable = useMemo(() => withOpenExercises(customs, draft.exercises), [customs, draft.exercises]);
 
   return (
-    <Frame>
-      <header className="grid grid-cols-[6rem_minmax(0,1fr)_6rem] items-center gap-x-2 gap-y-1">
-        <NavLink
-          href="/"
-          className={`${buttonQuiet} max-w-full justify-self-start text-left leading-5`}
-          pendingLabel="Opening Home…"
-          onNavigate={leave}
-          offline={{ to: "/", className: "order-last col-span-full" }}
-        >
-          ← Home
-        </NavLink>
-        <h1 className="min-w-0 text-center text-lg leading-tight font-semibold wrap-anywhere">{draft.title}</h1>
-        <p className="justify-self-end text-right text-base font-medium tabular-nums text-neutral-600 dark:text-neutral-400">
+    <WorkoutFrame
+      title={draft.title}
+      onLeave={leave}
+      offline={{ to: "/", className: "order-last col-span-full" }}
+      elapsed={
+        <p>
           <span className="sr-only">Elapsed </span>
           {elapsedText}
         </p>
-        {stopped ? null : (
+      }
+      status={
+        stopped ? null : (
           <SaveStatus
             phase={phase}
             locked={locked}
             stored={stored}
             onRetryDevice={() => store(draftRef.current)}
           />
-        )}
-      </header>
-
+        )
+      }
+    >
       {stale ? (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-amber-600 p-3">
+        <div role="alert" className={`my-4 flex flex-col gap-3 ${noticeRule}`}>
           <p className="font-semibold">
             {stale === "gone"
               ? "This workout was finished or discarded in another tab."
@@ -727,7 +726,7 @@ function Session({
           </button>
         </div>
       ) : stopped ? (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-amber-600 p-3">
+        <div role="alert" className={`my-4 flex flex-col gap-3 ${noticeRule}`}>
           <p className="font-semibold">This workout is open in another tab.</p>
           <button
             type="button"
@@ -741,13 +740,13 @@ function Session({
           </button>
         </div>
       ) : !stored ? (
-        <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
+        <p role="alert" className={`my-4 ${noticeRule}`}>
           This device didn&apos;t store the workout, so a reload or a closed tab loses it. Keep this page open until
           you finish.
         </p>
       ) : null}
 
-      <fieldset disabled={locked} className="flex min-w-0 flex-col gap-4">
+      <fieldset disabled={locked} className="flex min-w-0 flex-col">
         <legend className="sr-only">Exercises</legend>
         {draft.exercises.map((entry, i) => (
           <Fragment key={entry.key}>
@@ -764,6 +763,7 @@ function Session({
               summary={summaries[entry.exercise_id]}
               undo={undo}
               openSet={openSet}
+              nextKey={nextKey}
               collapsed={collapsed.has(entry.key)}
               first={i === 0}
               last={i === draft.exercises.length - 1}
@@ -788,26 +788,26 @@ function Session({
           <UndoRow text={`${undo.exercise.label} removed`} dispatch={dispatch} />
         ) : null}
 
-        {draft.exercises.length === 0 ? (
-          <p className="text-neutral-700 dark:text-neutral-300">No exercises yet. Add the first one below.</p>
-        ) : null}
-        <ExercisePicker
-          catalogue={LOGGABLE_CATALOGUE}
-          customs={pickable}
-          onAdd={(exercise) => dispatch({ type: "add_exercise", exercise, ...remembered(exercise) })}
-        />
-
-        <label className="flex flex-col gap-1">
-          <span className="font-medium">Note</span>
-          <textarea
-            className="min-h-20 rounded-md border border-neutral-400 bg-white p-2 dark:border-neutral-600 dark:bg-neutral-900"
-            value={draft.note}
-            onChange={(event) => dispatch({ type: "set_note", text: event.target.value })}
+        <div className="flex flex-col gap-5 border-t-3 border-ink pt-4">
+          {draft.exercises.length === 0 ? <p>No exercises yet. Add the first one below.</p> : null}
+          <ExercisePicker
+            catalogue={LOGGABLE_CATALOGUE}
+            customs={pickable}
+            onAdd={(exercise) => dispatch({ type: "add_exercise", exercise, ...remembered(exercise) })}
           />
-        </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">Note</span>
+            <textarea
+              className={`${field} h-20 py-2`}
+              value={draft.note}
+              onChange={(event) => dispatch({ type: "set_note", text: event.target.value })}
+            />
+          </label>
+        </div>
       </fieldset>
 
-      <section aria-label="Finish" className="flex flex-col gap-3 border-t border-neutral-300 pt-4 dark:border-neutral-700">
+      <section aria-label="Finish" className="mt-6 flex flex-col gap-3 border-t-3 border-ink pt-4">
         {stopped ? null : locked ? (
           <FinishStatus
             phase={phase}
@@ -819,7 +819,7 @@ function Session({
         ) : (
           <>
             {rowProblems > 0 || generalProblems.length > 0 || serverProblems.length > 0 ? (
-              <div role="alert" className="flex flex-col gap-1 font-medium text-red-700 dark:text-red-400">
+              <div role="alert" className={`flex flex-col gap-1 ${errorText}`}>
                 {rowProblems > 0 ? (
                   <p>
                     {rowProblems === 1
@@ -838,14 +838,12 @@ function Session({
             <button type="button" className={buttonPrimary} onClick={finish}>
               Finish workout
             </button>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              {finishHint(summary.done_sets)}
-            </p>
+            <p className={mutedText}>{finishHint(summary.done_sets)}</p>
           </>
         )}
         {stopped ? null : discarding ? (
           <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={() => setDiscarding(false)}>
-            <p className="font-semibold">Discard this workout?</p>
+            <p>Discard this workout?</p>
             <p>
               {locked
                 ? `Its save isn't confirmed, so it may not be in your history. ${discarded}`
@@ -867,7 +865,7 @@ function Session({
         onSkip={() => dispatch({ type: "timer_skip" })}
         onStopHold={() => setHold(null)}
       />
-    </Frame>
+    </WorkoutFrame>
   );
 }
 
@@ -892,7 +890,7 @@ function SaveStatus({
     return (
       <button
         type="button"
-        className={`${buttonQuiet} col-span-full justify-self-end text-sm text-amber-800 dark:text-amber-300`}
+        className={`${buttonQuiet} col-span-full justify-self-end text-meta`}
         onClick={onRetryDevice}
       >
         ⚠ Couldn&apos;t save — Retry
@@ -900,7 +898,7 @@ function SaveStatus({
     );
   }
   return (
-    <p role="status" className="col-span-full text-right text-sm font-medium">
+    <p role="status" className="col-span-full pb-2 text-right text-meta font-semibold">
       {text}
     </p>
   );
@@ -929,15 +927,15 @@ function FinishStatus({
             tab open: it holds the latest workout. Free some space on the phone, then try again.
           </p>
           {storeRefusals > 0 ? (
-            <p className="font-medium">
+            <p className="font-semibold">
               Still not stored ({storeRefusals} {storeRefusals === 1 ? "try" : "tries"}).
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonPrimary} onClick={onStoreAgain}>
               Try again
             </button>
-            <button type="button" className={buttonSecondary} onClick={onKeepEditing}>
+            <button type="button" className={`${buttonSecondary} h-12`} onClick={onKeepEditing}>
               Back to editing
             </button>
           </div>

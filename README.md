@@ -8,8 +8,9 @@ In production for its owner.
 ## What it is now
 
 A phone-first workout logger for one owner, installable as a web app, split
-into three top-level screens (`Home`, `History`, `Weight`) plus a live-only
-routine editor (`/routines`). Home (`/`) resumes a workout in progress on
+into three top-level screens (`Home`, `History`, `Weight`, as tabs at the
+bottom), with a live-only Settings page (`/settings`) behind the icon on Home
+and a routine editor (`/routines`). Home (`/`) resumes a workout in progress on
 this device first; otherwise it suggests the next routine in the owner's
 configured rotation, offers the other rotating routines, any non-rotating
 saved templates under `Other templates`, a custom workout, and `Edit
@@ -30,17 +31,17 @@ note, exercises and sets), custom sessions can be repeated, and choosing an
 exercise (grouped by routine, shared routines or other) charts its estimated
 one-rep max per workout (best reps or added load for bodyweight lifts, best
 seconds for holds) above a dated log linking back to each full session. A
-collapsed Export panel at the bottom of History copies or downloads an
-AI-ready Markdown digest (30 days, 90 days or all history) or downloads a
-full JSON backup (routines, workouts and weigh-ins), and a quiet `Monthly
-report` link near the top of History opens an on-demand monthly report
+quiet `Monthly report` link near the top of History opens an on-demand report
 (`/history/report?month=YYYY-MM`) summarizing workouts, active days, working
 sets, PR highlights, improved lifts, less frequent or absent regular
 exercises, and mean weight and waist against the preceding month (labelling
 the current month `In progress`). Weight (`/weight`) takes
 a quick weigh-in (weight, waist or both, one per day, blank fields kept, or
 clear one field when both are stored) with the latest reading and 7-day
-average. The logger (`/workout`) shows each exercise's PR and Previous (plus
+average. Settings copies or downloads an AI-ready Markdown digest (30 days,
+90 days or all history), downloads a full JSON backup (routines, workouts and
+weigh-ins), leads to the routines and signs out. The logger (`/workout`) marks
+the set to do next and shows each exercise's PR and Previous (plus
 a terse advisory progression cue such as `Try 22 kg` or `Try +5 s` when every
 working set last time hit the top of the target range), prefills loads from
 the last time (each routine's first prescribed session starts blank), adds
@@ -57,7 +58,7 @@ access", and signing out hides every open page of that session at once, even
 without signal. Without signal the installed app still opens: Home and the
 logger work from a copy on the phone, made each time Home loads, and a
 finished workout waits there until `Try again` reaches the server. History,
-Monthly report, Weight and Routines need a connection. If the browser refuses
+Monthly report, Weight, Settings and Routines need a connection. If the browser refuses
 to store a sign-out, the other open tabs hide at their next clear answer from
 the server.
 

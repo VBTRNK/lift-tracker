@@ -1,13 +1,13 @@
-// Draws the app icons (public/icons/icon-192.png and icon-512.png): a light
-// dumbbell on a dark square, inside the maskable safe zone (the central
+// Draws the app icons (public/icons/icon-192.png and icon-512.png): a white
+// dumbbell on a black square, inside the maskable safe zone (the central
 // circle of 80 % diameter). No image library: plain RGBA rows, deflated.
 // Run with `node scripts/generate-icons.mjs` after changing the drawing.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 
-const BACKGROUND = [10, 10, 10, 255];
-const FOREGROUND = [52, 211, 153, 255];
+const BACKGROUND = [17, 17, 17, 255];
+const FOREGROUND = [255, 255, 255, 255];
 
 // Rectangles in fractions of the side: [x0, y0, x1, y1].
 const SHAPES = [

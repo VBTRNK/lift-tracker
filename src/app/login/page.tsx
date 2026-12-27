@@ -4,6 +4,7 @@ import { PageShell, SignInUnavailable } from "@/components/page-shell";
 import { AskAboutSnapshot, MarkSignedOut } from "@/components/session-gate";
 import { SignInForm } from "@/components/sign-in-form";
 import { SignOutButton } from "@/components/sign-out-button";
+import { heading } from "@/components/styles";
 import { getCurrentSession } from "@/lib/access";
 import { isSessionId } from "@/lib/signed-out";
 
@@ -45,7 +46,7 @@ export default async function LoginPage({
             <MarkSignedOut key={id} sessionId={id} />
           ))}
           {over.length === 0 ? <AskAboutSnapshot /> : null}
-          <h2 className="text-xl font-semibold">Sign in</h2>
+          <h2 className={heading}>Sign in</h2>
           <SignInForm />
         </PageShell>
       );

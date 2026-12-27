@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useOptimistic, useTransition } from "react";
+import { Icon } from "@/components/icon";
 import { useMayMove } from "@/components/move-guard";
+import { buttonSecondary, field } from "@/components/styles";
 import { reportHref } from "@/lib/history-navigation";
 
 export interface ReportMonthOption {
@@ -10,8 +12,7 @@ export interface ReportMonthOption {
   label: string;
 }
 
-const navButton =
-  "inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-neutral-400 px-3 text-sm font-medium whitespace-nowrap hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400 dark:aria-disabled:hover:bg-transparent";
+const navButton = `${buttonSecondary} shrink-0 gap-1.5 text-meta whitespace-nowrap aria-disabled:opacity-55`;
 
 /**
  * URL-backed month switcher for `/history/report?month=YYYY-MM` (#50, W4-18):
@@ -57,7 +58,8 @@ export function ReportMonthPicker({
           }}
           className={navButton}
         >
-          ← Prev
+          <Icon name="back" className="size-5" />
+          Prev
         </button>
         <label htmlFor={id} className="sr-only">
           Month
@@ -66,7 +68,7 @@ export function ReportMonthPicker({
           id={id}
           value={shownMonth}
           onChange={(event) => go(event.target.value)}
-          className="min-h-[44px] min-w-0 flex-1 rounded-md border border-neutral-400 bg-white px-2 text-sm font-medium focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900"
+          className={`${field} min-w-0 flex-1 text-meta font-semibold`}
         >
           {options.map((option) => (
             <option key={option.value} value={option.value}>
@@ -83,11 +85,12 @@ export function ReportMonthPicker({
           }}
           className={navButton}
         >
-          Next →
+          Next
+          <Icon name="forward" className="size-5" />
         </button>
       </div>
       {pending ? (
-        <p role="status" className="text-xs text-neutral-600 dark:text-neutral-400">
+        <p role="status" className="text-small text-muted">
           Loading…
         </p>
       ) : null}

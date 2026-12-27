@@ -2,10 +2,7 @@
 
 import { useActionState } from "react";
 import { signInAction, type SignInState } from "@/app/actions/auth";
-import { buttonPrimary } from "@/components/styles";
-
-const field =
-  "min-h-[44px] rounded-md border border-neutral-400 bg-white px-3 focus-visible:outline-3 focus-visible:outline-emerald-500 disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-900";
+import { buttonPrimary, errorText, field } from "@/components/styles";
 
 const INITIAL: SignInState = {};
 
@@ -15,7 +12,7 @@ export function SignInForm() {
   return (
     <form action={action} className="flex flex-col gap-4">
       <label className="flex flex-col gap-1">
-        <span className="font-medium">Email</span>
+        <span className="font-semibold">Email</span>
         <input
           name="email"
           type="email"
@@ -26,7 +23,7 @@ export function SignInForm() {
         />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="font-medium">Password</span>
+        <span className="font-semibold">Password</span>
         <input
           name="password"
           type="password"
@@ -37,7 +34,7 @@ export function SignInForm() {
         />
       </label>
       {state.error ? (
-        <p role="alert" className="text-red-700 dark:text-red-400">
+        <p role="alert" className={errorText}>
           {state.error}
         </p>
       ) : null}

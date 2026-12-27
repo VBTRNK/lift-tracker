@@ -3,12 +3,24 @@
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { editWorkout } from "@/app/actions/workouts";
-import { TrashIcon, trashButton, UndoRow } from "@/components/logger/exercise-card";
+import { Icon } from "@/components/icon";
+import { trashButton, UndoRow } from "@/components/logger/exercise-card";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { SafeLink, useMayMove } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, buttonSecondary, toggleButton } from "@/components/styles";
+import {
+  buttonPrimary,
+  buttonQuiet,
+  buttonSecondary,
+  errorText,
+  field,
+  iconButton,
+  mutedText,
+  numberField,
+  part,
+  toggleButton,
+} from "@/components/styles";
 import { useIsClient } from "@/components/ui";
 import { exerciseLabel } from "@/domain/catalogue";
 import {
@@ -28,9 +40,6 @@ import { MAX_NOTE_LENGTH, MAX_TITLE_LENGTH } from "@/domain/validate";
 import { readDraft } from "@/lib/draft-storage";
 import { historyHref, workoutHref } from "@/lib/history-navigation";
 
-const field =
-  "min-h-[44px] rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-70 dark:border-neutral-600 dark:bg-neutral-900 dark:focus-visible:outline-emerald-400";
-const numberField = `${field} w-full min-w-0 text-right text-lg tabular-nums aria-invalid:border-red-700 aria-invalid:inset-ring-1 aria-invalid:inset-ring-red-700 dark:aria-invalid:border-red-400 dark:aria-invalid:inset-ring-red-400`;
 /** Set, assisted (bodyweight lifts only), load, count, warm-up, remove. */
 const rowGrid: Record<LocalExercise["metric_type"], string> = {
   weight_reps: "grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.75rem_2.75rem] items-center gap-x-2",
@@ -66,7 +75,7 @@ function finishPending(userId: string, workoutId: string): boolean {
 
 /** Edits a finished workout (#34, ADR-008). Everything is in memory: the phone's own draft is only read. */
 export function EditWorkout(props: Props) {
-  if (!useIsClient()) return <p className="text-neutral-600 dark:text-neutral-400">Opening workout…</p>;
+  if (!useIsClient()) return <p className="text-muted">Opening workout…</p>;
   return <Editor {...props} />;
 }
 
@@ -144,17 +153,12 @@ function Editor({ userId, customs, ...opened }: Props) {
     }
   }
 
-  const heading = (
-    <div className="flex flex-col">
-      <h2 className="text-lg font-semibold">Edit workout</h2>
-      <p className="text-sm text-neutral-600 tabular-nums dark:text-neutral-400">{formatDate(workout.started_at)}</p>
-    </div>
-  );
+  const started = <p className={`-mt-2 ${mutedText}`}>{formatDate(workout.started_at)}</p>;
 
   if (phase === "finish_pending") {
     return (
       <div className="flex flex-col gap-3">
-        {heading}
+        {started}
         <p role="alert" className="font-semibold">
           Save not confirmed.
         </p>
@@ -167,7 +171,7 @@ function Editor({ userId, customs, ...opened }: Props) {
   if (phase === "deleted") {
     return (
       <div className="flex flex-col gap-3">
-        {heading}
+        {started}
         <p role="alert">This workout was deleted.</p>
         <NavLink href={historyHref()} className={`${buttonSecondary} self-start`} pendingLabel="Opening History…">
           Back to History
@@ -178,11 +182,11 @@ function Editor({ userId, customs, ...opened }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      {heading}
+      {started}
       <fieldset disabled={locked} className="flex min-w-0 flex-col gap-4">
         <legend className="sr-only">Workout</legend>
         <label className="flex flex-col gap-1">
-          <span className="font-medium">Title</span>
+          <span className="font-semibold">Title</span>
           <input
             className={field}
             value={draft.title}
@@ -210,9 +214,9 @@ function Editor({ userId, customs, ...opened }: Props) {
           onAdd={(exercise) => dispatch({ type: "add_exercise", exercise, previous: null })}
         />
         <label className="flex flex-col gap-1">
-          <span className="font-medium">Note</span>
+          <span className="font-semibold">Note</span>
           <textarea
-            className={`${field} min-h-20 py-2`}
+            className={`${field} h-20 py-2`}
             value={draft.note}
             maxLength={MAX_NOTE_LENGTH}
             onChange={(event) => dispatch({ type: "set_note", text: event.target.value })}
@@ -221,22 +225,22 @@ function Editor({ userId, customs, ...opened }: Props) {
       </fieldset>
 
       {phase === "changed" ? (
-        <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+        <p role="alert" className={errorText}>
           This workout changed. Reload.
         </p>
       ) : message ? (
-        <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+        <p role="alert" className={errorText}>
           {message}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         {phase === "changed" ? (
           <button type="button" className={buttonPrimary} onClick={() => window.location.reload()}>
             Reload
           </button>
         ) : (
           <button type="button" className={buttonPrimary} disabled={locked} onClick={() => void save()}>
-            {phase === "saving" ? "Saving…" : phase === "saved" ? "✓ Saved" : "Save"}
+            {phase === "saving" ? "Saving…" : phase === "saved" ? "Saved" : "Save"}
           </button>
         )}
         {phase === "saving" ? null : (
@@ -280,15 +284,15 @@ function ExerciseRows({
       <UndoRow text={removed.set.is_warmup ? "Warm-up set removed" : "Set removed"} dispatch={dispatch} />
     </li>
   ) : null;
-  const column = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
+  const column = "text-small font-semibold text-muted";
 
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-1.5 rounded-xl border border-neutral-300 p-2 dark:border-neutral-700"
+      className={`flex flex-col gap-1.5 ${part}`}
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 id={headingId} className="min-w-0 text-lg leading-tight font-semibold wrap-anywhere">
+        <h3 id={headingId} className="min-w-0 text-subtitle font-extrabold wrap-anywhere">
           {label}
         </h3>
         <button
@@ -297,7 +301,7 @@ function ExerciseRows({
           aria-label={`Remove ${label}`}
           onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
         >
-          <TrashIcon />
+          <Icon name="trash" />
         </button>
       </div>
       <div aria-hidden="true" className={rowGrid[entry.metric_type]}>
@@ -361,7 +365,7 @@ function Row({
   return (
     <li id={`set-${set.key}`} className="flex flex-col gap-1">
       <div role="group" aria-label={name} className={rowGrid[entry.metric_type]}>
-        <span className="text-center font-semibold tabular-nums">{number ?? "W"}</span>
+        <span className="text-center text-control font-bold tabular-nums">{number ?? "W"}</span>
         {entry.metric_type === "bw_plus" ? (
           <button
             type="button"
@@ -370,12 +374,12 @@ function Row({
             aria-label={`${name} assisted`}
             onClick={() => change("weight", assisted ? set.weight.trim().slice(1) : `-${set.weight.trim()}`)}
           >
-            −
+            <Icon name="minus" className="mx-auto size-5" />
           </button>
         ) : null}
         {timed ? null : (
           <input
-            className={numberField}
+            className={`${numberField} w-full`}
             inputMode="decimal"
             autoComplete="off"
             aria-label={`${name} load, ${entry.unit_label}`}
@@ -388,7 +392,7 @@ function Row({
           />
         )}
         <input
-          className={numberField}
+          className={`${numberField} w-full`}
           inputMode="numeric"
           autoComplete="off"
           aria-label={`${name} ${timed ? `seconds, ${entry.unit_label}` : "reps"}`}
@@ -408,16 +412,16 @@ function Row({
         </button>
         <button
           type="button"
-          className="inline-flex min-h-[44px] items-center justify-center rounded-lg text-xl text-red-700 hover:bg-red-50 focus-visible:outline-3 focus-visible:outline-red-500 disabled:opacity-30 dark:text-red-400 dark:hover:bg-red-950"
+          className={`${iconButton} text-muted`}
           aria-label={`Remove ${name.toLowerCase()}`}
           disabled={entry.sets.length === 1}
           onClick={() => dispatch({ type: "remove_set", exercise: entry.key, set: set.key })}
         >
-          ×
+          <Icon name="close" className="size-5" />
         </button>
       </div>
       {state?.problem ? (
-        <p id={problemId} className="pl-1 text-sm font-medium text-red-700 dark:text-red-400">
+        <p id={problemId} className="text-meta font-semibold text-now-text">
           {state.problem}
         </p>
       ) : null}

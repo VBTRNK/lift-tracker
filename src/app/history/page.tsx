@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { AttendanceCard } from "@/components/attendance-card";
 import { BodyMetricsCard } from "@/components/body-metrics-card";
-import { ExportSection } from "@/components/export-section";
 import { HashScroll } from "@/components/hash-scroll";
 import { HistorySection } from "@/components/history-section";
 import { NavLink } from "@/components/nav-link";
@@ -59,9 +58,9 @@ export default async function HistoryPage({
   const scrollKey = `${exercise ?? ""}|${workout ?? ""}|${showAll ? "1" : "0"}`;
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="history">
-      <div className="-my-2 flex items-center justify-end">
-        <NavLink href="/history/report" pendingLabel="Opening report…" className={`${buttonQuiet} -mr-3`}>
+    <PageShell sessionId={read.sessionId} activeTab="history" title="History">
+      <div className="-mb-4 flex justify-end">
+        <NavLink href="/history/report" pendingLabel="Opening report…" className={buttonQuiet}>
           Monthly report
         </NavLink>
       </div>
@@ -84,7 +83,6 @@ export default async function HistoryPage({
         workout={workout}
         showAll={showAll}
       />
-      <ExportSection />
       <HashScroll scrollKey={scrollKey} />
     </PageShell>
   );

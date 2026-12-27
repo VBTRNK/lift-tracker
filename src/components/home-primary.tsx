@@ -18,13 +18,24 @@ import { formatShortDate, formatTime } from "@/domain/format";
 import type { Routine } from "@/domain/routines";
 import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
+import { Icon } from "@/components/icon";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
 import { OpenOffline, useGo, useOffline } from "@/components/offline-mode";
 import { RetryButton } from "@/components/retry-button";
 import { SavedBanner } from "@/components/saved-banner";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, buttonSecondary } from "@/components/styles";
+import { SignOutButton } from "@/components/sign-out-button";
+import {
+  buttonPrimary,
+  buttonQuiet,
+  buttonSecondary,
+  errorText,
+  field,
+  heading,
+  noticeRule,
+  part,
+} from "@/components/styles";
 import { TemplateUpdatePrompt } from "@/components/template-update-prompt";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
 import { editDraft, HANDOVER_PATIENCE_MS } from "@/lib/draft-editor";
@@ -70,7 +81,7 @@ export function HomePrimary(props: Props) {
         <h2 id="primary-heading" className="sr-only">
           Workout
         </h2>
-        <p className="text-neutral-600 dark:text-neutral-400">Checking this device for a workout in progress…</p>
+        <p className="text-muted">Checking this device for a workout in progress…</p>
       </section>
     );
   }
@@ -264,7 +275,7 @@ function Primary({
   }
 
   const noticeBlock = notice ? (
-    <p role="alert" className="rounded-lg border-2 border-amber-600 p-3">
+    <p role="alert" className={noticeRule}>
       {notice}
     </p>
   ) : null;
@@ -275,7 +286,7 @@ function Primary({
     const discarded = discardedText(summary.done_sets);
     return (
       <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
-        <h2 id="primary-heading" className="text-lg font-semibold">
+        <h2 id="primary-heading" className={heading}>
           {!summary.pending ? "In progress" : read.stored ? "Save not confirmed" : "Not saved yet"}
         </h2>
         {noticeBlock}
@@ -298,7 +309,7 @@ function Primary({
         )}
         {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
           <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={cancel}>
-            <p className="font-semibold">Discard this workout?</p>
+            <p>Discard this workout?</p>
             <p>
               {summary.pending
                 ? `Its save wasn't confirmed, so it may not be in your history. ${discarded}`
@@ -318,6 +329,8 @@ function Primary({
             Discard workout…
           </button>
         )}
+        {/* Settings is out of reach until this is stored (move-guard.tsx), and its Sign out with it. */}
+        {!read.stored && !offline && session.id ? <SignOutButton sessionId={session.id} /> : null}
       </section>
     );
   }
@@ -325,7 +338,7 @@ function Primary({
   if (read.status === "unreadable") {
     return (
       <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
-        <h2 id="primary-heading" className="text-lg font-semibold">
+        <h2 id="primary-heading" className={heading}>
           In progress
         </h2>
         <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
@@ -338,7 +351,7 @@ function Primary({
 
   return (
     <section aria-labelledby="primary-heading" className="flex flex-col gap-3">
-      <h2 id="primary-heading" className="text-lg font-semibold">
+      <h2 id="primary-heading" className={heading}>
         {suggestedRoutine ? `Next: ${suggestedRoutine.title}` : "Choose a workout"}
       </h2>
       {noticeBlock}
@@ -352,7 +365,7 @@ function Primary({
       ) : null}
       {starting ? (
         <>
-          <p role="status" className="text-sm font-medium text-neutral-600 dark:text-neutral-400">
+          <p role="status" className="text-meta text-muted">
             Opening workout…
           </p>
           <OpenOffline to="/workout" />
@@ -409,8 +422,8 @@ function StartOptions({
   return (
     <div className="flex flex-col gap-4">
       {routinesError ? (
-        <div role="alert" className="flex flex-col gap-3 rounded-xl border-2 border-amber-600 p-3">
-          <p className="font-medium">Routines can&apos;t be loaded right now.</p>
+        <div role="alert" className={`flex flex-col gap-3 ${noticeRule}`}>
+          <p className="font-semibold">Routines can&apos;t be loaded right now.</p>
           <RetryButton />
         </div>
       ) : (
@@ -428,8 +441,8 @@ function StartOptions({
             />
           ))}
           {invalidRoutines.map((bad) => (
-            <div key={bad.key} role="alert" className="flex flex-col gap-2 rounded-xl border-2 border-amber-600 p-3">
-              <p className="font-medium">{bad.title} couldn&apos;t be read.</p>
+            <div key={bad.key} role="alert" className={`flex flex-col gap-2 ${noticeRule}`}>
+              <p className="font-semibold">{bad.title} couldn&apos;t be read.</p>
               {offline ? null : (
                 <NavLink href="/routines" className={`${buttonQuiet} self-start`} pendingLabel="Opening routines…">
                   Edit routines
@@ -438,20 +451,12 @@ function StartOptions({
             </div>
           ))}
           {nonRotating.length > 0 ? (
-            <details
-              open={orderedRotating.length === 0}
-              className="group rounded-xl border border-neutral-300 dark:border-neutral-700"
-            >
-              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-3 font-medium focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
+            <details open={orderedRotating.length === 0} className="group border-t-3 border-ink">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 font-semibold [&::-webkit-details-marker]:hidden">
                 Other templates
-                <span
-                  aria-hidden="true"
-                  className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400"
-                >
-                  ▾
-                </span>
+                <Icon name="open" className="size-5 text-muted group-open:rotate-180" />
               </summary>
-              <div className="flex flex-col gap-3 border-t border-neutral-300 p-3 dark:border-neutral-700">
+              <div className="flex flex-col gap-3 pb-2">
                 {nonRotating.map((routine) => (
                   <PresetStart
                     key={routine.key}
@@ -518,25 +523,25 @@ function PresetStart({
   return (
     <section
       aria-labelledby={`${group}-title`}
-      className="flex flex-col gap-3 rounded-xl border border-neutral-300 p-3 dark:border-neutral-700"
+      className={`flex flex-col gap-3 ${part}`}
     >
-      <h3 id={`${group}-title`} className="font-semibold">
+      <h3 id={`${group}-title`} className={heading}>
         {routine.title}
       </h3>
       {plan.choices.map((choice) => (
         <fieldset key={choice.slot} className="flex flex-col gap-1">
-          <legend className="mb-1 text-sm font-medium">
+          <legend className="mb-1 text-meta font-medium">
             {choice.label}
           </legend>
           <div className="flex flex-wrap gap-2">
             {choice.options.map((option) => (
               <label
                 key={option.id}
-                className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-neutral-400 px-3 has-checked:border-2 has-checked:border-emerald-700 has-checked:font-semibold dark:border-neutral-600 dark:has-checked:border-emerald-400"
+                className="flex min-h-[44px] cursor-pointer items-center gap-2 bg-fill px-3 has-checked:inset-ring-2 has-checked:inset-ring-ink has-checked:font-semibold"
               >
                 <input
                   type="radio"
-                  className="size-5 accent-emerald-700"
+                  className="size-5 accent-ink"
                   name={`${group}-${choice.slot}`}
                   checked={chosen[choice.slot] === option.id}
                   onChange={() => {
@@ -546,7 +551,7 @@ function PresetStart({
                 />
                 {option.label}
                 {choice.remembered === option.id && !choice.substituted ? (
-                  <span className="text-sm font-normal text-neutral-600 dark:text-neutral-400">· last time</span>
+                  <span className="text-meta font-normal text-muted">· last time</span>
                 ) : null}
               </label>
             ))}
@@ -554,7 +559,7 @@ function PresetStart({
         </fieldset>
       ))}
       {asked && missing.length > 0 ? (
-        <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+        <p role="alert" className={errorText}>
           Choose the {missing.map((choice) => choice.label.toLowerCase()).join(" and ")} first.
         </p>
       ) : null}
@@ -591,20 +596,18 @@ function CustomStart({
   }
 
   return (
-    <details className="group rounded-xl border border-neutral-300 dark:border-neutral-700">
-      <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 px-3 font-medium focus-visible:outline-3 focus-visible:outline-emerald-500 [&::-webkit-details-marker]:hidden">
+    <details className="group border-t-3 border-ink">
+      <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 font-semibold [&::-webkit-details-marker]:hidden">
         Custom workout
-        <span aria-hidden="true" className="text-neutral-600 transition-transform group-open:rotate-180 dark:text-neutral-400">
-          ▾
-        </span>
+        <Icon name="open" className="size-5 text-muted group-open:rotate-180" />
       </summary>
-      <div className="flex flex-col gap-3 border-t border-neutral-300 p-3 dark:border-neutral-700">
+      <div className="flex flex-col gap-3 pb-2">
         <label htmlFor={titleId} className="font-medium">
           Title
         </label>
         <input
           id={titleId}
-          className="min-h-[44px] rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900"
+          className={field}
           value={title}
           autoComplete="off"
           aria-invalid={problem ? true : undefined}
@@ -614,7 +617,7 @@ function CustomStart({
           }}
         />
         {problem ? (
-          <p role="alert" className="font-medium text-red-700 dark:text-red-400">
+          <p role="alert" className={errorText}>
             {problem}
           </p>
         ) : null}

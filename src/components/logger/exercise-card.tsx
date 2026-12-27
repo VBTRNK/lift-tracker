@@ -4,7 +4,8 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "rea
 import { countWidth, doneWidth, fieldsLine, loadWidth, rowGrid, SetRow } from "@/components/logger/set-row";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { ExerciseIcon } from "@/components/exercise-icon";
-import { buttonQuiet } from "@/components/styles";
+import { Icon } from "@/components/icon";
+import { buttonSecondary, iconButton, mutedText, stepButton } from "@/components/styles";
 import { unshownPrevious, type RowComparison } from "@/domain/comparisons";
 import { exerciseIcon } from "@/domain/exercise-icons";
 import {
@@ -22,14 +23,11 @@ import { formatClock, formatLoadWithUnit, formatSet, formatShortDate, formatTarg
 import { LOGGABLE_CATALOGUE, type ExerciseDefinition } from "@/domain/exercises";
 import type { ExerciseSummary } from "@/domain/summaries";
 
-const restButton =
-  "inline-flex min-h-[44px] min-w-[52px] items-center justify-center rounded-md border border-neutral-400 px-2 text-sm font-semibold tabular-nums focus-visible:outline-3 focus-visible:outline-emerald-700 disabled:opacity-50 dark:border-neutral-600 dark:focus-visible:outline-emerald-400";
+// Under the sets: −, +, ↑ and ↓ beside each other, and the trash can opposite them.
+const toolButton = `${iconButton} w-[50px]`;
+export const trashButton = `${iconButton} text-muted`;
 
-// Square − and + beside each other, and the trash can opposite them.
-const stepButton =
-  "inline-flex size-11 items-center justify-center rounded-lg border border-neutral-400 text-2xl font-semibold hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50 dark:border-neutral-600 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400";
-export const trashButton =
-  "inline-flex size-11 items-center justify-center rounded-lg text-red-700 hover:bg-red-50 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950";
+const exerciseName = "text-subtitle font-extrabold tracking-[-0.01em]";
 
 /**
  * The best at the load being lifted: the first working row whose load has
@@ -41,27 +39,6 @@ function prText(entry: LocalExercise, rows: readonly (RowComparison | null)[]): 
   if (entry.metric_type === "duration") return `PR: ${row.exercise_best} s`;
   if (row.load_kg === null) return null;
   return `PR: ${formatLoadWithUnit(entry.metric_type, row.load_kg)} × ${row.exercise_best}`;
-}
-
-export function TrashIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-      className="size-6"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M4 7h16" />
-      <path d="M9 7V4h6v3" />
-      <path d="M6 7l1 13h10l1-13" />
-      <path d="M10 11v6M14 11v6" />
-    </svg>
-  );
 }
 
 /**
@@ -104,22 +81,22 @@ function MoveButtons({
       <button
         ref={up}
         type="button"
-        className={stepButton}
+        className={toolButton}
         aria-label={`Move ${label} up`}
         onClick={(event) => move(event.currentTarget, -1)}
         disabled={locked || first}
       >
-        ↑
+        <Icon name="up" />
       </button>
       <button
         ref={down}
         type="button"
-        className={stepButton}
+        className={toolButton}
         aria-label={`Move ${label} down`}
         onClick={(event) => move(event.currentTarget, 1)}
         disabled={locked || last}
       >
-        ↓
+        <Icon name="down" />
       </button>
     </>
   );
@@ -130,20 +107,20 @@ export function UndoRow({ text, dispatch }: { text: string; dispatch: (action: D
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg border border-dashed border-neutral-400 px-2 py-0.5 dark:border-neutral-600"
+      className="flex min-h-[62px] items-center justify-between gap-3 border-t border-line"
     >
-      <span className="text-sm">{text}</span>
-      <span className="flex gap-1">
-        <button type="button" className={`${buttonQuiet} font-semibold underline underline-offset-4`} onClick={() => dispatch({ type: "undo" })}>
+      <span className="min-w-0 font-semibold wrap-anywhere">{text}</span>
+      <span className="flex shrink-0 gap-1">
+        <button type="button" className={`${buttonSecondary} min-w-[84px]`} onClick={() => dispatch({ type: "undo" })}>
           Undo
         </button>
         <button
           type="button"
           aria-label="Dismiss undo"
-          className="min-h-[44px] min-w-[44px] rounded-md text-xl focus-visible:outline-3 focus-visible:outline-emerald-700 dark:focus-visible:outline-emerald-400"
+          className={`${iconButton} -mr-2.5`}
           onClick={() => dispatch({ type: "dismiss_undo" })}
         >
-          ×
+          <Icon name="close" className="size-5" />
         </button>
       </span>
     </div>
@@ -152,14 +129,14 @@ export function UndoRow({ text, dispatch }: { text: string; dispatch: (action: D
 
 function ColumnLabels({ entry }: { entry: LocalExercise }) {
   const timed = entry.metric_type === "duration";
-  const label = "text-xs font-medium uppercase tracking-wide text-neutral-600 dark:text-neutral-400";
+  const label = "text-small font-semibold text-muted";
   return (
-    <div aria-hidden="true" className={`${rowGrid} px-1`}>
-      <span className={`${label} min-w-[44px] text-center`}>Set</span>
+    <div aria-hidden="true" className={`${rowGrid} min-h-[26px]`}>
+      <span className={`${label} text-center`}>Set</span>
       <span className={label}>Previous</span>
       <div className={fieldsLine}>
-        {timed ? <span className="hidden @min-[19rem]:block" /> : <span className={`${label} ${loadWidth} text-right`}>kg</span>}
-        <span className={`${label} ${countWidth} text-right`}>{timed ? "Sec" : "Reps"}</span>
+        {timed ? <span className="hidden @min-[19rem]:block" /> : <span className={`${label} ${loadWidth} pr-2.5 text-right`}>kg</span>}
+        <span className={`${label} ${countWidth} pr-2.5 text-right`}>{timed ? "Sec" : "Reps"}</span>
         <span className={`${label} ${doneWidth} text-center`}>Done</span>
       </div>
     </div>
@@ -173,6 +150,7 @@ export function ExerciseCard({
   summary,
   undo,
   openSet,
+  nextKey,
   collapsed,
   first,
   last,
@@ -195,6 +173,8 @@ export function ExerciseCard({
   summary: ExerciseSummary | undefined;
   undo: Removal | null;
   openSet: string | null;
+  /** The set to do next, on whichever card it is. */
+  nextKey: string | null;
   collapsed: boolean;
   /** Its place in the workout, where moving stops. */
   first: boolean;
@@ -235,7 +215,7 @@ export function ExerciseCard({
   const targetSpan = targetText ? (
     <>
       {" "}
-      <span className="text-sm font-normal tabular-nums whitespace-nowrap text-neutral-600 dark:text-neutral-400">
+      <span className="text-meta font-normal tracking-normal whitespace-nowrap text-muted">
         {targetText}
       </span>
     </>
@@ -244,13 +224,10 @@ export function ExerciseCard({
   return (
     <section
       aria-labelledby={headingId}
-      className={
-        showCollapsed
-          ? "@container flex flex-col rounded-xl border border-neutral-300 bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900"
-          : "@container flex flex-col gap-1.5 rounded-xl border border-neutral-300 px-1.5 py-2 dark:border-neutral-700"
-      }
+      // The header's own edge stands above the first one.
+      className="@container flex flex-col border-t-3 border-ink [legend+&]:border-t-0"
     >
-      <header className={showCollapsed ? "flex flex-col" : "flex flex-col gap-1 px-1"}>
+      <header className={showCollapsed ? undefined : "flex flex-col gap-[3px] pt-3"}>
         {complete ? (
           <h2 id={headingId}>
             <button
@@ -258,21 +235,13 @@ export function ExerciseCard({
               aria-expanded={!showCollapsed}
               disabled={locked}
               onClick={onToggleCollapsed}
-              className={
-                showCollapsed
-                  ? "grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400"
-                  : "grid min-h-[44px] w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg text-left hover:bg-neutral-100 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:hover:bg-neutral-800 dark:focus-visible:outline-emerald-400"
-              }
+              className={`grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 text-left ${showCollapsed ? "min-h-[54px]" : "min-h-[44px]"}`}
             >
               <span
-                className={
-                  showCollapsed
-                    ? "flex min-w-0 items-baseline gap-1.5 text-base leading-tight font-semibold text-neutral-700 wrap-anywhere dark:text-neutral-300"
-                    : "flex min-w-0 items-baseline gap-1.5 text-lg leading-tight font-semibold wrap-anywhere"
-                }
+                className={`flex min-w-0 items-center gap-4 wrap-anywhere ${showCollapsed ? "" : exerciseName}`}
               >
-                <span aria-hidden="true" className="shrink-0 font-bold text-emerald-700 dark:text-emerald-400">
-                  ✓
+                <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center bg-ink text-paper">
+                  <Icon name="check" className="size-5" strokeWidth={2.8} />
                 </span>
                 <span className="min-w-0">
                   {entry.label}
@@ -280,46 +249,37 @@ export function ExerciseCard({
                 </span>
                 <span className="sr-only">, completed</span>
               </span>
-              <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
-              <span
-                aria-hidden="true"
-                className={
-                  showCollapsed
-                    ? "shrink-0 text-neutral-600 dark:text-neutral-400"
-                    : "shrink-0 rotate-180 text-neutral-600 dark:text-neutral-400"
-                }
-              >
-                ▾
-              </span>
+              <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} small={showCollapsed} />
+              <Icon name="open" className={`size-5 text-muted ${showCollapsed ? "" : "rotate-180"}`} strokeWidth={2.4} />
             </button>
           </h2>
         ) : (
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-col gap-1">
-              <h2 id={headingId} className="text-lg leading-tight font-semibold wrap-anywhere">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-[3px]">
+              <h2 id={headingId} className={`${exerciseName} wrap-anywhere`}>
                 {entry.label}
                 {targetSpan}
               </h2>
-              <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+              <p className={mutedText}>{headline}</p>
               {cue ? (
-                <p className="text-sm font-medium tabular-nums text-emerald-800 dark:text-emerald-300">{cue}</p>
+                <p className="text-meta font-bold">{cue}</p>
               ) : null}
             </div>
             <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
           </div>
         )}
         {complete && !showCollapsed ? (
-          <p className="text-sm text-neutral-700 tabular-nums dark:text-neutral-300">{headline}</p>
+          <p className={mutedText}>{headline}</p>
         ) : null}
         {showCollapsed ? null : (
-          <div role="group" aria-label={`Rest for ${entry.label}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="text-sm">
-              Rest <span className="font-semibold tabular-nums">{formatClock(entry.rest_sec)}</span>
+          <div role="group" aria-label={`Rest for ${entry.label}`} className="flex min-h-[50px] flex-wrap items-center gap-y-1">
+            <p className="min-w-20 text-meta">
+              Rest <span className="font-bold tabular-nums">{formatClock(entry.rest_sec)}</span>
             </p>
-            <span className="flex gap-1">
+            <span className="flex gap-2">
               <button
                 type="button"
-                className={restButton}
+                className={stepButton}
                 aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds less`}
                 disabled={locked || entry.rest_sec <= MIN_REST_SEC}
                 onClick={() => onRest(entry.rest_sec - REST_STEP_SEC)}
@@ -328,7 +288,7 @@ export function ExerciseCard({
               </button>
               <button
                 type="button"
-                className={restButton}
+                className={stepButton}
                 aria-label={`Rest for ${entry.label}: ${REST_STEP_SEC} seconds more`}
                 disabled={locked || entry.rest_sec >= MAX_REST_SEC}
                 onClick={() => onRest(entry.rest_sec + REST_STEP_SEC)}
@@ -341,21 +301,19 @@ export function ExerciseCard({
       </header>
       {showCollapsed ? (
         undoText ? (
-          <div className="px-1.5 pb-2">
-            <UndoRow text={undoText} dispatch={dispatch} />
-          </div>
+          <UndoRow text={undoText} dispatch={dispatch} />
         ) : null
       ) : (
         <>
           {entry.sets.length === 0 ? (
             <>
               {undoText ? <UndoRow text={undoText} dispatch={dispatch} /> : null}
-              <p className="px-1 text-sm text-neutral-600 dark:text-neutral-400">No sets.</p>
+              <p className={mutedText}>No sets.</p>
             </>
           ) : (
             <>
               <ColumnLabels entry={entry} />
-              <ol className="flex flex-col gap-0.5">
+              <ol className="flex flex-col">
                 {entry.sets.map((set, i) => (
                   <Fragment key={set.key}>
                     {removedHere && removedHere.index === i ? undoRow : null}
@@ -364,6 +322,7 @@ export function ExerciseCard({
                       set={set}
                       row={rows[i] ?? null}
                       open={openSet === set.key}
+                      next={nextKey === set.key}
                       locked={locked}
                       restShowing={restShowing}
                       holdRunning={holdRunning}
@@ -380,29 +339,29 @@ export function ExerciseCard({
             </>
           )}
           {extra.length > 0 ? (
-            <p className="px-1 text-sm text-neutral-700 tabular-nums dark:text-neutral-300">
+            <p className={`${mutedText} border-t border-line pt-2 tabular-nums`}>
               Also last time: {extra.map(({ position, set }) => `set ${position}: ${formatSet(entry.metric_type, set)}`).join(" · ")}
             </p>
           ) : null}
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="flex gap-2">
+          <div className="-mx-2.5 flex min-h-[50px] items-center justify-between">
+            <span className="flex">
               <button
                 type="button"
-                className={stepButton}
+                className={toolButton}
                 aria-label={`Remove the last set of ${entry.label}`}
                 onClick={() => lastSet && dispatch({ type: "remove_set", exercise: entry.key, set: lastSet.key })}
                 disabled={locked || !lastSet}
               >
-                −
+                <Icon name="minus" />
               </button>
               <button
                 type="button"
-                className={stepButton}
+                className={toolButton}
                 aria-label={`Add a set to ${entry.label}`}
                 onClick={() => dispatch({ type: "add_set", exercise: entry.key })}
                 disabled={locked}
               >
-                +
+                <Icon name="plus" />
               </button>
               <MoveButtons
                 label={entry.label}
@@ -412,32 +371,32 @@ export function ExerciseCard({
                 onMove={(by) => dispatch({ type: "move_exercise", exercise: entry.key, by })}
               />
             </span>
-            <span className="flex gap-2">
+            <span className="flex">
               {replaceable ? (
                 <button
                   type="button"
-                  className={stepButton}
+                  className={toolButton}
                   aria-label={`Replace ${entry.label}`}
                   aria-expanded={picking}
                   onClick={() => setPicking(!picking)}
                   disabled={locked}
                 >
-                  ⇄
+                  <Icon name="swap" />
                 </button>
               ) : null}
               <button
                 type="button"
-                className={trashButton}
+                className={`${trashButton} w-12`}
                 aria-label={`Remove ${entry.label}`}
                 onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
                 disabled={locked}
               >
-                <TrashIcon />
+                <Icon name="trash" />
               </button>
             </span>
           </div>
           {replaceable && picking ? (
-            <div className="px-1 pt-1">
+            <div className="pb-4">
               <ExercisePicker
                 catalogue={LOGGABLE_CATALOGUE}
                 customs={customs}

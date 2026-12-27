@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useOptimistic, useTransition } from "react";
 import { useMayMove } from "@/components/move-guard";
+import { field } from "@/components/styles";
 import type { ExerciseGroup } from "@/domain/lift-graph";
 import { historyHref } from "@/lib/history-navigation";
 
@@ -37,10 +38,10 @@ export function ExercisePicker({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium">
+        <label htmlFor={id} className="text-meta font-medium">
           Exercise
         </label>
-        <span role="status" className="text-sm text-neutral-600 dark:text-neutral-400">
+        <span role="status" className="text-meta text-muted">
           {pending ? "Loading…" : ""}
         </span>
       </div>
@@ -48,7 +49,7 @@ export function ExercisePicker({
         id={id}
         value={shownId}
         onChange={(event) => choose(event.target.value)}
-        className="min-h-[44px] w-full rounded-md border border-neutral-400 bg-white px-2 focus-visible:outline-3 focus-visible:outline-emerald-500 dark:border-neutral-600 dark:bg-neutral-900"
+        className={`${field} w-full`}
       >
         <option value="">All workouts</option>
         {groups.map((group) => (

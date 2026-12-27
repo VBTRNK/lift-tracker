@@ -6,7 +6,7 @@ import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
 import { OpenOffline } from "@/components/offline-mode";
 import { useSession } from "@/components/session-gate";
-import { buttonSecondary } from "@/components/styles";
+import { buttonSecondary, noticeRule } from "@/components/styles";
 import { applyRestDefaults, createDraft, repeatTemplate, type LocalDraft } from "@/domain/draft";
 import type { Workout } from "@/domain/types";
 import { readDraft, readRestDefaults, writeDraft, type DraftRead } from "@/lib/draft-storage";
@@ -57,8 +57,8 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
   return (
     <div className="flex flex-col gap-2">
       {held.status === "draft" ? (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-amber-600 p-3">
-          <p className="font-medium text-amber-800 dark:text-amber-300">
+        <div role="alert" className={`flex flex-col gap-2 ${noticeRule}`}>
+          <p className="font-semibold">
             A workout is already in progress on this device. Resume or discard it before repeating this one.
           </p>
           <NavLink href="/workout" className={`${buttonSecondary} self-start`} pendingLabel="Opening workout…">

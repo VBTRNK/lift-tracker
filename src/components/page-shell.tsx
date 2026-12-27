@@ -1,52 +1,95 @@
 import type { ReactNode } from "react";
+import { Icon } from "@/components/icon";
 import { MoveBlocked } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
-import { shellFrame, tabClass, TABS, type PrimaryTab } from "@/components/page-frame";
+import {
+  pageHeader,
+  pageSubtitle,
+  pageTitle,
+  shellFrame,
+  tabBar,
+  tabClass,
+  TABS,
+  tabStroke,
+  type PrimaryTab,
+} from "@/components/page-frame";
 import { SessionGate, SessionScope } from "@/components/session-gate";
-import { SignOutButton } from "@/components/sign-out-button";
+import { iconButton } from "@/components/styles";
 
 export function PageShell({
   children,
+  title = "Lift Tracker",
+  sub = false,
+  back,
+  settings = false,
   sessionId,
   activeTab,
+  ownSignOut = false,
 }: {
   children: ReactNode;
-  /** The session an owner page was rendered for: gates the content and adds Sign out. */
+  /** The screen's own name. */
+  title?: string;
+  /** A page one step below a tab. */
+  sub?: boolean;
+  /** Adds the arrow back, on such a page. */
+  back?: { href: string; pending: string };
+  /** The way to Settings, on Home only. */
+  settings?: boolean;
+  /** The session an owner page was rendered for: gates the content. */
   sessionId?: string;
   activeTab?: PrimaryTab;
+  /** The content has a Sign out, so the warning about a refused move adds none. */
+  ownSignOut?: boolean;
 }) {
   return (
     <main className={shellFrame}>
-      <header className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Lift Tracker</h1>
+      <SessionScope sessionId={sessionId ?? null}>
+        <header className={`${pageHeader} -mb-6`}>
+          <div className="flex min-w-0 items-center gap-1.5">
+            {back ? (
+              <NavLink
+                href={back.href}
+                ariaLabel="Back"
+                pendingLabel={back.pending}
+                className={`${iconButton} -ml-2.5`}
+                icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+              />
+            ) : null}
+            <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
+          </div>
+          {settings ? (
+            <NavLink
+              href="/settings"
+              ariaLabel="Settings"
+              pendingLabel="Opening Settings…"
+              className={`${iconButton} -mr-2.5`}
+              icon={<Icon name="settings" />}
+            />
+          ) : null}
+        </header>
+        {/* Home shows the workout itself, with its own warning, Retry and Sign out. */}
+        {activeTab === "home" && !sub ? null : <MoveBlocked signOut={ownSignOut ? undefined : sessionId} />}
         {activeTab ? (
-          <SessionScope sessionId={sessionId ?? null}>
-            <nav aria-label="Primary" className="grid grid-cols-3 gap-2">
-              {TABS.map((tab) => (
+          <nav aria-label="Primary" className={tabBar}>
+            {TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
                 <NavLink
                   key={tab.id}
                   href={tab.href}
-                  ariaCurrent={activeTab === tab.id ? "page" : undefined}
+                  ariaCurrent={active ? "page" : undefined}
                   pendingLabel={tab.pending}
-                  className={tabClass(activeTab === tab.id)}
+                  className={tabClass(active)}
+                  icon={<Icon name={tab.icon} strokeWidth={tabStroke(active)} />}
                 >
                   {tab.label}
                 </NavLink>
-              ))}
-            </nav>
-          </SessionScope>
+              );
+            })}
+          </nav>
         ) : null}
-        {/* Home shows the workout itself, with its own warning and Retry. */}
-        {activeTab === "home" ? null : <MoveBlocked />}
-      </header>
-      {sessionId ? (
-        <SessionGate sessionId={sessionId}>
-          {children}
-          <SignOutButton sessionId={sessionId} />
-        </SessionGate>
-      ) : (
-        children
-      )}
+      </SessionScope>
+      {sessionId ? <SessionGate sessionId={sessionId}>{children}</SessionGate> : children}
     </main>
   );
 }

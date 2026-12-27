@@ -1,8 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import { Public_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { OfflineReady } from "@/components/offline-mode";
 import "./globals.css";
+
+// Downloaded at build time and served from here, so `font-src 'self'` holds and
+// the offline copy takes it along (ADR-016).
+const publicSans = Public_Sans({ subsets: ["latin"], variable: "--font-public-sans" });
 
 export const metadata: Metadata = {
   title: "Lift Tracker",
@@ -17,7 +22,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#121212" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d0e0f" },
   ],
 };
 
@@ -26,7 +31,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await connection();
 
   return (
-    <html lang="en">
+    <html lang="en" className={publicSans.variable}>
       <body className="min-h-dvh antialiased">
         {children}
         <OfflineReady />
