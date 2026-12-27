@@ -1,24 +1,32 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useTransition } from "react";
+import { useOptimistic, useTransition } from "react";
 import { Icon } from "@/components/icon";
 import { useMayMove } from "@/components/move-guard";
-import { buttonSecondary, field } from "@/components/styles";
+import { pageSubtitle } from "@/components/page-frame";
+import { iconButton } from "@/components/styles";
 import { reportHref } from "@/lib/history-navigation";
 
 export interface ReportMonthOption {
   value: string;
+  /** Full month and year for the `<select>` list (4d). */
+  label: string;
+  /** Title text: omits the current year, includes earlier years (4d). */
+  headingLabel: string;
+}
+
+export interface ReportMonthTarget {
+  value: string;
   label: string;
 }
 
-const navButton = `${buttonSecondary} shrink-0 gap-1.5 text-meta whitespace-nowrap aria-disabled:opacity-55`;
-
 /**
- * URL-backed month switcher for `/history/report?month=YYYY-MM` (#50, W4-18):
- * `← Prev`, native `<select>`, and `Next →` (`>= 44 px`, zero inline styles).
- * Keeping `month` in the URL ensures pressing Back from any workout or
- * exercise link returns to the exact month inspected.
+ * URL-backed month switcher in `/history/report`'s header (#50, #85, 4d):
+ * the month in the `<h1>` opens the native `<select>` list (always with year),
+ * while `‹` and `›` step one month back or forward (`>= 44 px`, zero inline
+ * styles). Keeping `month` in the URL preserves the inspected month across Back
+ * navigation from workout and lift links.
  */
 export function ReportMonthPicker({
   selectedMonth,
@@ -27,15 +35,17 @@ export function ReportMonthPicker({
   options,
 }: {
   selectedMonth: string;
-  prevMonth: string | null;
-  nextMonth: string | null;
+  prevMonth: ReportMonthTarget | null;
+  nextMonth: ReportMonthTarget | null;
   options: readonly ReportMonthOption[];
 }) {
-  const id = useId();
   const router = useRouter();
   const mayMove = useMayMove();
   const [pending, startTransition] = useTransition();
   const [shownMonth, showWhileLoading] = useOptimistic(selectedMonth);
+
+  const currentOption = options.find((option) => option.value === shownMonth);
+  const displayLabel = currentOption?.headingLabel ?? shownMonth;
 
   function go(month: string) {
     if (month === selectedMonth) return;
@@ -47,53 +57,56 @@ export function ReportMonthPicker({
   }
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
+    <>
+      <h1 className={`${pageSubtitle} flex-1`}>
+        <span className="relative inline-flex min-h-[44px] min-w-[44px] max-w-full items-center gap-1.5 outline-offset-2 outline-ink has-[:focus-visible]:outline-3">
+          <span aria-hidden="true" className="truncate">
+            {displayLabel}
+          </span>
+          <Icon name="open" className="size-[18px]" strokeWidth={2.4} />
+          <select
+            aria-label={`${displayLabel}, choose a month`}
+            value={shownMonth}
+            onChange={(event) => go(event.target.value)}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+          >
+            {options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </span>
+      </h1>
+      <div className="-mr-2.5 flex shrink-0 items-center">
         <button
           type="button"
-          aria-label="Previous month"
-          aria-disabled={prevMonth === null || undefined}
+          aria-label={prevMonth ? `Previous month, ${prevMonth.label}` : "Previous month"}
+          disabled={prevMonth === null}
           onClick={() => {
-            if (prevMonth) go(prevMonth);
+            if (prevMonth) go(prevMonth.value);
           }}
-          className={navButton}
+          className={iconButton}
         >
-          <Icon name="back" className="size-5" />
-          Prev
+          <Icon name="prev" className="size-6" strokeWidth={2} />
         </button>
-        <label htmlFor={id} className="sr-only">
-          Month
-        </label>
-        <select
-          id={id}
-          value={shownMonth}
-          onChange={(event) => go(event.target.value)}
-          className={`${field} min-w-0 flex-1 text-meta font-semibold`}
-        >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
-          aria-label="Next month"
-          aria-disabled={nextMonth === null || undefined}
+          aria-label={nextMonth ? `Next month, ${nextMonth.label}` : "Next month"}
+          disabled={nextMonth === null}
           onClick={() => {
-            if (nextMonth) go(nextMonth);
+            if (nextMonth) go(nextMonth.value);
           }}
-          className={navButton}
+          className={iconButton}
         >
-          Next
-          <Icon name="forward" className="size-5" />
+          <Icon name="next" className="size-6" strokeWidth={2} />
         </button>
       </div>
       {pending ? (
-        <p role="status" className="text-small text-muted">
+        <span role="status" className="sr-only">
           Loading…
-        </p>
+        </span>
       ) : null}
-    </div>
+    </>
   );
 }

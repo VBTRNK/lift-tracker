@@ -28,7 +28,10 @@ previous session of the same routine, note, `Edit` (for sessions logged here),
 `Repeat` (for custom sessions) and `Delete…`. Progress (`/progress`) shows
 working sets per muscle group this week against one round of the rotation and
 the 4-week average, links to the on-demand monthly report
-(`/history/report?month=YYYY-MM`), and lists every logged lift with its
+(`/history/report?month=YYYY-MM`, with the month list in its title, workouts,
+sets and PRs at the top, one row per lift with its PRs opening in place,
+dropped regular exercises when present, and monthly weight/waist averages), and
+lists every logged lift with its
 3-month value, change and trend; tapping a lift opens `/progress/lift` with
 its estimated 1RM (or best reps / added load for bodyweight lifts, best
 seconds for holds) across `3M`, `1Y` and `All`, personal best and dated

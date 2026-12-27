@@ -20,6 +20,8 @@ const PATHS = {
   check: ["M5 12.5l4.7 4.7L19.3 7.3"],
   /** Opens in place; turned with `rotate-180` it closes. */
   open: ["M6 9.5l6 6 6-6"],
+  prev: ["M14.5 6l-6 6 6 6"],
+  next: ["M9.5 6l6 6-6 6"],
   back: ["M19.5 12h-15", "M10.5 6l-6 6 6 6"],
   forward: ["M4.5 12h15", "M13.5 6l6 6-6 6"],
   up: ["M12 19.5v-15", "M6 10.5l6-6 6 6"],

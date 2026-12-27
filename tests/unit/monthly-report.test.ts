@@ -14,6 +14,7 @@ import {
   availableReportMonths,
   buildMonthlyReport,
   daysInMonth,
+  liftRows,
   nextMonth,
   parseReportMonth,
   previousMonth,
@@ -598,4 +599,116 @@ test("improved lifts: bodyweight weighted vs BW separation (#20), duration timin
   );
   assert.equal(mismatchReport.comparedLiftCount, 0);
   assert.deepEqual(mismatchReport.improvedLifts, []);
+});
+
+test("liftRows merges improved lifts and PR-only lifts into one row per lift (4a, block 7)", () => {
+  // Block 7: Nov 20 x 18 (e1RM 32) and 25 x 6 (e1RM 30); Dec 25 x 7 (e1RM 30.83)
+  // -> PR at 25 kg without beating Nov's best e1RM: 0 improved, 1 PR-only row.
+  const novHigh = workout("2026-11-09T17:00:00Z", [lift("seated_machine_row", sets(20, 18))], "A");
+  const novHeavy = workout("2026-11-23T17:00:00Z", [lift("seated_machine_row", sets(25, 6))], "A");
+  const decPr = workout("2026-12-09T17:00:00Z", [lift("seated_machine_row", sets(25, 7))], "A");
+  const prOnlyReport = buildMonthlyReport(
+    [novHigh, novHeavy, decPr],
+    [],
+    DEFAULT_ROUTINE_LIST,
+    "2026-12",
+    new Date("2026-12-27T10:00:00Z"),
+  );
+  const prOnlyRows = liftRows(prOnlyReport);
+  assert.equal(prOnlyReport.prHighlights.length, 1);
+  assert.equal(prOnlyReport.improvedLifts.length, 0);
+  assert.equal(prOnlyRows.length, 1);
+  assert.equal(prOnlyRows[0].id, "seated_machine_row");
+  assert.equal(prOnlyRows[0].change, null);
+  assert.equal(prOnlyRows[0].below, "25 kg × 7");
+  assert.equal(prOnlyRows[0].prs.length, 1);
+  assert.equal(prOnlyRows[0].prs[0].workoutId, decPr.id);
+
+  // Mixed month: improved lifts (with PRs and without PRs), hold keeping its unit,
+  // and multiple PR-only lifts sorted alphabetically after improved lifts.
+  const w1 = workout(
+    "2026-11-10T17:00:00Z",
+    [
+      lift("triceps_extension", sets(20, 10)), // e1RM 26.7
+      lift("incline_db_press", sets(20, 10)), // e1RM 26.7
+      timedEntry("copenhagen_plank", [27], "per_side"),
+      lift("goblet_squat", sets(20, 15)), // e1RM 30
+      lift("goblet_squat", sets(24, 5)), // e1RM 28
+      lift("db_bicep_curl", sets(10, 15)), // e1RM 15
+      lift("db_bicep_curl", sets(12, 6)), // e1RM 14.4
+    ],
+    "A",
+  );
+  const w2 = workout(
+    "2026-12-05T17:00:00Z",
+    [
+      lift("incline_db_press", sets(22, 10)), // improved (29.3), first time at 22 kg -> no PR
+      timedEntry("copenhagen_plank", [29], "per_side"), // improved + PR
+      lift("goblet_squat", sets(24, 6)), // PR only (e1RM 28.8 < 30)
+      lift("db_bicep_curl", sets(12, 7)), // PR only (e1RM 14.8 < 15)
+    ],
+    "A",
+  );
+  const w3 = workout(
+    "2026-12-12T17:00:00Z",
+    [
+      lift("triceps_extension", sets(20, 11)), // improved + PR
+      timedEntry("copenhagen_plank", [30], "per_side"), // second PR, newest
+      lift("goblet_squat", sets(24, 7)), // second PR, newest (e1RM 29.6 < 30)
+    ],
+    "A",
+  );
+
+  const mixed = buildMonthlyReport(
+    [w1, w2, w3],
+    [],
+    DEFAULT_ROUTINE_LIST,
+    "2026-12",
+    new Date("2026-12-27T10:00:00Z"),
+  );
+  const rows = liftRows(mixed);
+
+  // Improved lifts come first in improvedLifts order, followed by PR-only lifts alphabetically.
+  assert.deepEqual(
+    rows.map((r) => [r.id, r.change !== null, r.prs.length]),
+    [
+      ["copenhagen_plank", true, 2],
+      ["incline_db_press", true, 0],
+      ["triceps_extension", true, 1],
+      ["db_bicep_curl", false, 1],
+      ["goblet_squat", false, 2],
+    ],
+  );
+  // Hold keeps its s/side unit.
+  assert.equal(rows[0].change, "+3 s/side");
+  assert.equal(rows[0].below, "27 → 30 s/side");
+  // PRs keep newest-first order, and PR-only `below` is the newest PR's setText.
+  assert.deepEqual(rows[0].prs.map((p) => p.date), ["2026-12-12", "2026-12-05"]);
+  assert.equal(rows[4].below, "24 kg × 7");
+  assert.deepEqual(rows[4].prs.map((p) => p.setText), ["24 kg × 7", "24 kg × 6"]);
+  // Row PR counts always sum to overview.prs.value.
+  const totalPrs = rows.reduce((sum, row) => sum + row.prs.length, 0);
+  assert.equal(totalPrs, mixed.overview.prs.value);
+  assert.equal(totalPrs, 6);
+
+  // First month with no prior baseline still emits PR-only rows when a later workout beats an earlier one.
+  const firstMonth = buildMonthlyReport(
+    [
+      workout("2026-11-05T17:00:00Z", [lift("incline_db_press", sets(20, 8))], "A"),
+      workout("2026-11-12T17:00:00Z", [lift("incline_db_press", sets(20, 9))], "A"),
+    ],
+    [],
+    DEFAULT_ROUTINE_LIST,
+    "2026-11",
+    new Date("2026-12-27T10:00:00Z"),
+  );
+  const firstRows = liftRows(firstMonth);
+  assert.equal(firstRows.length, 1);
+  assert.equal(firstRows[0].change, null);
+  assert.equal(firstRows[0].below, "20 kg × 9");
+  assert.equal(firstRows[0].prs.length, 1);
+
+  // Empty month returns no rows.
+  const empty = buildMonthlyReport([], [], DEFAULT_ROUTINE_LIST, "2026-12", new Date("2026-12-27T10:00:00Z"));
+  assert.deepEqual(liftRows(empty), []);
 });
