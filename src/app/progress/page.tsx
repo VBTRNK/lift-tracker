@@ -106,7 +106,7 @@ export default async function ProgressPage() {
           href={liftHref(item.id)}
           className="grid min-h-[54px] grid-cols-[80px_minmax(0,1fr)_60px_28px] items-center py-1.5 text-left"
         >
-          <span className="pr-2 text-meta leading-[19px] tabular-nums">
+          <span className="pr-1 text-meta leading-[19px] whitespace-nowrap tracking-[-0.02em] tabular-nums">
             {value === "–" ? (
               <>
                 <span aria-hidden="true" className="block font-bold">

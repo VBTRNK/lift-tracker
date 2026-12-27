@@ -15,7 +15,7 @@ export function historyHref(params: { all?: boolean } = {}): string {
   const query = new URLSearchParams();
   if (params.all) query.set("history", "all");
   const text = query.toString();
-  return `/history${text ? `?${text}` : ""}#history`;
+  return `/history${text ? `?${text}` : ""}`;
 }
 
 /** Canonical lift page URL on `/progress/lift` (L6, X1). */
@@ -43,9 +43,9 @@ export function reportHref(month?: string): string {
 }
 
 /**
- * Extracts the DOM element ID from a URL hash fragment (`#history` -> `"history"`,
- * `#workout-abc` -> `"workout-abc"`). Safely decodes percent-encoding and
- * returns null for empty hashes.
+ * Extracts the DOM element ID from a URL hash fragment (`#workout-abc` ->
+ * `"workout-abc"`). Safely decodes percent-encoding and returns null for empty
+ * hashes.
  */
 export function hashTargetId(hash: string): string | null {
   if (!hash.startsWith("#") || hash.length <= 1) return null;

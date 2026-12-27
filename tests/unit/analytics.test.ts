@@ -1,11 +1,10 @@
 // S5 analytics with invented data: the lift graph (T9 "every point agrees
-// with history"; estimated 1RM since #15), chart geometry (gaps, never zero), the weigh-in form
-// (B7, D4; T9 "editing waist preserves weight"), the graph's ranges, the
-// attendance summary (T2) and paged reads (N3).
+// with history"; estimated 1RM since #15), chart geometry (gaps, never zero),
+// the weigh-in form (B7, D4; T9 "editing waist preserves weight"), the graph's
+// ranges, and paged reads (N3).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attendance, summarizeAttendance } from "../../src/domain/attendance.ts";
 import { parseWeighIn, rangeStart } from "../../src/domain/body-metrics.ts";
 import { linearScale, niceTicks, pathWithGaps } from "../../src/domain/chart.ts";
 import { e1rmPoints, estimatedOneRepMax, liftPoints, loggedExercises, workoutsWith } from "../../src/domain/lift-graph.ts";
@@ -153,22 +152,6 @@ test("weight ranges end today; All starts at the first weight reading", () => {
   assert.equal(rangeStart("6m", "2026-08-31", metrics), "2026-03-01", "clamped to February's end, then the next day");
   assert.equal(rangeStart("all", TODAY, metrics), "2025-06-03", "a waist-only day doesn't start the weight range");
   assert.equal(rangeStart("all", TODAY, []), TODAY);
-});
-
-test("T2: the summary counts complete periods; the current one is apart", () => {
-  const at = (id: string, started_at: string) => ({ id, started_at });
-  const weeks = attendance(
-    [at("a", "2025-01-06T17:00:00Z"), at("b", "2025-01-20T17:00:00Z"), at("c", "2025-01-27T17:00:00Z")],
-    "week",
-    new Date("2025-01-29T12:00:00Z"),
-  );
-  assert.deepEqual(summarizeAttendance(weeks), {
-    periods: 4,
-    active: 2,
-    empty: 1,
-    current: { start: "2025-01-27", count: 1, partial: true },
-  });
-  assert.deepEqual(summarizeAttendance([]), { periods: 0, active: 0, empty: 0, current: null });
 });
 
 test("N3: a paged read continues through short pages until it has the counted rows", async () => {

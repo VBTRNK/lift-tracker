@@ -5,9 +5,6 @@ import type { Workout } from "./types.ts";
 
 export const TIME_ZONE = "Europe/Amsterdam";
 
-/** How many recent periods Home's attendance chart displays. */
-export const ATTENDANCE_CHART_PERIODS = 12;
-
 export type AttendanceUnit = "week" | "month" | "year";
 
 export interface AttendancePeriod {
@@ -84,29 +81,6 @@ export function countPeriods(from: string, to: string, unit: AttendanceUnit): nu
     count++;
   }
   return count;
-}
-
-export interface AttendanceSummary {
-  /** Periods from the first workout's to the current one, the current included. */
-  periods: number;
-  /** Complete periods with at least one workout. */
-  active: number;
-  /** Complete periods with none. */
-  empty: number;
-  /** The current, unfinished period, if `attendance` returned one. */
-  current: AttendancePeriod | null;
-}
-
-/** Totals over `attendance`'s periods; the partial period counts as neither active nor empty. */
-export function summarizeAttendance(periods: readonly AttendancePeriod[]): AttendanceSummary {
-  const complete = periods.filter((period) => !period.partial);
-  const active = complete.filter((period) => period.count > 0).length;
-  return {
-    periods: periods.length,
-    active,
-    empty: complete.length - active,
-    current: periods.find((period) => period.partial) ?? null,
-  };
 }
 
 /**

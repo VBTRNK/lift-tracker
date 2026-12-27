@@ -3,18 +3,11 @@
 
 import { addDays, localDate, periodStart } from "./attendance.ts";
 import { CATALOGUE, countsTowardRecords, MUSCLE_GROUPS, type MuscleGroup } from "./catalogue.ts";
-import { formatDay, formatDayYear, formatDecimal } from "./format.ts";
 import type { Workout } from "./types.ts";
 
 export type VolumeGroup = MuscleGroup | "Other";
 
 export type VolumeWindow = "this_week" | "last_week" | "four_week_avg";
-
-export const VOLUME_WINDOWS: readonly { id: VolumeWindow; label: string }[] = [
-  { id: "this_week", label: "This week" },
-  { id: "last_week", label: "Last week" },
-  { id: "four_week_avg", label: "4w avg" },
-];
 
 export interface VolumeGroupRow {
   group: VolumeGroup;
@@ -148,41 +141,4 @@ export function summarizeWeeklyVolume(
     last_week: buildWindowSummary("last_week", lastWeekStart, lastWeekEnd, lastWeekCounts),
     four_week_avg: buildWindowSummary("four_week_avg", fourWeekStart, today, fourWeekCounts),
   };
-}
-
-function formatDateSpan(
-  startDate: string,
-  endDate: string,
-  withEndYear: boolean,
-  separator: string,
-): string {
-  if (startDate === endDate) return withEndYear ? formatDayYear(startDate) : formatDay(startDate);
-  const sameYear = startDate.slice(0, 4) === endDate.slice(0, 4);
-  if (sameYear) {
-    return `${formatDay(startDate)}${separator}${withEndYear ? formatDayYear(endDate) : formatDay(endDate)}`;
-  }
-  return `${formatDayYear(startDate)}${separator}${formatDayYear(endDate)}`;
-}
-
-/** Terse unit and date-range subtitle shown above the volume chart. */
-export function volumeWindowCaption(summary: VolumeWindowSummary): string {
-  const unit = summary.window === "four_week_avg" ? "Sets / week" : "Working sets";
-  return `${unit} · ${formatDateSpan(summary.startDate, summary.endDate, false, " – ")}`;
-}
-
-/** Descriptive text alternative for the horizontal bar chart SVG (`aria-label`). */
-export function volumeSummaryLabel(summary: VolumeWindowSummary): string {
-  const windowLabel =
-    summary.window === "this_week"
-      ? "This week"
-      : summary.window === "last_week"
-        ? "Last week"
-        : "4w avg";
-  const prefix =
-    summary.window === "four_week_avg"
-      ? "Average weekly working sets by muscle group"
-      : "Working sets by muscle group";
-  const span = formatDateSpan(summary.startDate, summary.endDate, true, " to ");
-  const list = summary.rows.map((row) => `${row.group} ${formatDecimal(row.sets)}`).join(", ");
-  return `${prefix}, ${windowLabel} (${span}): ${list}.`;
 }

@@ -42,7 +42,7 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
 
   if (held.status === "draft" && !held.stored) {
     return (
-      <div className="-ml-20 basis-full pt-1">
+      <div className="-ml-20 basis-[calc(100%+5rem)] shrink-0 pt-1">
         <UnstoredDraft
           opening={repeating}
           onRetry={() => {
@@ -55,7 +55,7 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
 
   if (held.status === "unreadable") {
     return (
-      <div className="-ml-20 basis-full pt-1">
+      <div className="-ml-20 basis-[calc(100%+5rem)] shrink-0 pt-1">
         <UnreadableDraft userId={userId} text={held.text} onChange={() => setHeld(readDraft(userId))} />
       </div>
     );
@@ -73,7 +73,7 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
         {repeating ? "Opening workout…" : "Repeat"}
       </button>
       {repeating ? (
-        <div className="-ml-20 basis-full">
+        <div className="-ml-20 basis-[calc(100%+5rem)] shrink-0">
           <p role="status" className="sr-only">
             Opening workout…
           </p>
@@ -81,7 +81,7 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
         </div>
       ) : null}
       {held.status === "draft" ? (
-        <div role="alert" className={`-ml-20 flex basis-full flex-col gap-2 ${noticeRule}`}>
+        <div role="alert" className={`-ml-20 flex basis-[calc(100%+5rem)] shrink-0 flex-col gap-2 ${noticeRule}`}>
           <p className="font-semibold">
             A workout is already in progress on this device. Resume or discard it before repeating this one.
           </p>

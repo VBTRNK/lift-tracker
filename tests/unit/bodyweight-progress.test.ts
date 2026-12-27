@@ -1,10 +1,8 @@
-// Bodyweight lift graphs (#20) and the y-axis gutter (F12), ADR-015, with
-// invented data.
+// Bodyweight lift graphs (#20), ADR-015, with invented data.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { niceTicks, yAxisLeft } from "../../src/domain/chart.ts";
-import { formatDecimal } from "../../src/domain/format.ts";
+import { niceTicks } from "../../src/domain/chart.ts";
 import { bodyweightPoints, type BodyweightSeries } from "../../src/domain/lift-graph.ts";
 import { liftPlots } from "../../src/domain/lift-plot.ts";
 import { recordsFor } from "../../src/domain/records.ts";
@@ -158,16 +156,4 @@ test("#20: rep ticks are whole numbers", () => {
       assert.ok(ticks.every(Number.isInteger) && ticks[0] <= min && ticks[ticks.length - 1] >= max, `${min}..${max}: ${ticks}`);
     }
   }
-});
-
-test("F12: the y-axis gutter grows with the widest tick label", () => {
-  assert.equal(yAxisLeft([]), 40);
-  assert.equal(yAxisLeft(["8", "10"]), 40);
-  assert.equal(yAxisLeft(["82,5", "1000"]), 40);
-  assert.equal(yAxisLeft(["225", "225,5"]), 44);
-  assert.equal(yAxisLeft(["998,5", "999", "999,5", "1000"]), 44);
-  assert.equal(yAxisLeft(["1000", "1002,5"]), 52);
-  // Room for every label at 7 units a character, 6 of them the gap to the plot.
-  for (const label of ["225,5", "1332,5"]) assert.ok(yAxisLeft([label]) - 6 - label.length * 7 > 0, label);
-  assert.equal(yAxisLeft(niceTicks(998.5, 1000, 4, 0.5).map(formatDecimal)), 44);
 });

@@ -77,7 +77,7 @@ function WorkoutRow({
         open={expanded}
         className="group scroll-mt-4 border-t border-line open:border-t-3 open:border-b-3 open:border-ink"
       >
-        <summary className="grid min-h-[46px] cursor-pointer list-none grid-cols-[80px_minmax(0,1fr)_56px_60px_24px] items-center py-2 text-left [&::-webkit-details-marker]:hidden">
+        <summary className="grid min-h-[46px] cursor-pointer list-none grid-cols-[80px_minmax(0,1fr)_64px_62px_24px] items-center py-2 text-left [&::-webkit-details-marker]:hidden">
           <span className="pr-2 font-bold tabular-nums">
             <span className="block">{formatWeekday(day)}</span>
             {showMonth ? (
@@ -85,8 +85,8 @@ function WorkoutRow({
             ) : null}
           </span>
           <span className="min-w-0 pr-2 group-open:font-bold wrap-anywhere">{workout.title}</span>
-          <span className="text-right text-meta tabular-nums">{duration ?? ""}</span>
-          <span className="text-right text-meta text-muted tabular-nums">
+          <span className="text-right text-meta whitespace-nowrap tabular-nums">{duration ?? ""}</span>
+          <span className="pl-2 text-right text-meta whitespace-nowrap text-muted tabular-nums">
             {setsText(recap.working_sets)}
           </span>
           <span className="flex justify-end text-muted">
@@ -167,7 +167,7 @@ export function HistoryList({
   const canReset = showAll || expandedWorkoutId !== null;
 
   return (
-    <div id="history" className="flex scroll-mt-4 flex-col">
+    <div className="flex flex-col">
       {canReset ? (
         <div className="mb-2 flex justify-end">
           <NavLink href={historyHref()} pendingLabel="Loading…" className={`${buttonQuiet} -my-2`}>
@@ -185,9 +185,12 @@ export function HistoryList({
           No finished workouts yet. A workout appears here once you finish it.
         </p>
       ) : (
-        <div className="flex flex-col">
+        <div className="flex flex-col [&:has(>section:last-child>ul>li:last-child>details[open])+div]:border-t-0">
           {later.length > 0 ? (
-            <section aria-labelledby="later-heading" className="flex flex-col border-t-3 border-ink">
+            <section
+              aria-labelledby="later-heading"
+              className="flex flex-col border-t-3 border-ink [&:has(>ul>li:last-child>details[open])+section]:border-t-0"
+            >
               <div className="flex min-h-[46px] items-center justify-between gap-3">
                 <h2 id="later-heading" className={heading}>
                   Later
@@ -213,7 +216,7 @@ export function HistoryList({
             <section
               key={group.month}
               aria-labelledby={`month-${group.month}`}
-              className="flex flex-col border-t-3 border-ink"
+              className="flex flex-col border-t-3 border-ink [&:has(>ul>li:last-child>details[open])+section]:border-t-0"
             >
               <div className="flex min-h-[46px] items-center justify-between gap-3">
                 <h2 id={`month-${group.month}`} className={heading}>

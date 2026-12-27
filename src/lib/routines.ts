@@ -131,10 +131,10 @@ export async function loadRoutines(supabase: SupabaseClient): Promise<RoutinesRe
 }
 
 /**
- * Best-effort routine list for `/workout`, `/history` and `/history/edit`
- * (R1-1, R2-N3, R2-N4): keeps all valid stored routines, falls back to
- * `DEFAULT_ROUTINES` on `unsupported` / `error` (or for an `invalid` `A`/`B`
- * row), and skips any invalid custom row.
+ * Best-effort routine list for `/workout`, `/progress`, `/history/report` and
+ * `/history/edit` (R1-1, R2-N3, R2-N4): keeps all valid stored routines, falls
+ * back to `DEFAULT_ROUTINES` on `unsupported` / `error` (or for an `invalid`
+ * `A`/`B` row), and skips any invalid custom row.
  */
 export function usableRoutines(read: RoutinesRead): Routine[] {
   if (read.status === "unsupported" || read.status === "error") {
@@ -152,8 +152,9 @@ export function usableRoutines(read: RoutinesRead): Routine[] {
 }
 
 /**
- * Best-effort routine read for `/workout`, `/history`, and `/history/edit`
- * (R1-1, R2-N3, R2-N4): never throws and always yields a usable ordered list.
+ * Best-effort routine read for `/workout`, `/history/report`, and
+ * `/history/edit` (R1-1, R2-N3, R2-N4): never throws and always yields a usable
+ * ordered list.
  */
 export async function loadRoutinesBestEffort(supabase: SupabaseClient): Promise<Routine[]> {
   try {

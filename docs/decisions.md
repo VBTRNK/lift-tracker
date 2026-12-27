@@ -783,9 +783,10 @@ Applies ADR-007 and ADR-008.
   seven-column `HomeWorkoutSummary` projection across all sources
   (`loadHomeWorkouts`) with zero weigh-in reads; `/workout` reads only
   `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
-  exercise's Previous, records and custom exercises; `/history` slices
-  attendance periods to the 12 shown before serializing and lists the newest
-  20 workouts (plus any deep-linked `?workout=` target). Every owner page
+  exercise's Previous, records and custom exercises; `/history` sends the
+  12-calendar-month strip and whole months newest first up to at least 20
+  counted workouts (plus any later-dated workouts and any deep-linked
+  `?workout=` target's whole month). Every owner page
   provides a `loading.tsx` route skeleton plus
   immediate client-side pending feedback on primary navigation, Resume,
   Start and Repeat controls (`useLinkStatus()` and `useTransition()`, with
@@ -826,9 +827,11 @@ Applies ADR-007 and ADR-013.
   and deleting a template never alters past finished workouts or an active draft.
   Before the migration runs (`PGRST205` / `42P01`), reads degrade to the A/B
   defaults and `/routines` says editing isn't available right now. If the
-  table read fails, `/workout`, `/history` and `/history/edit` keep working
-  with defaults, and Home keeps Resume, Discard and Custom workout working
-  while skipping snapshot writes. Rolling back after any non-A/B workout is
+  table read fails, `/workout`, `/history/report` and `/history/edit` keep
+  working with defaults, `/progress` drops the plan column while ordering
+  lifts with defaults, and Home keeps Resume, Discard and Custom workout
+  working while skipping snapshot writes. Rolling back after any non-A/B
+  workout is
   logged keeps the widened `routine_key` check in `src/domain/validate.ts`
   and `src/domain/types.ts` so waiting finishes and edits stay accepted.
 - Post-workout template update prompt (#33 part 2, Decision 8A as amended in

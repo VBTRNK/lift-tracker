@@ -33,7 +33,7 @@ export function DeleteWorkout({ id, title, date }: { id: string; title: string; 
 
   if (confirming) {
     return (
-      <div className="-ml-20 basis-full pt-1">
+      <div className="-ml-20 basis-[calc(100%+5rem)] shrink-0 pt-1">
         <ConfirmPanel
           confirmLabel={busy ? "Deleting…" : "Delete workout"}
           onConfirm={remove}
@@ -65,7 +65,7 @@ export function DeleteWorkout({ id, title, date }: { id: string; title: string; 
         Delete…
       </button>
       {message ? (
-        <p role="alert" className={`-ml-20 basis-full ${errorText}`}>
+        <p role="alert" className={`-ml-20 basis-[calc(100%+5rem)] shrink-0 ${errorText}`}>
           {message}
         </p>
       ) : null}

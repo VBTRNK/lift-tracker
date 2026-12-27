@@ -97,10 +97,11 @@ export default async function LiftPage({
     <PageShell
       sessionId={read.sessionId}
       activeTab="progress"
-      title={lift.label}
+      title="Lift"
+      gatedTitle={lift.label}
       sub
       backNode={<BackToProgress />}
-      headerRight={<ExerciseIcon name={exerciseIcon(lift.id, lift.metric_type)} size="md" />}
+      gatedHeaderRight={<ExerciseIcon name={exerciseIcon(lift.id, lift.metric_type)} size="md" />}
     >
       <LiftDetail
         liftId={lift.id}

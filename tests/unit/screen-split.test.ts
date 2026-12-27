@@ -270,8 +270,8 @@ test("#16 (R1-1): loadHistoryPageData isolates returned, rejected, and thrown me
 });
 
 test("#16 (R1-3), #85: canonical /history, /progress/lift, full-session links, and old-link redirects preserve encoded punctuation", () => {
-  assert.equal(historyHref(), "/history#history");
-  assert.equal(historyHref({ all: true }), "/history?history=all#history");
+  assert.equal(historyHref(), "/history");
+  assert.equal(historyHref({ all: true }), "/history?history=all");
   assert.equal(
     liftHref("custom:reps:café+curl/1"),
     "/progress/lift?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1",
@@ -296,8 +296,8 @@ test("#16 (R1-3), #85: canonical /history, /progress/lift, full-session links, a
   assert.equal(oldLink("/", {}), null);
   assert.equal(oldLink("/", { saved: "1" }), null);
   assert.equal(oldLink("/", { history: "recent" }), null);
-  assert.equal(oldLink("/", { history: "all" }), "/history?history=all#history");
-  assert.equal(oldLink("/", { exercise: "" }), "/history#history");
+  assert.equal(oldLink("/", { history: "all" }), "/history?history=all");
+  assert.equal(oldLink("/", { exercise: "" }), "/history");
   assert.equal(
     oldLink("/", { exercise: "custom:reps:café+curl/1" }),
     "/progress/lift?exercise=custom%3Areps%3Acaf%C3%A9%2Bcurl%2F1",

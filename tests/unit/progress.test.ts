@@ -519,9 +519,9 @@ test("#85 L6/X1: oldLink, liftHref, and resolveLiftPage handle redirects, odd pu
   ];
 
   for (const [path, query, want] of [
-    ["/", { exercise: "" }, "/history#history"],
-    ["/", { exercise: "", history: "all" }, "/history?history=all#history"],
-    ["/", { history: "all" }, "/history?history=all#history"],
+    ["/", { exercise: "" }, "/history"],
+    ["/", { exercise: "", history: "all" }, "/history?history=all"],
+    ["/", { history: "all" }, "/history?history=all"],
     ["/", {}, null],
     ["/", { exercise: "pull_up" }, "/progress/lift?exercise=pull_up"],
     ["/", { exercise: "pull_up", history: "all" }, "/progress/lift?exercise=pull_up&history=all"],
@@ -542,17 +542,17 @@ test("#85 L6/X1: oldLink, liftHref, and resolveLiftPage handle redirects, odd pu
 
   assert.deepEqual(open(liftHref("pull_up"), list.slice(1)), {
     text: "That exercise has no finished workouts.",
-    history: "/history#history",
+    history: "/history",
   });
   assert.deepEqual(open(liftHref("pull_up", true), list.slice(1)), {
     text: "That exercise has no finished workouts.",
-    history: "/history?history=all#history",
+    history: "/history?history=all",
   });
   assert.deepEqual(open("/progress/lift"), { redirect: "/progress" });
   assert.deepEqual(open("/progress/lift?exercise="), { redirect: "/progress" });
 
   // No redirect loop from History fallback links.
-  for (const to of ["/history#history", "/history?history=all#history"]) {
+  for (const to of ["/history", "/history?history=all"]) {
     assert.equal(oldLink("/history", Object.fromEntries(new URL(to, "https://x").searchParams)), null);
   }
 });

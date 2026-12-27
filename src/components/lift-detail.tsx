@@ -144,9 +144,9 @@ export function LiftDetail({
             <li key={item.workoutId}>
               <SafeLink
                 href={workoutHref(item.workoutId)}
-                className="grid min-h-[58px] grid-cols-[80px_minmax(0,1fr)_auto_28px] items-center gap-x-1 py-2 text-left"
+                className="grid min-h-[58px] grid-cols-[80px_minmax(0,1fr)_auto_28px] items-center py-2 text-left"
               >
-                <span className="tabular-nums">
+                <span className="pr-2 tabular-nums">
                   <span className="block font-bold">{formatWeekday(item.date)}</span>
                   <span className="mt-0.5 block text-meta text-muted">
                     {formatMonthIn(item.date, today)}

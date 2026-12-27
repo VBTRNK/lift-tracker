@@ -6,7 +6,7 @@ import { hashTargetId } from "@/lib/history-navigation";
 /**
  * Scrolls the current URL hash target into view once the resolved route tree
  * is in the DOM (#16, F14). Needed because `loading.tsx` streams a Suspense
- * fallback before destination anchors (`#history`, `#workout-<id>`) exist on cold loads, redirects, and cross-route links.
+ * fallback before destination anchors (`#workout-<id>`) exist on cold loads, redirects, and cross-route links.
  * Uses `scrollIntoView` (respecting `scroll-mt-4`) with zero inline styles
  * (ADR-009).
  */
