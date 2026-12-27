@@ -141,6 +141,7 @@ const CALENDAR = {
   weekdayShort: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }),
   dayMonth: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }),
   month: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }),
+  monthLong: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long" }),
   monthYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }),
 };
 
@@ -192,4 +193,21 @@ export function formatMonthShort(date: string): string {
 /** "2026-11-01" → "November 2026". */
 export function formatMonth(date: string): string {
   return CALENDAR.monthYear.format(calendar(date));
+}
+
+/** "2026-11-01" → "November". */
+export function formatMonthName(date: string): string {
+  return CALENDAR.monthLong.format(calendar(date));
+}
+
+/** "2026-12" → "December" in the year of `today`, else "December 2025" (M4). */
+export function formatMonthHeading(month: string, today: string): string {
+  return month.slice(0, 4) === today.slice(0, 4)
+    ? formatMonthName(`${month}-01`)
+    : formatMonth(`${month}-01`);
+}
+
+/** "2026-03-15" → "Mar 2026". */
+export function formatMonthYearShort(date: string): string {
+  return `${formatMonthShort(date)} ${date.slice(0, 4)}`;
 }

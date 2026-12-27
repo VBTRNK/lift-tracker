@@ -9,11 +9,13 @@ import { WORKOUT_COLUMNS } from "@/lib/history";
 import type { ServerSupabaseClient } from "@/lib/supabase/server";
 import { writeRefusal, type Denied } from "@/lib/write-refusal";
 
-/** Every route whose server render reads finished workouts (#16, #33, #50, R1-2). */
+/** Every route whose server render reads finished workouts (#16, #33, #50, #85, R1-2). */
 function revalidateWorkoutRoutes() {
   revalidatePath("/");
   revalidatePath("/history");
   revalidatePath("/history/report");
+  revalidatePath("/progress");
+  revalidatePath("/progress/lift");
   revalidatePath("/routines");
   revalidatePath("/workout");
 }

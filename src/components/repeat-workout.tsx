@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { Icon } from "@/components/icon";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
 import { NavLink } from "@/components/nav-link";
 import { OpenOffline } from "@/components/offline-mode";
@@ -41,23 +42,46 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
 
   if (held.status === "draft" && !held.stored) {
     return (
-      <UnstoredDraft
-        opening={repeating}
-        onRetry={() => {
-          if (!session.ended()) storeAndOpen(held.draft, held.storedRev);
-        }}
-      />
+      <div className="-ml-20 basis-full pt-1">
+        <UnstoredDraft
+          opening={repeating}
+          onRetry={() => {
+            if (!session.ended()) storeAndOpen(held.draft, held.storedRev);
+          }}
+        />
+      </div>
     );
   }
 
   if (held.status === "unreadable") {
-    return <UnreadableDraft userId={userId} text={held.text} onChange={() => setHeld(readDraft(userId))} />;
+    return (
+      <div className="-ml-20 basis-full pt-1">
+        <UnreadableDraft userId={userId} text={held.text} onChange={() => setHeld(readDraft(userId))} />
+      </div>
+    );
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <>
+      <button
+        type="button"
+        className="inline-flex min-h-[44px] items-center gap-2 font-semibold disabled:opacity-60"
+        disabled={repeating}
+        onClick={repeat}
+      >
+        <Icon name="redo" className="size-[22px]" />
+        {repeating ? "Opening workout…" : "Repeat"}
+      </button>
+      {repeating ? (
+        <div className="-ml-20 basis-full">
+          <p role="status" className="sr-only">
+            Opening workout…
+          </p>
+          <OpenOffline to="/workout" />
+        </div>
+      ) : null}
       {held.status === "draft" ? (
-        <div role="alert" className={`flex flex-col gap-2 ${noticeRule}`}>
+        <div role="alert" className={`-ml-20 flex basis-full flex-col gap-2 ${noticeRule}`}>
           <p className="font-semibold">
             A workout is already in progress on this device. Resume or discard it before repeating this one.
           </p>
@@ -66,22 +90,6 @@ export function RepeatWorkout({ userId, workout }: { userId: string; workout: Wo
           </NavLink>
         </div>
       ) : null}
-      <button
-        type="button"
-        className={`${buttonSecondary} self-start`}
-        disabled={repeating}
-        onClick={repeat}
-      >
-        {repeating ? "Opening workout…" : "Repeat this workout"}
-      </button>
-      {repeating ? (
-        <>
-          <p role="status" className="sr-only">
-            Opening workout…
-          </p>
-          <OpenOffline to="/workout" />
-        </>
-      ) : null}
-    </div>
+    </>
   );
 }

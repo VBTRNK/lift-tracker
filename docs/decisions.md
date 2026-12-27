@@ -380,8 +380,10 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
 - A server component draws no SVG itself: React may send a server-drawn one
   in pieces, each hidden with a `style` that the CSP blocks. So every chart
   and icon is one client component that gets plain values as props
-  (`src/components/drawing.tsx`, `icon.tsx`; measured for #85: a lift chart
-  gave 90 blocked styles, the report's small arrows 2, now none).
+  (`src/components/trend-chart.tsx`, `progress-charts.tsx`,
+  `history-year-strip.tsx`, `exercise-icon.tsx`, `icon.tsx`; measured for
+  #85: a lift chart gave 90 blocked styles, the report's small arrows 2, now
+  none).
 - Charts, the timer and the logger are checked on `next build && next start`.
 - The web manifest and its icons answer without credentials, because Chrome
   fetches manifests without cookies.
@@ -504,8 +506,9 @@ Date: 2026-12-18 (#7, S2); read-path access revised 2026-12-20 (#30);
   too, so the server refuses first.
 - Mutating Server Actions and `/login` check access with `getUser()` and
   `is_allowed()` (`getAccess()` in `src/lib/access.ts`). Read-only owner
-  pages (`/`, `/history`, `/history/edit`, `/history/report`, `/routines`,
-  `/settings`, `/weight` and `/workout`) pre-check verified JWT claims with `getClaims()`
+  pages (`/`, `/history`, `/history/edit`, `/history/report`, `/progress`,
+  `/progress/lift`, `/routines`, `/settings`, `/weight` and `/workout`)
+  pre-check verified JWT claims with `getClaims()`
   (ADR-009) so rejected or missing claims never reach the parallel
   application reads (warm asymmetric ES256 requests verify locally against
   cached JWKS; `getClaims()` may still fetch JWKS, refresh an expiring
@@ -923,15 +926,16 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
 on-demand monthly training report (#50) 2026-12-26; the place beside a
-change (#77) 2026-12-26; tabs at the bottom, `/settings`, Home's week, and
-the trend and weigh-ins on `/weight` 2026-12-27 (#85).
-Applies ADR-007, ADR-009 and ADR-013.
+change (#77) 2026-12-26; tabs at the bottom, `/settings`, Home's week,
+`/weight`, `/progress`, `/progress/lift` and History redesigned 2026-12-27
+(#85). Applies ADR-007, ADR-009 and ADR-013.
 
-- Three top-level routes share a labelled `<nav aria-label="Primary">`
-  (`Home | History | Weight`, `aria-current="page"`), pinned to the bottom of
-  the screen by `PageShell` and `/offline` alike (omitted on `/login`, 404,
-  `No access`, `DataUnavailable` and `/workout`, where the timer takes its
-  place). Each page's title is its own name; Home's is the date:
+- Four top-level routes share a labelled `<nav aria-label="Primary">`
+  (`Home | History | Progress | Weight`, `aria-current="page"`), pinned to
+  the bottom of the screen by `PageShell` and `/offline` alike (omitted on
+  `/login`, 404, `No access`, `DataUnavailable` and `/workout`, where the
+  timer takes its place). On `/offline`, `/history/report` activates the
+  `Progress` tab. Each page's title is its own name; Home's is the date:
   - `/` (Home): start or resume a workout, below this week, reading
     `HomeWorkoutSummary` across all sources with no weigh-in reads. The week
     runs from Monday to today and shows a letter per day, from the title a
@@ -940,30 +944,49 @@ Applies ADR-007, ADR-009 and ADR-013.
     deleted. Of two on a day the later one shows. It counts distinct workouts
     up to today in Amsterdam (`counted`, `src/domain/attendance.ts`), and
     follows the clock, because the installed app can stay open overnight.
-    Legacy `/?exercise=…` and `/?history=all` links redirect to
-    `/history?…#history`. A confirmed finish arrives with `?saved=<id>` (plus
-    `&rev=<n>` for presets that recorded `template_revision`): Home latches the
-    save confirmation (and any matching live post-workout template update
-    prompt, ADR-014) for that visit, with the workout's recap linking to its
-    session, and strips `saved` and `rev` via `history.replaceState`
-    (preserving hash and other params) so reloads and Back/Forward do not
-    replay them. An ID that isn't in the history, and `/offline`, show the
-    confirmation alone. So does the error screen when the history can't be read
-    for the verified owner; `saved` and `rev` stay in the address there, so
-    `Retry` brings back both the recap and any prompt.
-  - `/history`: Attendance (Week, Month, Year, Days), Volume (This week,
-    Last week, 4w avg), and Lift progress & Workouts (`#history`). It reads no
-    weigh-ins.
-    Collapsed workout rows show floored duration (`<1m`, `42m`, `1h 15m`)
-    beside the working-set count, omitting duration for zero-length Strong
-    imports (`ended_at === started_at`, `src/import/strong.ts`). Filtered exercise
-    rows link directly to their full session
-    (`/history?workout=<id>#workout-<id>`), which opens bounded beside the
-    20-workout preview (or shows a fallback notice if missing) when
-    `exercise` is absent; blocked Repeat offers a direct `Resume workout`
-    link to `/workout`. Expanded workouts logged in the app offer `Edit`
-    (`/history/edit?workout=<id>`, ADR-008); `Save` and `Cancel` return to
-    that session, replacing the edit screen in the browser's history.
+    Legacy `/?exercise=<id>` links redirect to `/progress/lift?exercise=<id>`
+    (preserving `history=all`), and `/?exercise=` or `/?history=all` redirect
+    to `/history` (`oldLink`, `src/lib/history-navigation.ts`). A confirmed
+    finish arrives with `?saved=<id>` (plus `&rev=<n>` for presets that
+    recorded `template_revision`): Home latches the save confirmation (and
+    any matching live post-workout template update prompt, ADR-014) for that
+    visit, with the workout's recap linking to its session, and strips `saved`
+    and `rev` via `history.replaceState` (preserving hash and other params) so
+    reloads and Back/Forward do not replay them. An ID that isn't in the
+    history, and `/offline`, show the confirmation alone. So does the error
+    screen when the history can't be read for the verified owner; `saved` and
+    `rev` stay in the address there, so `Retry` brings back both the recap and
+    any prompt.
+  - `/history`: the 12-calendar-month strip and every finished workout,
+    grouped by whole month newest first (with later-dated workouts on top
+    under `Later`). Reads only `workouts` — no weigh-ins and no routines.
+    Legacy `/history?exercise=<id>` links redirect to
+    `/progress/lift?exercise=<id>` (preserving `history=all`); an empty
+    `exercise` stays on `/history`. Collapsed workout rows show the day,
+    title, floored duration (`<1m`, `42m`, `1h 15m`, omitted for zero-length
+    Strong imports) and working-set count, opening in place (`<details>`) to
+    show each exercise's change since last time, later-order context (#77),
+    `PR` chips, note, `Repeat` (for custom workouts, with `Resume workout` if
+    blocked), `Edit` (`/history/edit?workout=<id>`, ADR-008; omitted for
+    imports) and `Delete…`. Whole months load up to at least 20 counted
+    workouts; a linked older workout (`/history?workout=<id>#workout-<id>`)
+    brings its whole month beside the preview (or shows a fallback notice if
+    missing), keeping `Show all N workouts` and `Show recent`.
+  - `/progress`: sets per muscle group this week against this week's plan and
+    4-week average, a `<Month> report →` link to `/history/report`, and every
+    logged lift with its 3-month value, change and sparkline. Reads `workouts`
+    and `routine_templates` concurrently in isolation (`Promise.allSettled`):
+    a routine read failure or an unreadable routine in rotation drops only the
+    plan column to `–` and shows Home's message (`Retry` or `Edit routines`),
+    while done sets, 4-week averages and lifts (ordered by built-in A and B on
+    failure) still render.
+  - `/progress/lift?exercise=<id>`: one lift's latest value, 3-month change,
+    range-switchable chart (`3M | 1Y | All`), personal best and dated workout
+    list (newest 20, then `Show all N workouts`), each row linking to its full
+    session. Reads only `workouts`. Back returns to the same scroll position
+    in `/progress` when opened from there. Empty or missing `exercise`
+    redirects to `/progress`; an exercise without finished workouts shows its
+    notice and a link to History (preserving `history=all`).
   - `/settings`, behind the icon beside Home's date (live only): a way to
     `/routines`, Export, and `Sign out`. It reads no data. `No access` and
     `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
@@ -983,7 +1006,7 @@ Applies ADR-007, ADR-009 and ADR-013.
   - PRs follow the logger (`liveFeedback`, ADR-013): a best at that load
     over every position. First attempts, ties, warm-ups, unknown loads and
     cardio never count, nor does a best for one position only. Per exercise
-    and load only the best set gets the `★`, so stars and total agree.
+    and load only the best set gets the PR mark, so marks and total agree.
   - A preset also shows, beside an exercise, the change since the previous
     session of the same routine, all its entries taken together and only
     with the same number of working sets: total reps at the same loads
@@ -992,62 +1015,45 @@ Applies ADR-007, ADR-009 and ADR-013.
     (`+5 s/side`). Anything else shows nothing, and it never looks further
     back. Custom workouts and imports show no change.
   - A shown change also names the exercise's place when it came later than in
-    that session (`−2 reps · 4th, was 1st`, #77); an earlier or equal place
-    shows nothing. The place is the order of the cards at Finish, so an
-    exercise done later counts only if its card was moved. It is context,
-    not a cause: PRs, Previous, prefill and the template ignore it. The
-    digest says that it lists exercises in the order of the workout.
+    that session (`3rd, was 1st`, #77); an earlier or equal place shows
+    nothing. The place is the order of the cards at Finish, so an exercise
+    done later counts only if its card was moved. It is context, not a cause:
+    PRs, Previous, prefill and the template ignore it. The digest says that
+    it lists exercises in the order of the workout.
 - Server Action revalidation covers every route that reads the changed
   table: `finishWorkout` and `editWorkout` (when `saved`) and `deleteWorkout`
-  revalidate `/`, `/history`, `/history/report`, `/routines` and `/workout`;
+  revalidate `/`, `/history`, `/history/report`, `/progress`, `/progress/lift`,
+  `/routines` and `/workout`;
   `saveWeighIn`, `deleteWeighIn` and `clearWeighInMetric` (when `cleared` or
   `stale`) revalidate `/weight` and `/history/report`;
   `saveRoutineTemplate`, `deleteRoutineTemplate`, `reorderRoutines`,
   `restoreDefaultRoutine` and `restoreDefaultRoutines` revalidate `/`,
-  `/routines`, `/history`, `/history/edit`, `/history/report` and `/workout`.
-- Attendance counts every source (ADR-007's function) by Week, Month, Year
-  or Days, switched on the device. Week, Month and Year show only the bar
-  chart of the last 12 periods: empty ones read 0, and the current one is a
-  dashed bar (its text label says "so far"). The domain still totals complete
-  periods (`summarizeAttendance`), for T2, but the bar views show no summary
-  or list. Days (#46, `src/domain/heatmap.ts`, `src/components/attendance-heatmap.tsx`)
-  renders a rolling 52-week (`364`-day) Monday-to-Sunday daily SVG heatmap
-  ending with the current week in `Europe/Amsterdam` (51 full prior weeks plus
-  the current week; no calendar-year picker and no streak counters). The server
-  projects only compact per-day `{ date, workouts: { id, title }[] }` summaries
-  for `[startDate, today]` (deduplicated by workout ID and covering all sources
-  so daily counts reconcile with `attendance()`); intensity encodes `0`, `1`,
-  and `2+` workouts per day, while cells strictly after `today` draw as dashed
-  outlines (`future`, never counted as workouts or missed days). Tapping the
-  SVG maps pointer coordinates via `getBoundingClientRect()` to select any
-  cell, highlights it with a high-contrast ring, and updates the detail bar
-  below with the date, status/count, and `SafeLink` session links to
-  `/history?workout=<id>#workout-<id>` alongside `←` / `→` (`>= 44 px`)
-  steppers jumping between logged training days (using `aria-disabled` at
-  boundaries so keyboard focus stays in the detail bar; defaulting to the
-  latest logged training day in the window, or `today` when none exist).
-- Weekly volume by muscle group (#36, `src/domain/volume.ts`,
-  `src/components/volume-card.tsx`, `HorizontalBarChart` in
-  `src/components/charts.tsx`) sits directly under `Attendance` on
-  `/history`. The server pre-aggregates working sets (all workout sources,
-  deduplicated by workout ID, warm-ups and `!countsTowardRecords` entries
-  such as `treadmill` excluded, using the performed `entry.exercise_id`
-  rather than `substitute_for`, and excluding workouts dated after `today`)
-  into three `Europe/Amsterdam` Monday-week windows: `This week` (current
-  Mon–`today`), `Last week` (previous complete Mon–Sun), and `4w avg`
-  (trailing 28 calendar days ending `today`, divided by `4` and rounded to 1
-  decimal). A single terse caption line directly under the `Volume` header
-  names the active unit and date span (`Working sets · …` for weekly totals,
-  `Sets / week · …` for `4w avg`). `HorizontalBarChart` draws proportional
-  horizontal SVG bars (`viewBox="0 0 360 ..."`, zero inline styles,
-  ADR-009) with fixed
-  anatomical group order (`Chest`, `Back`, `Shoulders`, `Arms`, `Quads`,
-  `Hamstrings`, `Calves`, `Core`), comma-decimal `tabular-nums` counts at
-  each bar's end, and a descriptive `aria-label` listing all shown groups;
-  `Other` (custom and unmapped `strong:` exercises, including any unmapped
-  imported cardio via `countsTowardRecords`) appends only when its count in
-  the active window is greater than zero. Empty windows show `"No working
-  sets in this window."` and never draw an empty axis.
+  `/routines`, `/history/edit`, `/history/report`, `/progress`,
+  `/progress/lift` and `/workout`.
+- History's year strip (`src/domain/progress.ts`, `src/components/history-year-strip.tsx`)
+  shows the last 12 calendar months ending with the current month in
+  `Europe/Amsterdam` (adding empty months itself) over distinct workouts that
+  started today or earlier (`counted`, `src/domain/attendance.ts`). Month
+  counts, the header total (`N in 12 months`) and the month headings all
+  count that same set (two workouts on one day count twice and share one
+  black square; future days are not drawn; no tap interaction). Without a
+  counted workout there is no strip. Workouts dated strictly after today
+  stand on top under `Later` with their date, are always shown, and do not
+  count toward the 20-workout whole-month preview. Month headings omit the
+  current year and include earlier years.
+- Sets this week (`src/domain/volume.ts`, `src/domain/progress.ts`,
+  `src/components/progress-charts.tsx`) sits at the top of `/progress`. Done
+  and 4-week average come from `summarizeWeeklyVolume` (all workout sources,
+  deduplicated, warm-ups and `!countsTowardRecords` entries excluded,
+  workouts dated after today excluded, using performed `exercise_id`). The
+  weekly plan sums every slot's `sets` across rotating routines by
+  `volumeGroupFor(slot.exercise_ids[0])` (no new setting or migration;
+  built-in A and B when unseeded or unmigrated; `–` when nothing rotates,
+  routines fail to read, or an unreadable routine is in rotation). One box
+  per set shows done (ink), still to do (open outline) and over plan (extra
+  grey), crossed by the orange 4-week average line, with done, plan and
+  1-decimal average columns aligned under their own mark key. `Other` appears
+  only when done, plan or 4-week average is non-zero.
 - A weigh-in names only the fields typed: the upsert on `(owner_id,
   logged_date)` updates those columns, so a blank field keeps that day's
   stored value and a date never gets a second row. Weight and waist take
@@ -1085,43 +1091,35 @@ Applies ADR-007, ADR-009 and ADR-013.
   the line, never zero). `Waist` plots actual logged `cm` readings connected
   directly (`dots` + `line`, never inventing zero for missing days),
   aligned to the range domain and centred when `All` collapses to one day.
-- The lift graph has at most one point per finished workout, from its
-  eligible working sets, over repeated instances of the exercise; the first
-  of equal sets wins. It is computed from history on the server, with no
-  stored column. The exercise lives in the URL
-  (`/history?exercise=…#history`). The logger's PR and records stay per load
-  (ADR-013).
-  - Load and reps (#15): the highest estimated one-rep max, by Epley (load ×
-    (1 + reps / 30); one rep is the load) for every set alike, so load and
-    rep changes stay on one trend. A set needs reps and a load above zero.
-  - Bodyweight lifts (#20) chart the work at the bar, never body weight, so
-    weigh-ins don't move or remove a point. A set needs reps. Sets at BW (0)
-    plot `Best reps (BW)`; sets with load added plot `Best added load`, reps
-    breaking ties, so more reps at a lighter load don't raise that line.
-    With both, a `BW reps | Weighted` toggle opens on BW reps; with one, that
-    one opens and there is no toggle. Assisted sets and imported sets without
-    a load (`BW ?`) stay in the log only.
-  - Holds plot best seconds, with no header line or bold set. A set needs
-    seconds.
-  - The header names the shown graph's latest and best points with their
-    sets, and the log bolds each workout's set behind its point, adding the
-    estimate for a load-and-reps lift.
-- The exercise picker (#21, #33) is a native select that opens a choice at
-  once, with no submit button. `All workouts` comes first, then the logged
-  exercises once each under each stored routine in `(position, key)` order,
-  one shared group (`Workout A & B` when only those default titles exist,
-  else `Shared across routines`) for exercises appearing in two or more
-  routines, and `Other` (by name); empty groups are left out and labels
-  shared across groups show their unit (`groupLoggedExercises`). The URL owns
-  the choice, so Back and Forward move the select too; a new choice drops
-  `workout` and `history=all`. A full-session link and the expanded list
-  already show `All workouts`, which can't be chosen again, so both offer
-  `Show recent` (`/history#history`) beside the heading.
-- Charts are SVG built from geometry, presentation attributes and classes
-  (`src/components/charts.tsx`, `src/domain/chart.ts`), with no `style`
-  attribute (B8), each with a text label that states its range and values.
-  The space left of a line chart grows with its widest y label
-  (`yAxisLeft`, F12).
+- Lift progress (`src/domain/lift-graph.ts`, `src/domain/progress.ts`,
+  `src/components/progress-charts.tsx`, `src/components/lift-detail.tsx`,
+  `src/components/trend-chart.tsx`) derives at most one point per counted
+  finished workout (up to and including today in Amsterdam; later-dated
+  workouts stay in the list only with no value or bold set). Progress orders
+  lifts with `groupLoggedExercises` (by routine, then shared, then `Other
+  lifts`), showing each lift's latest value (grey when older than 3 months,
+  `–` when none), 3-month change (omitted with fewer than 2 points in 3M,
+  `0` when unchanged), and a 3-month sparkline sharing one 3-month x-domain
+  and ending in a black square.
+  - Load and reps (#15): highest estimated 1RM by Epley (`load × (1 + reps /
+    30)`; 1 rep is the load), requiring reps and load > 0.
+  - Bodyweight lifts (#20): separate `BW reps` (load = 0) and `Weighted`
+    (load > 0, reps breaking ties) series; assisted and unknown-load sets
+    stay in the log only. The row and page open on the series of the latest
+    workout with a point (`Weighted` when that workout has both), offering a
+    `BW reps | Weighted` switch when both have counted points. When a
+    weighted lift's 3-month start and end share the same load, its change is
+    in reps.
+  - Holds plot best seconds, with no bold set.
+  - `/progress/lift` uses `TrendChart` (without reading squares, latest point
+    in red) over `3M`, `1Y` and `All` (default `All`; every range ends today;
+    empty ranges keep the chart's height and show `No points in this range.`;
+    lifts with no counted point show the app's own explanation with no value,
+    ranges or `Best`).
+- Charts are client-side SVGs built from geometry, presentation attributes
+  and classes (`src/components/trend-chart.tsx`, `progress-charts.tsx`,
+  `history-year-strip.tsx`, `src/domain/chart.ts`), with no `style` attribute
+  (ADR-009), each with a text `aria-label` that states its range and values.
 - Weigh-ins are read in pages like workouts (`readAllPages`). When they can't
   be read, `/weight` says so as a whole, with `Retry`. On `/history/report`,
   `Promise.allSettled` isolates that failure (returned `{ ok: false }` or
@@ -1145,9 +1143,9 @@ Applies ADR-007, ADR-009 and ADR-013.
   download `Blob` URLs revoke after 10 s or on unmount so mobile browsers
   never abort the download.
 - On-demand monthly training report (#50, `src/domain/monthly-report.ts`,
-  `/history/report?month=YYYY-MM`, live-only in `LIVE_ONLY`, reached from a
-  quiet `Monthly report` link near the top of `/history` without adding a
-  top-level tab): derived on read with no schema migration, isolating
+  `/history/report?month=YYYY-MM`, live-only in `LIVE_ONLY`, reached from
+  `<Month> report →` on `/progress` under the `Progress` tab, returning to
+  `/progress`): derived on read with no schema migration, isolating
   body-metrics and routines read failures (`loadHistoryPageData` +
   `loadRoutinesBestEffort`, falling back to `DEFAULT_ROUTINES`).
   - Month boundaries use `Europe/Amsterdam` local calendar dates; invalid,
@@ -1174,7 +1172,7 @@ Applies ADR-007, ADR-009 and ADR-013.
     target month and full preceding month (`e1rmPoints` for `weight_reps`,
     `bodyweightPoints` weighted then BW for `bw_plus` per `#20`, best seconds
     with matching timing for `duration`), linking to
-    `/history?exercise=<id>#history`.
+    `/progress/lift?exercise=<id>`.
   - Less frequent or absent regular exercises map each working entry (ignoring
     warm-up-only entries) to its canonical ID
     `entry.substitute_for ?? entry.exercise_id`, partition exercises by
@@ -1182,8 +1180,9 @@ Applies ADR-007, ADR-009 and ADR-013.
     workout at most once per group, labelled by the unique shared slot
     `choice.label` or else the most-logged member's label), require `>= 3`
     sessions in the preceding count-comparison window (`R2-N1`), and flag
-    only groups at `0` (absent) or `<= prevCount / 2`. Omitted when no
-    preceding-month baseline exists.
+    only groups at `0` (absent) or `<= prevCount / 2` (linking to
+    `/progress/lift?exercise=<id>`). Omitted when no preceding-month baseline
+    exists.
   - Body metrics report rounded 1-decimal monthly means (`roundWeight`) for
     weight and waist with deltas vs the full preceding month only when both
     months have `>= 1` reading; missing weight shows `"No weight readings"`,

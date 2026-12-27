@@ -8,7 +8,7 @@ import { lastDone, weekWorkouts } from "@/domain/home";
 import { savedRecap } from "@/domain/recap";
 import { readAsOwner } from "@/lib/access";
 import { loadHomeWorkouts } from "@/lib/history";
-import { legacyHistoryRedirect, parseSavedRev } from "@/lib/history-navigation";
+import { oldLink, parseSavedRev } from "@/lib/history-navigation";
 import { buildSnapshot } from "@/lib/offline-data";
 import {
   loadRoutines,
@@ -41,7 +41,7 @@ export default async function Home({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const legacy = legacyHistoryRedirect(params);
+  const legacy = oldLink("/", params);
   if (legacy) redirect(legacy);
 
   const read = await readAsOwner(readHome);

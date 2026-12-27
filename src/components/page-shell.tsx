@@ -24,6 +24,8 @@ export function PageShell({
   today,
   sub = false,
   back,
+  backNode,
+  headerRight,
   settings = false,
   sessionId,
   activeTab,
@@ -38,6 +40,10 @@ export function PageShell({
   sub?: boolean;
   /** Adds the arrow back, on such a page. */
   back?: { href: string; pending: string };
+  /** Custom back control (for returning to a list's scroll position). */
+  backNode?: ReactNode;
+  /** Static right-side header element (e.g. a link or icon). */
+  headerRight?: ReactNode;
   /** The way to Settings, on Home only. */
   settings?: boolean;
   /** The session an owner page was rendered for: gates the content. */
@@ -51,15 +57,16 @@ export function PageShell({
       <SessionScope sessionId={sessionId ?? null}>
         <header className={`${pageHeader} -mb-6`}>
           <div className="flex min-w-0 items-center gap-1.5">
-            {back ? (
-              <NavLink
-                href={back.href}
-                ariaLabel="Back"
-                pendingLabel={back.pending}
-                className={`${iconButton} -ml-2.5`}
-                icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
-              />
-            ) : null}
+            {backNode ??
+              (back ? (
+                <NavLink
+                  href={back.href}
+                  ariaLabel="Back"
+                  pendingLabel={back.pending}
+                  className={`${iconButton} -ml-2.5`}
+                  icon={<Icon name="back" className="size-[26px]" strokeWidth={2.2} />}
+                />
+              ) : null)}
             {today === undefined ? (
               <h1 className={sub ? pageSubtitle : pageTitle}>{title}</h1>
             ) : (
@@ -68,6 +75,7 @@ export function PageShell({
               </h1>
             )}
           </div>
+          {headerRight}
           {settings ? (
             <NavLink
               href="/settings"

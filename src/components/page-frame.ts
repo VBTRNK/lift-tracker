@@ -2,11 +2,12 @@
 
 import type { IconName } from "@/components/icon";
 
-export type PrimaryTab = "home" | "history" | "weight";
+export type PrimaryTab = "home" | "history" | "progress" | "weight";
 
 export const TABS: readonly { id: PrimaryTab; href: string; label: string; pending: string; icon: IconName }[] = [
   { id: "home", href: "/", label: "Home", pending: "Home…", icon: "home" },
   { id: "history", href: "/history", label: "History", pending: "History…", icon: "history" },
+  { id: "progress", href: "/progress", label: "Progress", pending: "Progress…", icon: "progress" },
   { id: "weight", href: "/weight", label: "Weight", pending: "Weight…", icon: "weight" },
 ];
 

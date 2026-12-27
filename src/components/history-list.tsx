@@ -1,13 +1,21 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment } from "react";
 import { DeleteWorkout } from "@/components/delete-workout";
 import { Icon } from "@/components/icon";
 import { SafeLink } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import { RepeatWorkout } from "@/components/repeat-workout";
-import { buttonQuiet, buttonSecondary, noticeRule } from "@/components/styles";
+import { buttonQuiet, heading, noticeRule } from "@/components/styles";
+import { localDate } from "@/domain/attendance";
 import { exerciseLabel } from "@/domain/catalogue";
-import { formatDate, formatDuration, formatSet } from "@/domain/format";
-import { formatChange, formatLater, recaps, setsText } from "@/domain/recap";
+import {
+  formatDate,
+  formatDuration,
+  formatMonthHeading,
+  formatMonthIn,
+  formatSet,
+  formatWeekday,
+} from "@/domain/format";
+import { formatChange, formatLater, recaps, setsText, type Recap } from "@/domain/recap";
 import type { ExerciseEntry, LoggedSet, Workout } from "@/domain/types";
 import {
   editHref,
@@ -18,124 +26,224 @@ import {
 
 export { HISTORY_PREVIEW };
 
-/** An exercise's sets as one line, with a star after each new PR. Split only there: a long history has many lines. */
-function setsLine(entry: ExerciseEntry, prs: ReadonlySet<LoggedSet>): ReactNode[] {
-  const parts: ReactNode[] = [];
-  let text = "";
-  entry.sets.forEach((set, i) => {
-    text += `${i > 0 ? ", " : ""}${set.is_warmup ? "W " : ""}${formatSet(entry.metric_type, set)}`;
-    if (!prs.has(set)) return;
-    parts.push(
-      <Fragment key={i}>
-        {`${text}\u00a0`}
-        <span aria-hidden="true">★</span>
-        <span className="sr-only">PR</span>
-      </Fragment>,
-    );
-    text = "";
-  });
-  return [...parts, text];
+/** One exercise's sets with a black PR chip directly after each new PR (2f, T5). */
+function SetsLine({ entry, prs }: { entry: ExerciseEntry; prs: ReadonlySet<LoggedSet> }) {
+  return (
+    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta text-muted">
+      {entry.sets.map((set, i) => {
+        const isPr = prs.has(set);
+        const text = `${set.is_warmup ? "W " : ""}${formatSet(entry.metric_type, set)}`;
+        const comma = i < entry.sets.length - 1 && !isPr ? "," : "";
+        return (
+          <Fragment key={i}>
+            <span>
+              {text}
+              {comma}
+            </span>
+            {isPr ? (
+              <span className="bg-ink px-1.5 py-1 text-small leading-none font-bold text-paper">PR</span>
+            ) : null}
+          </Fragment>
+        );
+      })}
+    </p>
+  );
 }
 
-/** The dated history, newest first, each workout expandable (§4, #16, F14) and with its recap (#44). */
+function WorkoutRow({
+  userId,
+  workout,
+  today,
+  recap,
+  expanded,
+  showMonth,
+}: {
+  userId: string;
+  workout: Workout;
+  today: string;
+  recap: Recap;
+  expanded: boolean;
+  /** True under "Later", where the heading does not name a month (M5). */
+  showMonth: boolean;
+}) {
+  const day = localDate(workout.started_at);
+  const fullDate = formatDate(workout.started_at);
+  const duration = formatDuration(workout.started_at, workout.ended_at, workout.source);
+
+  return (
+    <li className="[&:has(>details[open])+li>details]:border-t-0">
+      <details
+        id={`workout-${workout.id}`}
+        open={expanded}
+        className="group scroll-mt-4 border-t border-line open:border-t-3 open:border-b-3 open:border-ink"
+      >
+        <summary className="grid min-h-[46px] cursor-pointer list-none grid-cols-[80px_minmax(0,1fr)_56px_60px_24px] items-center py-2 text-left [&::-webkit-details-marker]:hidden">
+          <span className="pr-2 font-bold tabular-nums">
+            <span className="block">{formatWeekday(day)}</span>
+            {showMonth ? (
+              <span className="block text-meta font-normal text-muted">{formatMonthIn(day, today)}</span>
+            ) : null}
+          </span>
+          <span className="min-w-0 pr-2 group-open:font-bold wrap-anywhere">{workout.title}</span>
+          <span className="text-right text-meta tabular-nums">{duration ?? ""}</span>
+          <span className="text-right text-meta text-muted tabular-nums">
+            {setsText(recap.working_sets)}
+          </span>
+          <span className="flex justify-end text-muted">
+            <Icon name="open" className="size-5 group-open:rotate-180" strokeWidth={2.4} />
+          </span>
+        </summary>
+        <div className="flex flex-col pb-1">
+          <ul className="flex flex-col pb-1">
+            {workout.exercises.map((entry, i) => {
+              const change = recap.changes.get(entry);
+              const later = recap.later.get(entry);
+              return (
+                <li key={i} className="grid grid-cols-[80px_minmax(0,1fr)] py-1.5">
+                  <span className="pr-2 text-meta font-semibold tabular-nums">
+                    {change ? formatChange(change) : ""}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="wrap-anywhere">{exerciseLabel(entry.exercise_id, entry.label)}</span>
+                      {later ? (
+                        <span className="text-meta text-muted">{formatLater(later)}</span>
+                      ) : null}
+                    </p>
+                    <SetsLine entry={entry} prs={recap.prs} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          {workout.note ? (
+            <p className="my-1.5 pl-20 whitespace-pre-wrap wrap-anywhere">{workout.note}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 pb-2 pl-20">
+            {workout.source === "custom" ? <RepeatWorkout userId={userId} workout={workout} /> : null}
+            {workout.source === "strong_import" ? null : (
+              <NavLink
+                href={editHref(workout.id)}
+                className="inline-flex min-h-[44px] items-center gap-2 font-semibold"
+                pendingLabel="Opening workout…"
+                icon={<Icon name="pen" className="size-[22px]" />}
+              >
+                Edit
+              </NavLink>
+            )}
+            <DeleteWorkout id={workout.id} title={workout.title} date={fullDate} />
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/**
+ * Finished workouts on `/history` (#85, 2e–2f, M3–M5): whole months newest
+ * first with month counts, later-dated workouts on top under "Later", rows
+ * opening in place with their recap (#44, #77), Repeat, Edit and Delete.
+ */
 export function HistoryList({
   userId,
   workouts,
+  today,
   showAll,
   expandedWorkoutId = null,
 }: {
   userId: string;
   workouts: readonly Workout[];
+  today: string;
   showAll: boolean;
   expandedWorkoutId?: string | null;
 }) {
-  const { shown, total, hasMore, missingTarget, expandedId } = selectVisibleWorkouts(
+  const { later, months, shown, total, hasMore, missingTarget, expandedId } = selectVisibleWorkouts(
     workouts,
+    today,
     showAll,
     expandedWorkoutId,
   );
   const recapOf = recaps(workouts);
+  const canReset = showAll || expandedWorkoutId !== null;
+
   return (
-    <div className="flex flex-col gap-3">
+    <div id="history" className="flex scroll-mt-4 flex-col">
+      {canReset ? (
+        <div className="mb-2 flex justify-end">
+          <NavLink href={historyHref()} pendingLabel="Loading…" className={`${buttonQuiet} -my-2`}>
+            Show recent
+          </NavLink>
+        </div>
+      ) : null}
       {missingTarget ? (
-        <p role="status" className={noticeRule}>
+        <p role="status" className={`mb-3 ${noticeRule}`}>
           That workout wasn&apos;t found, so recent workouts are shown.
         </p>
       ) : null}
       {shown.length === 0 ? (
-        <p className="text-muted">
+        <p className="border-t-3 border-ink pt-4 text-muted">
           No finished workouts yet. A workout appears here once you finish it.
         </p>
       ) : (
-        <ul className="flex flex-col border-b border-line">
-          {shown.map((workout) => {
-            const date = formatDate(workout.started_at);
-            const recap = recapOf.get(workout.id)!;
-            const duration = formatDuration(workout.started_at, workout.ended_at, workout.source);
-            return (
-              <li key={workout.id}>
-                <details
-                  id={`workout-${workout.id}`}
-                  open={workout.id === expandedId}
-                  className="group scroll-mt-4 border-t border-line"
-                >
-                  <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
-                    <span className="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-medium">{date}</span>
-                      <span>{workout.title}</span>
-                      <span className="ml-auto text-meta text-muted tabular-nums">
-                        {duration ? `${duration} · ` : ""}
-                        {setsText(recap.working_sets)}
-                      </span>
-                    </span>
-                    <Icon name="open" className="size-5 text-muted group-open:rotate-180" />
-                  </summary>
-                  <div className="flex flex-col gap-3 pt-1 pb-4">
-                    <ul className="flex flex-col gap-2">
-                      {workout.exercises.map((entry, i) => {
-                        const change = recap.changes.get(entry);
-                        const later = recap.later.get(entry);
-                        return (
-                          <li key={i}>
-                            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-                              <span className="font-medium">{exerciseLabel(entry.exercise_id, entry.label)}</span>
-                              {change ? (
-                                <span className="text-meta text-muted tabular-nums">
-                                  {formatChange(change)}
-                                  {later ? ` · ${formatLater(later)}` : ""}
-                                </span>
-                              ) : null}
-                            </p>
-                            <p className="text-muted tabular-nums">
-                              {setsLine(entry, recap.prs)}
-                            </p>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    {workout.note ? <p className="whitespace-pre-wrap">{workout.note}</p> : null}
-                    {workout.source === "strong_import" ? null : (
-                      <NavLink
-                        href={editHref(workout.id)}
-                        className={`${buttonSecondary} self-start`}
-                        pendingLabel="Opening workout…"
-                      >
-                        Edit
-                      </NavLink>
-                    )}
-                    {workout.source === "custom" ? <RepeatWorkout userId={userId} workout={workout} /> : null}
-                    <DeleteWorkout id={workout.id} title={workout.title} date={date} />
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col">
+          {later.length > 0 ? (
+            <section aria-labelledby="later-heading" className="flex flex-col border-t-3 border-ink">
+              <div className="flex min-h-[46px] items-center justify-between gap-3">
+                <h2 id="later-heading" className={heading}>
+                  Later
+                </h2>
+              </div>
+              <ul className="flex flex-col">
+                {later.map((workout) => (
+                  <WorkoutRow
+                    key={workout.id}
+                    userId={userId}
+                    workout={workout}
+                    today={today}
+                    recap={recapOf.get(workout.id)!}
+                    expanded={workout.id === expandedId}
+                    showMonth
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {months.map((group) => (
+            <section
+              key={group.month}
+              aria-labelledby={`month-${group.month}`}
+              className="flex flex-col border-t-3 border-ink"
+            >
+              <div className="flex min-h-[46px] items-center justify-between gap-3">
+                <h2 id={`month-${group.month}`} className={heading}>
+                  {formatMonthHeading(group.month, today)}
+                </h2>
+                <span className={`${heading} tabular-nums`}>{group.count}</span>
+              </div>
+              <ul className="flex flex-col">
+                {group.workouts.map((workout) => (
+                  <WorkoutRow
+                    key={workout.id}
+                    userId={userId}
+                    workout={workout}
+                    today={today}
+                    recap={recapOf.get(workout.id)!}
+                    expanded={workout.id === expandedId}
+                    showMonth={false}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
       {hasMore ? (
-        <SafeLink href={historyHref({ all: true })} className={`${buttonQuiet} self-start`}>
-          Show all {total} workouts
-        </SafeLink>
+        <div className="border-t border-line pt-1">
+          <SafeLink href={historyHref({ all: true })} className={`${buttonQuiet} self-start`}>
+            Show all {total} workouts
+          </SafeLink>
+        </div>
       ) : null}
     </div>
   );

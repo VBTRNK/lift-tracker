@@ -1,14 +1,34 @@
+"use client";
+
 import { ICONS, type IconName, type IconShape } from "@/domain/exercise-icons";
 
-/** An exercise's pictogram. Decorative: the name beside it says what it is. */
-export function ExerciseIcon({ name, small = false }: { name: IconName; small?: boolean }) {
+const SIZES = {
+  sm: "size-[34px]",
+  md: "size-10",
+  lg: "size-11",
+} as const;
+
+/**
+ * An exercise's pictogram. Decorative: the name beside it says what it is.
+ * Client-side, so the server never sends an SVG in pieces (ADR-009).
+ */
+export function ExerciseIcon({
+  name,
+  small = false,
+  size,
+}: {
+  name: IconName;
+  small?: boolean;
+  size?: keyof typeof SIZES;
+}) {
   const shape: IconShape = ICONS[name];
+  const dim = size ? SIZES[size] : small ? SIZES.sm : SIZES.lg;
   return (
     <svg
       viewBox="0 0 32 32"
       aria-hidden="true"
       focusable="false"
-      className={`shrink-0 ${small ? "size-[34px]" : "size-11"}`}
+      className={`shrink-0 ${dim}`}
       fill="none"
       stroke="currentColor"
       strokeWidth={2}

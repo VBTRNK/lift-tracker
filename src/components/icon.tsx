@@ -6,6 +6,7 @@
 const PATHS = {
   home: ["M4 11.5 12 5l8 6.5V20h-5.5v-5.5h-5V20H4z"],
   history: ["M4.5 6.5h15v13h-15z", "M4.5 11h15", "M8.5 4v4", "M15.5 4v4"],
+  progress: ["M4 18.5l5.5-6.5 4 3.5L20 7", "M15 6.5h5.3v5.3"],
   weight: ["M4.5 4.5h15v15h-15z", "M8 12a4 4 0 0 1 8 0z", "M12 12l1.6-2.2"],
   settings: [
     "M4 8h9",
@@ -27,6 +28,8 @@ const PATHS = {
   minus: ["M5 12h14"],
   close: ["M6 6l12 12", "M18 6L6 18"],
   trash: ["M4 7h16", "M9 7V4h6v3", "M6 7l1 13h10l1-13", "M10 11v6", "M14 11v6"],
+  pen: ["M5 19l1-4L16 5l3 3L9 18z", "M14 7l3 3"],
+  redo: ["M18.6 14.2a7 7 0 1 1-1-6.6", "M18.4 3.4v4.8h-4.8"],
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -25,7 +25,7 @@ import {
 } from "@/domain/monthly-report";
 import { readAsOwner } from "@/lib/access";
 import { loadBodyMetrics, loadHistory, loadHistoryPageData } from "@/lib/history";
-import { historyHref, workoutHref } from "@/lib/history-navigation";
+import { liftHref, workoutHref } from "@/lib/history-navigation";
 import { loadRoutinesBestEffort } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "Monthly report · Lift Tracker" };
@@ -158,7 +158,7 @@ export default async function MonthlyReportPage({
   ].filter((part): part is string => part !== null);
 
   return (
-    <PageShell sessionId={read.sessionId} activeTab="history" title="Monthly report" sub>
+    <PageShell sessionId={read.sessionId} activeTab="progress" title="Monthly report" sub>
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -168,9 +168,9 @@ export default async function MonthlyReportPage({
               </span>
             ) : null}
           </div>
-          <NavLink href="/history" pendingLabel="Opening History…" className={`${buttonQuiet} -my-2`}>
+          <NavLink href="/progress" pendingLabel="Opening Progress…" className={`${buttonQuiet} -my-2`}>
             <Icon name="back" className="mr-2 size-5" />
-            History
+            Progress
           </NavLink>
         </div>
 
@@ -226,7 +226,7 @@ export default async function MonthlyReportPage({
             <ul className="flex flex-col divide-y divide-line">
               {report.improvedLifts.map((lift) => (
                 <li key={lift.exerciseId}>
-                  <SafeLink href={historyHref({ exercise: lift.exerciseId })} className={linkRow}>
+                  <SafeLink href={liftHref(lift.exerciseId)} className={linkRow}>
                     <div className="flex min-w-0 flex-col">
                       <span className="font-semibold wrap-anywhere">{lift.label}</span>
                       <span className="text-small text-muted tabular-nums">
@@ -292,7 +292,7 @@ export default async function MonthlyReportPage({
                 if (drop.linkExerciseId) {
                   return (
                     <li key={drop.key}>
-                      <SafeLink href={historyHref({ exercise: drop.linkExerciseId })} className={linkRow}>
+                      <SafeLink href={liftHref(drop.linkExerciseId)} className={linkRow}>
                         <span className="min-w-0 font-semibold wrap-anywhere">{drop.label}</span>
                         <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
                           <span className={`text-meta ${errorText}`}>{statusText}</span>

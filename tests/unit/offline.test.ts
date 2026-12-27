@@ -500,6 +500,8 @@ test("only the app's own pages are accepted from the address", () => {
     ["#/history/edit?workout=x", "none", "/history/edit?workout=x"],
     ["#/history/report", "none", "/history/report"],
     ["#/history/report?month=2026-11", "none", "/history/report?month=2026-11"],
+    ["#/progress", "none", "/progress"],
+    ["#/progress/lift?exercise=incline_db_press", "none", "/progress/lift?exercise=incline_db_press"],
     ["#/routines", "none", "/routines"],
     ["#/settings", "none", "/settings"],
     ["#/weight", "none", "/weight"],

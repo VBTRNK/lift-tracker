@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { deleteWorkout } from "@/app/actions/workouts";
+import { Icon } from "@/components/icon";
 import { useSession } from "@/components/session-gate";
-import { buttonQuiet, errorText } from "@/components/styles";
+import { errorText } from "@/components/styles";
 import { ConfirmPanel } from "@/components/ui";
 
 /** Deletes a finished workout behind one confirmation (D3, ADR-008). */
@@ -32,39 +33,42 @@ export function DeleteWorkout({ id, title, date }: { id: string; title: string; 
 
   if (confirming) {
     return (
-      <ConfirmPanel
-        confirmLabel={busy ? "Deleting…" : "Delete workout"}
-        onConfirm={remove}
-        onCancel={() => setConfirming(false)}
-        busy={busy}
-      >
-        <p>
-          Delete {title} from {date}?
-        </p>
-        <p>
-          It leaves your history, and Previous, records and attendance are worked out again without it. This
-          can&apos;t be undone.
-        </p>
-      </ConfirmPanel>
+      <div className="-ml-20 basis-full pt-1">
+        <ConfirmPanel
+          confirmLabel={busy ? "Deleting…" : "Delete workout"}
+          onConfirm={remove}
+          onCancel={() => setConfirming(false)}
+          busy={busy}
+        >
+          <p>
+            Delete {title} from {date}?
+          </p>
+          <p>
+            It leaves your history, and Previous, records and attendance are worked out again without it. This
+            can&apos;t be undone.
+          </p>
+        </ConfirmPanel>
+      </div>
     );
   }
   return (
-    <div className="flex flex-col gap-2">
-      {message ? (
-        <p role="alert" className={errorText}>
-          {message}
-        </p>
-      ) : null}
+    <>
       <button
         type="button"
-        className={`${buttonQuiet} self-start`}
+        className="inline-flex min-h-[44px] items-center gap-2 font-semibold"
         onClick={() => {
           setMessage(null);
           setConfirming(true);
         }}
       >
-        Delete workout…
+        <Icon name="trash" className="size-[22px]" />
+        Delete…
       </button>
-    </div>
+      {message ? (
+        <p role="alert" className={`-ml-20 basis-full ${errorText}`}>
+          {message}
+        </p>
+      ) : null}
+    </>
   );
 }
