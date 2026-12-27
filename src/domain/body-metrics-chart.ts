@@ -1,11 +1,10 @@
-// Pure Body metrics chart and summary builder for Weight and Waist trends
+// Pure chart and headline builder for the Weight and Waist trends
 // (#40, F11, R2-2, ADR-015). Relative imports only so unit tests run directly
 // under Node (ADR-011).
 
-import { addDays } from "./attendance.ts";
 import { rangeStart, WEIGHT_RANGES, type BodyMetricKind, type WeightRange } from "./body-metrics.ts";
 import { isolatedLinePoints, niceTicks } from "./chart.ts";
-import { formatDay, formatDayYear, formatDecimal } from "./format.ts";
+import { formatDay, formatDayIn, formatDayYear, formatDecimal } from "./format.ts";
 import type { BodyMetric } from "./types.ts";
 import { rollingAverage, roundWeight, type TrendPoint } from "./weight.ts";
 
@@ -13,12 +12,12 @@ export interface BodyMetricChartData {
   label: string;
   xDomain: readonly [number, number];
   yTicks: readonly number[];
-  yUnit: "kg" | "cm";
   xLabels: readonly { x: number; text: string }[];
   dots: readonly { x: number; y: number }[];
   line: readonly { x: number; y: number | null }[];
   isolated: readonly { x: number; y: number }[];
-  dotRadius: number;
+  /** The side of a reading's square. */
+  dotSize: number;
 }
 
 export interface BodyMetricSeries {
@@ -27,7 +26,7 @@ export interface BodyMetricSeries {
   from: string;
   to: string;
   days: number;
-  latestSummary: string | null;
+  /** What stands in the chart's place without one. */
   emptyMessage: string;
   chart: BodyMetricChartData | null;
 }
@@ -36,13 +35,11 @@ export function calendarDayNumber(date: string): number {
   return Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 }
 
-/** First, middle and last date; one centred label when the range is one day. */
+/** First and last date; one centred label when the range is one day. */
 function buildXLabels(from: string, to: string, days: number, format: (date: string) => string) {
   if (days <= 1) return [{ x: calendarDayNumber(to), text: format(to) }];
-  const middle = addDays(from, Math.floor((days - 1) / 2));
   return [
     { x: calendarDayNumber(from), text: format(from) },
-    ...(days > 2 ? [{ x: calendarDayNumber(middle), text: format(middle) }] : []),
     { x: calendarDayNumber(to), text: format(to) },
   ];
 }
@@ -60,28 +57,31 @@ function carriedInClause(carried: readonly TrendPoint[]): string {
   return `, carried-in 7-day average ${valuePart} from ${formatDayYear(first.date)} to ${formatDayYear(last.date)}`;
 }
 
-/** Dated latest summary for the selected Body metrics mode (#40, F11). */
-export function latestMetricSummary(
+/**
+ * The figure above the chart (#85): the weight's 7-day average when today has
+ * one, else its latest reading with the date; the waist always its latest.
+ * Null without a reading; the empty message then stands in the chart's place.
+ */
+export function metricHead(
   metric: BodyMetricKind,
   today: string,
   metrics: readonly BodyMetric[],
-): string | null {
-  const ordered = [...metrics].sort((a, b) => (a.logged_date < b.logged_date ? -1 : a.logged_date > b.logged_date ? 1 : 0));
-  if (metric === "waist") {
-    const latest = [...ordered].reverse().find((row) => row.waist_cm !== null);
-    if (!latest) return null;
-    return `Latest ${formatDecimal(latest.waist_cm!)} cm on ${formatDay(latest.logged_date)}`;
+): { value: string; text: string } | null {
+  const [{ average }] = rollingAverage(metrics, today, today);
+  if (metric === "weight" && average !== null) {
+    return { value: formatDecimal(roundWeight(average)), text: "7-day average" };
   }
-  const latest = [...ordered].reverse().find((row) => row.weight_kg !== null);
-  if (!latest) return null;
-  const [todayTrend] = rollingAverage(ordered, today, today);
-  return `Latest ${formatDecimal(roundWeight(latest.weight_kg!))} kg on ${formatDay(latest.logged_date)}${
-    todayTrend.average !== null ? ` · 7-day average ${formatDecimal(roundWeight(todayTrend.average))} kg` : ""
-  }`;
+  const read = (row: BodyMetric) => (metric === "waist" ? row.waist_cm : row.weight_kg);
+  const latest = metrics
+    .filter((row) => read(row) !== null)
+    .reduce<BodyMetric | null>((last, row) => (last && last.logged_date > row.logged_date ? last : row), null);
+  if (latest === null) return null;
+  const value = formatDecimal(roundWeight(read(latest)!));
+  return { value: metric === "waist" ? `${value} cm` : value, text: formatDayIn(latest.logged_date, today) };
 }
 
 /**
- * Builds the chart geometry, empty state, latest summary, and accessible SVG
+ * Builds the chart geometry, empty state and accessible SVG
  * `aria-label` for either Weight (daily dots + 7-day rolling average including
  * 6-day carry-in and isolated hollow marker) or Waist (actual logged readings
  * connected directly, never inventing zero for missing days).
@@ -97,8 +97,12 @@ export function buildBodyMetricSeries(
   const days = Math.max(1, Math.round(calendarDayNumber(today) - calendarDayNumber(from)) + 1);
   const rangeLabel = WEIGHT_RANGES.find((option) => option.id === range)!.label;
   const formatX = days > 300 ? formatDayYear : formatDay;
-  const latestSummary = latestMetricSummary(metric, today, ordered);
-  const emptyMessage = metric === "waist" ? "No waist data." : "No weight data.";
+  const measured = ordered.some((row) => (metric === "waist" ? row.waist_cm : row.weight_kg) !== null);
+  const emptyMessage = measured
+    ? "No points in this range."
+    : metric === "waist"
+      ? "No waist data."
+      : "No weight data.";
 
   if (metric === "waist") {
     const readings = ordered.filter(
@@ -106,7 +110,7 @@ export function buildBodyMetricSeries(
         row.waist_cm !== null && row.logged_date >= from && row.logged_date <= today,
     );
     if (readings.length === 0) {
-      return { metric, range, from, to: today, days, latestSummary, emptyMessage, chart: null };
+      return { metric, range, from, to: today, days, emptyMessage, chart: null };
     }
     const dots = readings.map((row) => ({ x: calendarDayNumber(row.logged_date), y: row.waist_cm }));
     const line = dots.map((dot) => ({ x: dot.x, y: dot.y }));
@@ -119,18 +123,16 @@ export function buildBodyMetricSeries(
       from,
       to: today,
       days,
-      latestSummary,
       emptyMessage,
       chart: {
         label,
         xDomain: [calendarDayNumber(from), calendarDayNumber(today)],
         yTicks: niceTicks(Math.min(...values), Math.max(...values), 4, 0.5),
-        yUnit: "cm",
         xLabels: buildXLabels(from, today, days, formatX),
         dots,
         line,
         isolated: isolatedLinePoints(line, dots),
-        dotRadius: dots.length > 60 ? 2 : 3,
+        dotSize: dots.length > 60 ? 3 : 5,
       },
     };
   }
@@ -147,7 +149,7 @@ export function buildBodyMetricSeries(
     ...trend.flatMap((point) => (point.average === null ? [] : [point.average])),
   ];
   if (values.length === 0) {
-    return { metric, range, from, to: today, days, latestSummary, emptyMessage, chart: null };
+    return { metric, range, from, to: today, days, emptyMessage, chart: null };
   }
 
   const firstObservedDate = observed[0]?.logged_date ?? null;
@@ -169,18 +171,16 @@ export function buildBodyMetricSeries(
     from,
     to: today,
     days,
-    latestSummary,
     emptyMessage,
     chart: {
       label,
       xDomain: [calendarDayNumber(from), calendarDayNumber(today)],
       yTicks: niceTicks(Math.min(...values), Math.max(...values), 4, 0.5),
-      yUnit: "kg",
       xLabels: buildXLabels(from, today, days, formatX),
       dots,
       line,
       isolated: isolatedLinePoints(line, dots),
-      dotRadius: days > 120 ? 2 : 3,
+      dotSize: days > 120 ? 3 : 5,
     },
   };
 }

@@ -2,13 +2,15 @@
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { clearWeighInMetric, saveWeighIn } from "@/app/actions/body-metrics";
-import { NavLink } from "@/components/nav-link";
+import { useToday } from "@/components/home-week";
+import { Icon } from "@/components/icon";
 import { useSession } from "@/components/session-gate";
-import { buttonPrimary, buttonQuiet, errorText, field, mutedText, part } from "@/components/styles";
+import { buttonQuiet, errorText, mutedText, part } from "@/components/styles";
+import { WeighIns, WeightTrend } from "@/components/weight-trend";
 import type { BodyMetricKind, WeighInErrors } from "@/domain/body-metrics";
-import { formatCalendarDate, formatDay, formatDecimal } from "@/domain/format";
+import { formatCalendarDate, formatDecimal, formatMonthShort, formatWeekday } from "@/domain/format";
 import type { BodyMetric } from "@/domain/types";
-import { rollingAverage, roundWeight } from "@/domain/weight";
+import { roundWeight } from "@/domain/weight";
 import {
   canClearStoredMetric,
   clearMetricFeedback,
@@ -16,24 +18,49 @@ import {
   type PendingWeighInAction,
 } from "@/lib/body-metrics-actions";
 
-const input = `${field} w-full tabular-nums`;
+/** The page's large figure and the waist beside it stand on a line, not on grey (ADR-016). */
+const lineField =
+  "h-[70px] w-full min-w-0 border-ink bg-transparent tabular-nums placeholder:text-muted disabled:opacity-70 aria-invalid:border-now";
 
-function describe(metric: BodyMetric): string {
-  const parts: string[] = [];
-  if (metric.weight_kg !== null) parts.push(`${formatDecimal(roundWeight(metric.weight_kg))} kg`);
-  if (metric.waist_cm !== null) parts.push(`waist ${formatDecimal(metric.waist_cm)} cm`);
-  return parts.join(" · ");
+/** The day a weigh-in is for: "Today", or its date. Empty only while a date is being typed. */
+function dayText(date: string, today: string): string {
+  if (date === "") return "Date";
+  if (date === today) return "Today";
+  return date.slice(0, 4) === today.slice(0, 4)
+    ? `${formatWeekday(date)} ${formatMonthShort(date)}`
+    : formatCalendarDate(date);
 }
 
 /**
- * Fast weigh-in check-in on `/weight` (#16, F6, Decisions 1b-A & 1c-B,
- * ADR-015): latest summary, quick blank-means-keep form staying on `/weight`
- * after save, race-safe clear-one-metric buttons when both metrics are stored
- * on the selected date, and a direct link to `/history#body-metrics`.
+ * `/weight` (#16, #40, #85, ADR-015): the weigh-in's fields, then the trend
+ * and every weigh-in. `rendered` is the server's day.
  */
-export function WeightCheckIn({ today, metrics }: { today: string; metrics: BodyMetric[] }) {
+export function WeightSection({ rendered, metrics }: { rendered: string; metrics: readonly BodyMetric[] }) {
+  const today = useToday(rendered);
+  return (
+    <>
+      <WeighInForm today={today} metrics={metrics} />
+      {metrics.length === 0 ? (
+        <p className={mutedText}>No weigh-ins yet.</p>
+      ) : (
+        <>
+          <WeightTrend today={today} metrics={metrics} />
+          <WeighIns today={today} metrics={metrics} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Weight, waist or both for one day. A blank field keeps that day's value,
+ * shown in grey, and a day with both can clear one of them, race-safe (F6).
+ */
+function WeighInForm({ today, metrics }: { today: string; metrics: readonly BodyMetric[] }) {
   const session = useSession();
-  const [date, setDate] = useState(today);
+  /** The day picked; null follows the clock, because the app can stay open overnight. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const date = picked ?? today;
   const [weight, setWeight] = useState("");
   const [waist, setWaist] = useState("");
   const [errors, setErrors] = useState<WeighInErrors>({});
@@ -46,8 +73,7 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
   const busy = isWeighInFormLocked(pendingAction, transitionPending);
   const stored = metrics.find((metric) => metric.logged_date === date);
   const canClearBoth = canClearStoredMetric(stored);
-  const latest = [...metrics].reverse().find((metric) => metric.weight_kg !== null);
-  const [todayTrend] = rollingAverage(metrics, today, today);
+  const typed = weight.trim() !== "" || waist.trim() !== "";
 
   // Date, value inputs, Save, and Clear buttons stay locked while either a
   // save or a clear is in flight so responses always match the shown date (R1-4).
@@ -112,115 +138,111 @@ export function WeightCheckIn({ today, metrics }: { today: string; metrics: Body
   }
 
   return (
-    <section aria-label="Weight" className="flex flex-col gap-3">
-      {latest ? (
-        <p className="tabular-nums">
-          Latest {formatDecimal(roundWeight(latest.weight_kg!))} kg on {formatDay(latest.logged_date)}
-          {todayTrend.average !== null ? ` · 7-day average ${formatDecimal(roundWeight(todayTrend.average))} kg` : ""}
+    <form onSubmit={save} noValidate aria-label="Weigh-in" className={`flex flex-col gap-3 ${part}`}>
+      <fieldset disabled={busy} className="m-0 flex min-w-0 items-end gap-3.5 border-0 p-0">
+        {/* Stands in the page's header, at the right of its title. The field
+            itself is invisible over its words, so a tap opens the phone's picker. */}
+        <label
+          className={`absolute top-[9px] right-4 flex h-11 items-center gap-2 font-semibold outline-offset-2 outline-ink focus-within:outline-3 ${
+            busy ? "opacity-70" : ""
+          } ${errors.date ? "text-now-text" : ""}`}
+        >
+          <Icon name="history" className="size-5" />
+          <span className="sr-only">Date</span>
+          <span aria-hidden="true">{dayText(date, today)}</span>
+          <input
+            type="date"
+            className="absolute inset-0 size-full opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:size-full"
+            value={date}
+            max={today}
+            required
+            aria-invalid={errors.date ? true : undefined}
+            aria-describedby={`${ids}-date-error`}
+            onChange={(event) => {
+              setPicked(event.target.value === today ? null : event.target.value);
+              setMessage(null);
+              setErrors((current) =>
+                current.date || current.form ? { ...current, date: undefined, form: undefined } : current,
+              );
+            }}
+          />
+        </label>
+        <label className="min-w-0 flex-1">
+          <span className="text-meta font-semibold text-muted">
+            <span className="sr-only">Weight </span>kg
+          </span>
+          <input
+            className={`${lineField} block max-w-[176px] border-b-3 pb-2.5 text-weight font-extrabold tracking-[-0.03em]`}
+            inputMode="decimal"
+            autoComplete="off"
+            enterKeyHint="next"
+            value={weight}
+            placeholder={stored?.weight_kg != null ? formatDecimal(roundWeight(stored.weight_kg)) : undefined}
+            aria-invalid={errors.weight ? true : undefined}
+            aria-describedby={`${ids}-weight-error`}
+            onChange={(event) => setWeight(event.target.value)}
+          />
+        </label>
+        <label className="w-[72px] shrink-0">
+          <span className="text-meta font-semibold whitespace-nowrap text-muted">Waist cm</span>
+          <input
+            className={`${lineField} block border-b pt-6 pb-1 text-subtitle font-bold`}
+            inputMode="decimal"
+            autoComplete="off"
+            enterKeyHint="done"
+            value={waist}
+            aria-invalid={errors.waist ? true : undefined}
+            aria-describedby={`${ids}-waist-error`}
+            placeholder={stored?.waist_cm != null ? formatDecimal(stored.waist_cm) : undefined}
+            onChange={(event) => setWaist(event.target.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className={`h-[70px] w-24 shrink-0 text-heading font-bold disabled:opacity-60 ${
+            typed ? "bg-now text-on-now" : "bg-fill text-muted"
+          }`}
+        >
+          {pendingAction === "save" ? "Saving…" : "Save"}
+        </button>
+      </fieldset>
+      {(["date", "weight", "waist"] as const).map((name) =>
+        errors[name] ? (
+          <p key={name} id={`${ids}-${name}-error`} className={errorText}>
+            {errors[name]}
+          </p>
+        ) : null,
+      )}
+      {stored && canClearBoth ? (
+        <div className="flex flex-wrap gap-x-5">
+          <button
+            type="button"
+            className={`${buttonQuiet} text-meta`}
+            disabled={busy}
+            onClick={() => clear("weight", stored.weight_kg!)}
+          >
+            {pendingAction === "clear-weight" ? "Clearing weight…" : "Clear weight"}
+          </button>
+          <button
+            type="button"
+            className={`${buttonQuiet} text-meta`}
+            disabled={busy}
+            onClick={() => clear("waist", stored.waist_cm!)}
+          >
+            {pendingAction === "clear-waist" ? "Clearing waist…" : "Clear waist"}
+          </button>
+        </div>
+      ) : null}
+      {errors.form ? (
+        <p role="alert" className={errorText}>
+          {errors.form}
         </p>
       ) : null}
-      <form onSubmit={save} noValidate className={`flex flex-col gap-3 ${part}`}>
-        <fieldset disabled={busy} className="m-0 grid min-w-0 grid-cols-[1.4fr_1fr_1fr] gap-2 border-0 p-0">
-          <label className="flex flex-col gap-1">
-            <span className="text-meta font-medium">Date</span>
-            <input
-              type="date"
-              className={input}
-              value={date}
-              max={today}
-              required
-              aria-invalid={errors.date ? true : undefined}
-              aria-describedby={`${ids}-date-error${stored ? ` ${ids}-stored` : ""}`}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setMessage(null);
-                setErrors((current) =>
-                  current.date || current.form ? { ...current, date: undefined, form: undefined } : current,
-                );
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-meta font-medium">Weight kg</span>
-            <input
-              className={input}
-              inputMode="decimal"
-              autoComplete="off"
-              enterKeyHint="next"
-              value={weight}
-              placeholder={stored?.weight_kg != null ? formatDecimal(roundWeight(stored.weight_kg)) : undefined}
-              aria-invalid={errors.weight ? true : undefined}
-              aria-describedby={`${ids}-weight-error`}
-              onChange={(event) => setWeight(event.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-meta font-medium">Waist cm</span>
-            <input
-              className={input}
-              inputMode="decimal"
-              autoComplete="off"
-              enterKeyHint="done"
-              value={waist}
-              aria-invalid={errors.waist ? true : undefined}
-              aria-describedby={`${ids}-waist-error`}
-              placeholder={stored?.waist_cm != null ? formatDecimal(stored.waist_cm) : undefined}
-              onChange={(event) => setWaist(event.target.value)}
-            />
-          </label>
-        </fieldset>
-        {(["date", "weight", "waist"] as const).map((name) =>
-          errors[name] ? (
-            <p key={name} id={`${ids}-${name}-error`} className={errorText}>
-              {errors[name]}
-            </p>
-          ) : null,
-        )}
-        {/* A save names only the fields typed, so a blank one keeps that day's value (B7). */}
-        {stored ? (
-          <div className="flex flex-col gap-1">
-            <p id={`${ids}-stored`} className={mutedText}>
-              {formatCalendarDate(date)} has {describe(stored)}. A blank field keeps it.
-            </p>
-            {canClearBoth ? (
-              <div className="flex flex-wrap gap-x-5">
-                <button
-                  type="button"
-                  className={`${buttonQuiet} text-meta`}
-                  disabled={busy}
-                  onClick={() => clear("weight", stored.weight_kg!)}
-                >
-                  {pendingAction === "clear-weight" ? "Clearing weight…" : "Clear weight"}
-                </button>
-                <button
-                  type="button"
-                  className={`${buttonQuiet} text-meta`}
-                  disabled={busy}
-                  onClick={() => clear("waist", stored.waist_cm!)}
-                >
-                  {pendingAction === "clear-waist" ? "Clearing waist…" : "Clear waist"}
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {errors.form ? (
-          <p role="alert" className={errorText}>
-            {errors.form}
-          </p>
-        ) : null}
-        {message ? (
-          <p role="status" className="font-semibold">
-            {message}
-          </p>
-        ) : null}
-        <button type="submit" className={`${buttonPrimary} self-start`} disabled={busy}>
-          {pendingAction === "save" ? "Saving…" : "Save weigh-in"}
-        </button>
-      </form>
-      <NavLink href="/history#body-metrics" className={`${buttonQuiet} self-start`} pendingLabel="Opening History…">
-        View trends and weigh-ins
-      </NavLink>
-    </section>
+      {message ? (
+        <p role="status" className="font-semibold">
+          {message}
+        </p>
+      ) : null}
+    </form>
   );
 }

@@ -199,7 +199,7 @@ export interface HistoryPageRead {
 }
 
 /**
- * Loads `/history` workouts and body metrics concurrently while isolating any
+ * Loads the monthly report's workouts and body metrics concurrently while isolating any
  * metrics read failure (returned `{ ok: false }` or rejected promise) from the
  * workout read and from `resolveOwnerRead`'s access gate (#16, R1-1).
  */

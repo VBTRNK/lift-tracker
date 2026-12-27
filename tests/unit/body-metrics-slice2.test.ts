@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AuthSessionMissingError } from "@supabase/supabase-js";
 import { parseClearMetricRequest, rangeStart } from "../../src/domain/body-metrics.ts";
-import { buildBodyMetricSeries, calendarDayNumber } from "../../src/domain/body-metrics-chart.ts";
+import { buildBodyMetricSeries, calendarDayNumber, metricHead } from "../../src/domain/body-metrics-chart.ts";
+import { formatMonthIn, formatWeekday } from "../../src/domain/format.ts";
 import { isolatedLinePoints, linearScale, pathWithGaps } from "../../src/domain/chart.ts";
 import type { BodyMetric } from "../../src/domain/types.ts";
 import { resolveAccess, type AccessClient } from "../../src/lib/access-core.ts";
@@ -67,7 +68,6 @@ test("#40 (R2-2): exact 6-day carry-in produces isolated hollow marker, gap afte
 
   assert.equal(series.from, "2026-11-21");
   assert.equal(series.to, TODAY);
-  assert.equal(series.latestSummary, "Latest 80 kg on 15 Nov");
   assert.ok(series.chart !== null, "carry-in keeps the chart visible");
 
   const { chart } = series;
@@ -115,8 +115,7 @@ test("#40 (R2-2): exact 6-day carry-in produces isolated hollow marker, gap afte
     { logged_date: "2026-11-14", weight_kg: 80, waist_cm: null },
   ]);
   assert.equal(sevenDaysPrior.chart, null);
-  assert.equal(sevenDaysPrior.emptyMessage, "No weight data.");
-  assert.equal(sevenDaysPrior.latestSummary, "Latest 80 kg on 14 Nov");
+  assert.equal(sevenDaysPrior.emptyMessage, "No points in this range.");
 
   // 6-day carry-in combined with a later observed reading keeps both the hollow marker and the gap.
   const mixed = buildBodyMetricSeries("weight", "30d", TODAY, [
@@ -154,9 +153,8 @@ test("#40 (F11): Waist series plots actual cm readings, aligns lone dots with do
   const loneToday: BodyMetric[] = [{ logged_date: TODAY, weight_kg: null, waist_cm: 84.5 }];
   const waist30 = buildBodyMetricSeries("waist", "30d", TODAY, loneToday);
   assert.ok(waist30.chart !== null);
-  assert.equal(waist30.latestSummary, "Latest 84,5 cm on 20 Dec");
-  assert.equal(waist30.chart.yUnit, "cm");
   assert.deepEqual(waist30.chart.yTicks, [84, 84.5, 85]);
+  assert.deepEqual(waist30.chart.xLabels.map((label) => label.text), ["21 Nov", "20 Dec"]);
   assert.deepEqual(waist30.chart.xDomain, [calendarDayNumber("2026-11-21"), calendarDayNumber(TODAY)]);
   assert.deepEqual(waist30.chart.dots, [{ x: calendarDayNumber(TODAY), y: 84.5 }]);
   assert.deepEqual(waist30.chart.isolated, [], "observed dot never doubles as hollow marker");
@@ -186,7 +184,6 @@ test("#40 (F11): Waist series plots actual cm readings, aligns lone dots with do
   ];
   const weeklySeries = buildBodyMetricSeries("waist", "30d", TODAY, weekly);
   assert.ok(weeklySeries.chart !== null);
-  assert.equal(weeklySeries.latestSummary, "Latest 84,5 cm on 19 Dec");
   assert.deepEqual(
     weeklySeries.chart.dots.map((d) => d.y),
     [86, 85, 84.5],
@@ -203,13 +200,59 @@ test("#40 (F11): Waist series plots actual cm readings, aligns lone dots with do
     { logged_date: "2026-12-19", weight_kg: 80, waist_cm: null },
   ]);
   assert.equal(weightOnlySeries.chart, null);
-  assert.equal(weightOnlySeries.latestSummary, null);
   assert.equal(weightOnlySeries.emptyMessage, "No waist data.");
 
   const waistOnlyWeightSeries = buildBodyMetricSeries("weight", "30d", TODAY, loneToday);
   assert.equal(waistOnlyWeightSeries.chart, null);
-  assert.equal(waistOnlyWeightSeries.latestSummary, null);
   assert.equal(waistOnlyWeightSeries.emptyMessage, "No weight data.");
+});
+
+const row = (logged_date: string, weight_kg: number | null, waist_cm: number | null = null): BodyMetric => ({
+  logged_date,
+  weight_kg,
+  waist_cm,
+});
+
+test("#85 (3c): the chart is headed by today's average, else by the latest reading and its date", () => {
+  const today = "2026-12-27";
+  const both = [row("2026-12-17", 80.4), row(today, null, 86.5)];
+  assert.deepEqual(metricHead("weight", today, both), { value: "80,4", text: "17 Dec" });
+  assert.deepEqual(metricHead("waist", today, both), { value: "86,5 cm", text: "27 Dec" });
+
+  // Six days back still counts for today's average, seven doesn't.
+  for (let gap = 0; gap < 40; gap++) {
+    const date = new Date(Date.UTC(2026, 11, 27 - gap));
+    const head = metricHead("weight", today, [row("2026-11-01", 90), row(date.toISOString().slice(0, 10), 80.25)]);
+    const day = `${date.getUTCDate()} ${date.getUTCMonth() === 11 ? "Dec" : "Nov"}`;
+    assert.deepEqual(head, { value: "80,3", text: gap < 7 ? "7-day average" : day }, `${gap} days ago`);
+  }
+  assert.equal(metricHead("weight", today, [row("2026-12-21", 80), row("2026-12-26", 81)])?.value, "80,5", "a mean");
+});
+
+test("#85 (3c): a reading of another year has its year, and nothing measured has no headline", () => {
+  const today = "2026-12-27";
+  assert.deepEqual(metricHead("waist", today, [row("2025-12-17", 80, 86)]), { value: "86 cm", text: "17 Dec 2025" });
+  assert.equal(metricHead("weight", today, []), null);
+  assert.equal(metricHead("waist", today, []), null);
+
+  const waistOnly = [row(today, null, 86.5)];
+  assert.equal(metricHead("weight", today, waistOnly), null);
+  const weight = buildBodyMetricSeries("weight", "30d", today, waistOnly);
+  assert.deepEqual([weight.chart, weight.emptyMessage], [null, "No weight data."]);
+  assert.ok(buildBodyMetricSeries("waist", "30d", today, waistOnly).chart !== null);
+
+  // Measured before the range: the headline stays, and a longer range has the point.
+  const old = [row("2026-10-20", 80.4)];
+  const month = buildBodyMetricSeries("weight", "30d", today, old);
+  assert.deepEqual([month.chart, month.emptyMessage], [null, "No points in this range."]);
+  assert.equal(metricHead("weight", today, old)?.text, "20 Oct");
+  assert.ok(buildBodyMetricSeries("weight", "90d", today, old).chart !== null);
+});
+
+test("#85: a weigh-in's row names its day and month, and its year only when it isn't this one", () => {
+  assert.equal(formatWeekday("2026-12-05"), "Sat 5");
+  assert.equal(formatMonthIn("2026-12-05", "2026-12-27"), "Dec");
+  assert.equal(formatMonthIn("2025-12-05", "2026-12-27"), "Dec 2025");
 });
 
 test("F6 (R1-4): parseClearMetricRequest validates date, metric, range, and raw decimal precision", () => {

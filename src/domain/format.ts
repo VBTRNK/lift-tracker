@@ -138,6 +138,7 @@ const CALENDAR = {
   long: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }),
   dayYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }),
   weekday: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }),
+  weekdayShort: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }),
   dayMonth: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }),
   month: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }),
   monthYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }),
@@ -165,6 +166,17 @@ export function formatDayIn(date: string, today: string): string {
 /** "2026-12-27" → "Sunday 27 December". Joined here, because the comma differs between ICU versions. */
 export function formatToday(date: string): string {
   return `${CALENDAR.weekday.format(calendar(date))} ${CALENDAR.dayMonth.format(calendar(date))}`;
+}
+
+/** "2026-11-23" → "Mon 23", for a row whose month stands beside it. */
+export function formatWeekday(date: string): string {
+  return `${CALENDAR.weekdayShort.format(calendar(date))} ${Number(date.slice(8))}`;
+}
+
+/** "Nov", with its year only when that isn't the year of `today` (YYYY-MM-DD). */
+export function formatMonthIn(date: string, today: string): string {
+  const month = formatMonthShort(date);
+  return date.slice(0, 4) === today.slice(0, 4) ? month : `${month} ${date.slice(0, 4)}`;
 }
 
 /** "2026-11-23" → "Mon 23 Nov 2026". */
