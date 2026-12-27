@@ -850,24 +850,26 @@ Applies ADR-007 and ADR-013.
   routine untouched, and `changed` / `deleted` warns without overwriting. The
   restored-at-revision-`1` two-tab note above remains accepted because prompts
   are additive-only and explicitly confirmed.
-- Without a draft, Home suggests the next rotating routine in `(position,
-  key)` order after the latest finished rotating preset (`nextPreset`). One
-  workout stands in the big place, with every exercise and one Start
+- Without a draft, Home suggests the next rotating routine in `(position, key)`
+  order after the latest finished rotating preset (`nextPreset`). One workout
+  stands in the big place, with every exercise and one Start
   (`src/domain/home.ts`): the suggested one, marked `Next`, until the owner
-  taps another line, which only swaps them and starts nothing. The lines keep
-  one order: the rotation, routines outside it, Custom. Before any rotating
-  preset is finished (or when none rotate) nothing is large and there is no
-  Start until a tap. Non-rotating templates, deleted templates, custom
-  workouts and imported sessions never disrupt the rotation. A routine that
-  can't be read keeps its line, with the way to `/routines`; when none can be
-  loaded, Retry and Custom stay.
+  taps another line, which only swaps them and starts nothing. Start is pinned,
+  so it stays in view however long either list is; what scrolls behind it comes
+  clear by scrolling, as with the tabs. The lines keep one order: the rotation,
+  routines outside it, Custom. Before any rotating preset is finished (or when
+  none rotate) nothing is large and there is no Start until a tap. Non-rotating
+  templates, deleted templates, custom workouts and imported sessions never
+  disrupt the rotation. A routine that can't be read keeps its line, with the
+  way to `/routines`; when none can be loaded, Retry and Custom stay.
 - A routine slot with variants names its choice (B's dip and calf raise, A's
   finisher). Home shows one variant per slot, the one the latest finished
   session of that routine logged, derived from history with nothing stored, and
   a tap on the line takes the next one; a B that skipped the dip leaves the dip
-  before it in effect. The dip has no default until the first B: its line says
-  "Choose the dip", and Start asks for it. The choice is made before the draft
-  exists, so the draft and finish state machines are unchanged.
+  before it in effect. The dip has no default: until one is tapped for this
+  start or found in a finished B, its line says "Choose the dip" and Start asks
+  for it. The choice is made before the draft exists, so the draft and finish
+  state machines are unchanged.
 - Replace in an open preset (ADR-013) is a one-off: the substitute stores
   `substitute_for`, the ID the slot started with, and Home's choice reads the
   substitute as that exercise, so the next session shows the usual variant.

@@ -23,14 +23,15 @@ export function SavedBanner({ recap = null }: { recap?: SavedRecap | null }) {
     );
   }
   return (
-    <NavLink href={workoutHref(recap.id)} pendingLabel="Opening workout…" className={row} icon={check}>
-      <span className="min-w-0 flex-1 pr-3">
-        <span role="status" className="block font-bold wrap-anywhere">
-          {recap.title} saved
+    // Around the link: a status inside it would be left out of the link's name.
+    <div role="status">
+      <NavLink href={workoutHref(recap.id)} pendingLabel="Opening workout…" className={row} icon={check}>
+        <span className="min-w-0 flex-1 pr-3">
+          <span className="block font-bold wrap-anywhere">{recap.title} saved</span>
+          <span className="block text-meta text-muted">{recap.text}</span>
         </span>
-        <span className="block text-meta text-muted">{recap.text}</span>
-      </span>
-      <Icon name="forward" className="size-5 text-muted" />
-    </NavLink>
+        <Icon name="forward" className="size-5 text-muted" />
+      </NavLink>
+    </div>
   );
 }

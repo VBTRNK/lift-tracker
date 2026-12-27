@@ -504,9 +504,10 @@ function StartScreen({
       return setProblem(`Choose the ${missing.join(" and ")} first.`);
     }
     const trimmed = title.trim();
-    if (trimmed === "") return setProblem("Give the workout a title.");
-    if ([...trimmed].length > MAX_TITLE_LENGTH) return setProblem(`At most ${MAX_TITLE_LENGTH} characters.`);
-    onStart(customTemplate(trimmed));
+    if (trimmed !== "" && [...trimmed].length <= MAX_TITLE_LENGTH) return onStart(customTemplate(trimmed));
+    setProblem(trimmed === "" ? "Give the workout a title." : `At most ${MAX_TITLE_LENGTH} characters.`);
+    // The message stands with the field, which can be above the screen.
+    big.current?.scrollIntoView({ block: "nearest" });
   }
 
   const problemText = problem ? (
@@ -571,8 +572,9 @@ function StartScreen({
         </div>
       ) : null}
       {shown ? (
-        // Stays above the tabs while the list is longer than the screen.
-        <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col bg-paper">
+        // Always in view: above the tabs while its own list is longer than the
+        // screen, at the top once the other workouts below it have filled it.
+        <div className="sticky top-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col bg-paper">
           {routine && problemText ? <div className="pt-1.5 pr-4 pb-2.5 pl-24">{problemText}</div> : null}
           {starting ? (
             <>
@@ -606,7 +608,7 @@ function StartScreen({
           <div key={bad.key} role="alert" className="flex min-h-[62px] items-center gap-3 py-2">
             <p className="flex-1 font-semibold wrap-anywhere">{bad.title} couldn&apos;t be read.</p>
             {offline ? null : (
-              <NavLink href="/routines" className={buttonSecondary} pendingLabel="Opening routines…">
+              <NavLink href="/routines" className={`${buttonSecondary} scroll-mt-20`} pendingLabel="Opening routines…">
                 Edit routines
               </NavLink>
             )}
@@ -636,12 +638,16 @@ function PlaceLine({
   onPick: () => void;
 }) {
   return (
-    <button type="button" className={`${line} min-h-[54px] py-1.5`} disabled={disabled} onClick={onPick}>
-      <span className={`font-bold ${isNext ? "text-now-text" : ""}`}>{label}</span>
+    // The margin keeps a focused line clear of a Start pinned at the top.
+    <button type="button" className={`${line} min-h-[54px] scroll-mt-20 py-1.5`} disabled={disabled} onClick={onPick}>
+      <span aria-hidden={!isNext} className={`font-bold ${isNext ? "text-now-text" : ""}`}>
+        {label}
+      </span>
       <span className="wrap-anywhere">{title}</span>
       <span className="flex items-center gap-2.5 pl-3 text-meta whitespace-nowrap text-muted">
         {date}
         <Icon name="swap" className={swapSign} />
+        <span className="sr-only">Choose</span>
       </span>
     </button>
   );

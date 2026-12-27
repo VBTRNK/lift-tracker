@@ -13,11 +13,11 @@ import type { HomeWorkoutSummary, RoutineKey, Workout, WorkoutSource } from "./t
 /** Stands for a workout without a routine: custom, imported, or of a deleted one. */
 export const OTHER_LETTER = "+";
 
-/** A routine's letter: its title's last word if that is one letter, else its title's first letter. */
+/** A routine's letter: its title's last word if that is one letter, else its first letter ("2 Upper" is U). */
 export function titleLetter(title: string): string {
   const words = title.trim().split(/\s+/);
   const last = words[words.length - 1];
-  const letter = /^\p{L}$/u.test(last) ? last : ([...words[0]][0] ?? OTHER_LETTER);
+  const letter = /^\p{L}$/u.test(last) ? last : (/\p{L}/u.exec(title)?.[0] ?? [...words[0]][0] ?? OTHER_LETTER);
   return letter.toUpperCase();
 }
 
@@ -71,6 +71,14 @@ export function weekDays(workouts: readonly WeekWorkout[], today: string): WeekD
       when: date < today ? "past" : date === today ? "today" : "coming",
     };
   });
+}
+
+/** What a day's mark means, for a screen reader. `busy`: the letter of a workout in progress, which then has the mark. */
+export function dayText({ letter, when }: Pick<WeekDay, "letter" | "when">, busy: string | null = null): string {
+  const name = (one: string) => (one === OTHER_LETTER ? "Other workout" : one);
+  if (busy !== null) return `${name(busy)} in progress`;
+  if (letter !== null) return `${name(letter)} done`;
+  return { past: "no workout", today: "no workout yet", coming: "to come" }[when];
 }
 
 /** When a routine was last done, and for how long. */

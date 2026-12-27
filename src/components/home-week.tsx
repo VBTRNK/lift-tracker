@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { localDate } from "@/domain/attendance";
 import { formatToday } from "@/domain/format";
-import { weekDays, type WeekWorkout } from "@/domain/home";
+import { dayText, weekDays, type WeekWorkout } from "@/domain/home";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -53,19 +53,26 @@ export function HomeWeek({
       aria-label="This week"
       className="grid grid-cols-7 justify-items-center border-t-3 border-b border-t-ink border-b-line pt-2.5 pb-3"
     >
-      {weekDays(workouts, today).map(({ date, letter, when }, i) => {
+      {weekDays(workouts, today).map((day, i) => {
+        const { date, letter, when } = day;
         const isToday = when === "today";
         const busy = isToday ? draft : null;
         return (
           <li key={date} aria-current={isToday ? "date" : undefined} className="flex flex-col items-center gap-1.5">
             <span className={`text-meta font-semibold ${isToday ? "text-now-text" : "text-muted"}`}>
               <span aria-hidden="true">{WEEKDAYS[i][0]}</span>
-              <span className="sr-only">{WEEKDAYS[i]}</span>
+              <span className="sr-only">
+                {WEEKDAYS[i]}: {dayText(day, busy)}
+              </span>
             </span>
             {letter !== null && busy === null ? (
-              <span className={`${square} bg-ink text-paper`}>{letter}</span>
+              <span aria-hidden="true" className={`${square} bg-ink text-paper`}>
+                {letter}
+              </span>
             ) : isToday ? (
-              <span className={`${square} border-2 border-now text-now-text`}>{busy}</span>
+              <span aria-hidden="true" className={`${square} border-2 border-now text-now-text`}>
+                {busy}
+              </span>
             ) : (
               <span className={`h-7.5 w-px ${when === "past" ? "bg-muted" : ""}`} />
             )}

@@ -8,6 +8,7 @@ import { attendance, counted, localDate } from "../../src/domain/attendance.ts";
 import { chosenVariants, presetPlan } from "../../src/domain/draft.ts";
 import { formatDayIn, formatToday } from "../../src/domain/format.ts";
 import {
+  dayText,
   homePlaces,
   lastDone,
   lastText,
@@ -116,6 +117,8 @@ test("#85 1f: a letter is the title's last word if that is one letter, else its 
     ["push day", "P"],
     ["Workout 2", "W"],
     ["Upper +", "U"],
+    ["2 Upper Body", "U"],
+    ["5/3/1", "5"],
     ["D", "D"],
     ["Été", "É"],
   ]) {
@@ -133,6 +136,17 @@ const week = (list: Workout[], now = NOW, today = localDate(now)) =>
   weekDays(weekWorkouts(list, ["A", "B"], now), today)
     .map(({ letter, when }) => (when === "coming" ? "." : when === "today" ? `[${letter ?? ""}]` : (letter ?? "|")))
     .join(" ");
+
+test("#85 1f: every mark of the week has words, and done and in progress differ", () => {
+  assert.equal(dayText({ letter: "Q", when: "past" }), "Q done");
+  assert.equal(dayText({ letter: "Q", when: "today" }), "Q done");
+  assert.equal(dayText({ letter: "Q", when: "today" }, "Q"), "Q in progress");
+  assert.equal(dayText({ letter: null, when: "today" }, "+"), "Other workout in progress");
+  assert.equal(dayText({ letter: "+", when: "past" }), "Other workout done");
+  assert.equal(dayText({ letter: null, when: "past" }), "no workout");
+  assert.equal(dayText({ letter: null, when: "today" }), "no workout yet");
+  assert.equal(dayText({ letter: null, when: "coming" }), "to come");
+});
 
 test("#85 1f: the week runs from Monday to today, in Amsterdam, with a day's later workout", () => {
   const at = (time: string, kind: "A" | "B" | "custom" | "import") => workout(time, [row], kind);
