@@ -137,6 +137,8 @@ const CALENDAR = {
   day: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" }),
   long: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }),
   dayYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }),
+  weekday: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }),
+  dayMonth: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }),
   month: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "short" }),
   monthYear: new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }),
 };
@@ -153,6 +155,16 @@ export function formatDay(date: string): string {
 /** "2026-11-23" → "23 Nov 2026". */
 export function formatDayYear(date: string): string {
   return CALENDAR.dayYear.format(calendar(date));
+}
+
+/** "23 Nov", with its year only when that isn't the year of `today` (YYYY-MM-DD). */
+export function formatDayIn(date: string, today: string): string {
+  return date.slice(0, 4) === today.slice(0, 4) ? formatDay(date) : formatDayYear(date);
+}
+
+/** "2026-12-27" → "Sunday 27 December". Joined here, because the comma differs between ICU versions. */
+export function formatToday(date: string): string {
+  return `${CALENDAR.weekday.format(calendar(date))} ${CALENDAR.dayMonth.format(calendar(date))}`;
 }
 
 /** "2026-11-23" → "Mon 23 Nov 2026". */

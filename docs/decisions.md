@@ -533,7 +533,7 @@ S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 unstored drafts revised, and use without signal added, 2026-12-23 (#38);
 move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
 (#48); advisory progression cues added 2026-12-26 (#41); bar rest changes
-remembered 2026-12-26 (#76).
+remembered 2026-12-26 (#76); Home's screen without signal 2026-12-27 (#85).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -564,12 +564,13 @@ Applies ADR-007 and ADR-008.
   replace, so a move never stores over, or brings back, a workout another
   tab changed, finished or discarded.
 - Without signal (#38), `/offline` shows the same Home and logger from the
-  snapshot (ADR-003): start, resume, log and finish. `#/` is Home and
-  `#/workout` the logger; moves between them change only the hash. Any other
-  page says "No connection." with `Retry`, and `src/lib/offline-path.ts`
-  accepts only the app's own paths. It calls no Server Action, never goes
-  back to a live page by itself, and offers no Sign out. A draft it can't
-  read gets `Retry` only, because the live version may read it.
+  snapshot (ADR-003): start, resume, log and finish. Only this week, when a
+  routine was last done and the Settings icon are missing on Home. `#/` is Home
+  and `#/workout` the logger; moves between them change only the hash. Any
+  other page says "No connection." with `Retry`, and `src/lib/offline-path.ts`
+  accepts only the app's own paths. It calls no Server Action, never goes back
+  to a live page by itself, and offers no Sign out. A draft it can't read gets
+  `Retry` only, because the live version may read it.
 - A refused connection gets there by itself: Next.js falls back to a full
   page load, which the worker answers. `src/app/error.tsx` does the same when
   the connection drops while the next page's build files are being
@@ -776,7 +777,7 @@ Applies ADR-007 and ADR-008.
   rows (no more than PostgREST's `max_rows`) in `(started_at, id)` order.
   The first request counts the rows and the read continues until it has
   them all, so a smaller `max_rows` can't cut it short. `/` reads only the
-  six-column `HomeWorkoutSummary` projection across all sources
+  seven-column `HomeWorkoutSummary` projection across all sources
   (`loadHomeWorkouts`) with zero weigh-in reads; `/workout` reads only
   `id, started_at, exercises` (`loadWorkoutSummaries`) and gets only each
   exercise's Previous, records and custom exercises; `/history` slices
@@ -800,7 +801,8 @@ Applies ADR-007 and ADR-008.
 
 Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45); stored
 arbitrary-N routine templates and `/routines` editor added 2026-12-25 (#33,
-Decision 2B). Applies ADR-007 and ADR-013.
+Decision 2B); Home with one workout in the big place 2026-12-27 (#85).
+Applies ADR-007 and ADR-013.
 
 - Routine templates live in `lift_tracker.routine_templates` (up to 20 per
   owner, immutable keys `A`/`B` or generated `r_<8hex>`, explicit `position`
@@ -840,38 +842,42 @@ Decision 2B). Applies ADR-007 and ADR-013.
   removals stay in `/routines`). It also ignores warm-ups, loads/reps, fewer
   working sets, unlogged slots, one-off `substitute_for` swaps (which map to
   their original slot for extra sets without rewriting the exercise), and
-  second variants of the same multi-variant slot. Inline directly under
-  `SavedBanner` (no modal), `Update <title>` saves via `saveRoutineTemplate`
-  (never altering finished workouts) and swaps to `✓ <title> updated` with
-  one-tap `Undo` (writing the previous template back over the returned new
-  revision) and `Edit routines`; `Keep template` or doing nothing leaves the
+  second variants of the same multi-variant slot. Directly under the saved
+  workout (no modal) stands one line per change with one `Update`, which saves
+  via `saveRoutineTemplate` (never altering finished workouts) and gives way
+  to `<title> updated` with one-tap `Undo` (writing the previous template back
+  over the returned new revision) and `Edit routines`. Doing nothing leaves the
   routine untouched, and `changed` / `deleted` warns without overwriting. The
   restored-at-revision-`1` two-tab note above remains accepted because prompts
   are additive-only and explicitly confirmed.
-- Without a draft, Home suggests the next rotating routine in `(position,
-  key)` order after the latest finished rotating preset (`nextPreset`),
-  renders rotating routines directly, groups non-rotating saved templates
-  under `Other templates` above `Custom workout`, and links quietly to
-  `/routines` (`Edit routines`, live-only). Before any rotating preset is
-  finished (or when none rotate), the owner picks. Non-rotating templates,
-  deleted templates, custom workouts and imported sessions never disrupt the
-  rotation.
-- A routine slot with variants names its choice (B's dip and calf raise,
-  A's finisher). Home preselects the variant the latest finished session of
-  that routine logged, marked "last time", derived from history with
-  nothing stored; a B that skipped the dip leaves the dip before it in
-  effect. The dip has no default until the first B: Start asks for it. The
-  choice is made before the draft exists, so the draft and finish state
-  machines are unchanged.
+- Without a draft, Home suggests the next rotating routine in `(position, key)`
+  order after the latest finished rotating preset (`nextPreset`). One workout
+  stands in the big place, with every exercise and one Start
+  (`src/domain/home.ts`): the suggested one, marked `Next`, until the owner
+  taps another line, which only swaps them and starts nothing. Start is pinned,
+  so it stays in view however long either list is; what scrolls behind it comes
+  clear by scrolling, as with the tabs. The lines keep one order: the rotation,
+  routines outside it, Custom. Before any rotating preset is finished (or when
+  none rotate) nothing is large and there is no Start until a tap. Non-rotating
+  templates, deleted templates, custom workouts and imported sessions never
+  disrupt the rotation. A routine that can't be read keeps its line, with the
+  way to `/routines`; when none can be loaded, Retry and Custom stay.
+- A routine slot with variants names its choice (B's dip and calf raise, A's
+  finisher). Home shows one variant per slot, the one the latest finished
+  session of that routine logged, derived from history with nothing stored, and
+  a tap on the line takes the next one; a B that skipped the dip leaves the dip
+  before it in effect. The dip has no default: until one is tapped for this
+  start or found in a finished B, its line says "Choose the dip" and Start asks
+  for it. The choice is made before the draft exists, so the draft and finish
+  state machines are unchanged.
 - Replace in an open preset (ADR-013) is a one-off: the substitute stores
   `substitute_for`, the ID the slot started with, and Home's choice reads the
-  substitute as that exercise, so the next session preselects the usual
-  variant, without "last time" beside it. Everything else (History,
-  Previous, records) uses the exercise done. Replacing twice keeps the
-  first ID, and going back to it removes the field. Removing an exercise and
-  adding another by hand stores nothing, so that does change the choice. The
-  server accepts the field in presets only, a retried finish compares it, and
-  editing keeps it.
+  substitute as that exercise, so the next session shows the usual variant.
+  Everything else (History, Previous, records) uses the exercise done.
+  Replacing twice keeps the first ID, and going back to it removes the field.
+  Removing an exercise and adding another by hand stores nothing, so that does
+  change the choice. The server accepts the field in presets only, a retried
+  finish compares it, and editing keeps it.
 - To undo move and Replace, put back only `src/components/logger/` from
   before them. The rest stays, `src/domain/` above all: stored workouts and
   waiting finishes have `substitute_for`, and without the code that reads,
@@ -917,27 +923,34 @@ one metric added 2026-12-21 (#40, F6); exercise picker grouped 2026-12-22
 recap (#44) 2026-12-23; export (#37) and stored routines (#33) 2026-12-25;
 yearly attendance heatmap (#46), weekly muscle-group volume (#36) and
 on-demand monthly training report (#50) 2026-12-26; the place beside a
-change (#77) 2026-12-26; tabs at the bottom and `/settings` 2026-12-27 (#85).
+change (#77) 2026-12-26; tabs at the bottom, `/settings` and Home's week
+2026-12-27 (#85).
 Applies ADR-007, ADR-009 and ADR-013.
 
 - Three top-level routes share a labelled `<nav aria-label="Primary">`
   (`Home | History | Weight`, `aria-current="page"`), pinned to the bottom of
   the screen by `PageShell` and `/offline` alike (omitted on `/login`, 404,
   `No access`, `DataUnavailable` and `/workout`, where the timer takes its
-  place). Each page's title is its own name:
-  - `/` (Home): Start or resume a workout only, reading `HomeWorkoutSummary`
-    across all sources with no weigh-in reads. Legacy `/?exercise=…` and
-    `/?history=all` links redirect to `/history?…#history`. A confirmed
-    finish arrives with `?saved=<id>` (plus `&rev=<n>` for presets that
-    recorded `template_revision`): Home latches the save confirmation (and any
-    matching live post-workout template update prompt, ADR-014) for that visit,
-    with the workout's recap linking to its session, and strips `saved` and
-    `rev` via `history.replaceState` (preserving hash and other params) so
-    reloads and Back/Forward do not replay them. An ID that isn't in the
-    history, and `/offline`, show the confirmation alone. So does the error
-    screen when the history can't be read for the verified owner; `saved` and
-    `rev` stay in the address there, so `Retry` brings back both the recap and
-    any prompt.
+  place). Each page's title is its own name; Home's is the date:
+  - `/` (Home): start or resume a workout, below this week, reading
+    `HomeWorkoutSummary` across all sources with no weigh-in reads. The week
+    runs from Monday to today and shows a letter per day, from the title a
+    workout was saved with: its last word if that is one letter, else its first
+    letter, and `+` for a custom or imported workout, or one whose routine was
+    deleted. Of two on a day the later one shows. It counts distinct workouts
+    up to today in Amsterdam (`counted`, `src/domain/attendance.ts`), and
+    follows the clock, because the installed app can stay open overnight.
+    Legacy `/?exercise=…` and `/?history=all` links redirect to
+    `/history?…#history`. A confirmed finish arrives with `?saved=<id>` (plus
+    `&rev=<n>` for presets that recorded `template_revision`): Home latches the
+    save confirmation (and any matching live post-workout template update
+    prompt, ADR-014) for that visit, with the workout's recap linking to its
+    session, and strips `saved` and `rev` via `history.replaceState`
+    (preserving hash and other params) so reloads and Back/Forward do not
+    replay them. An ID that isn't in the history, and `/offline`, show the
+    confirmation alone. So does the error screen when the history can't be read
+    for the verified owner; `saved` and `rev` stay in the address there, so
+    `Retry` brings back both the recap and any prompt.
   - `/history`: Attendance (Week, Month, Year, Days), Volume (This week,
     Last week, 4w avg), Body metrics (`#body-metrics`,
     with the `Weight | Waist` trend visible directly above the
@@ -952,7 +965,7 @@ Applies ADR-007, ADR-009 and ADR-013.
     link to `/workout`. Expanded workouts logged in the app offer `Edit`
     (`/history/edit?workout=<id>`, ADR-008); `Save` and `Cancel` return to
     that session, replacing the edit screen in the browser's history.
-  - `/settings`, behind the icon beside Home's title (live only): a way to
+  - `/settings`, behind the icon beside Home's date (live only): a way to
     `/routines`, Export, and `Sign out`. It reads no data. `No access` and
     `DataUnavailable` keep a `Sign out` of their own, because nobody gets to
     Settings from there. A page without one gets it only in the warning that
@@ -963,7 +976,7 @@ Applies ADR-007, ADR-009 and ADR-013.
     a link to `/history#body-metrics`; reads only `body_metrics` with no
     workout reads.
 - The recap (#44, `src/domain/recap.ts`) is derived on read, for Home's
-  confirmation (`52m · 18 sets · 3 PRs`) and History alike. By then the
+  confirmation (`52m, 18 sets, 3 PRs`) and History alike. By then the
   draft is gone, so nothing in it can send a workout again (ADR-008).
   - Each workout is scored against strictly earlier ones, by start time;
     those that start together don't count for each other. Later workouts

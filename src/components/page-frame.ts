@@ -15,6 +15,8 @@ export const shellFrame =
   "mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]";
 export const pageHeader = "flex min-h-[62px] items-center justify-between gap-3";
 export const pageTitle = "min-w-0 text-title font-extrabold tracking-[-0.02em] wrap-anywhere";
+/** Home's title, the date: small, because the workout below it is the large one. */
+export const pageDate = "min-w-0 text-control font-bold";
 /** The title of a page one step below a tab. */
 export const pageSubtitle = "min-w-0 text-subtitle font-extrabold tracking-[-0.01em] wrap-anywhere";
 

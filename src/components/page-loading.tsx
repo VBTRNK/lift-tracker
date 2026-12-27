@@ -19,13 +19,15 @@ export function LoadingLines({ rows }: { rows: number }) {
 /** Immediate feedback while a page loads, in the page's own frame (ADR-009: no inline styles). */
 export function PageLoading({
   title,
+  today,
   activeTab,
   sub = false,
   back,
   status = "Loading…",
   openOffline = false,
 }: {
-  title: string;
+  title?: string;
+  today?: null;
   activeTab: PrimaryTab;
   sub?: boolean;
   back?: { href: string; pending: string };
@@ -34,7 +36,7 @@ export function PageLoading({
   openOffline?: boolean;
 }) {
   return (
-    <PageShell title={title} activeTab={activeTab} sub={sub} back={back}>
+    <PageShell title={title} today={today} activeTab={activeTab} sub={sub} back={back}>
       <div aria-busy="true" className="flex flex-col gap-4">
         <p role="status" className="text-meta text-muted">
           {status}

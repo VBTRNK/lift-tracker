@@ -208,11 +208,12 @@ test("#44: the banner's text, and none for an ID that isn't in the history", () 
   const history = [first, second, third, fourth];
   const text = (one: Workout) => savedRecap(history, one.id)?.text;
   assert.deepEqual([first, second, third, fourth].map(text), [
-    "1h · 1 set",
-    "52m · 1 set · 1 PR",
-    "1h · 3 sets · 1 PR",
-    "1h · 3 sets · 2 PRs",
+    "1h, 1 set",
+    "52m, 1 set, 1 PR",
+    "1h, 3 sets, 1 PR",
+    "1h, 3 sets, 2 PRs",
   ]);
+  assert.equal(savedRecap([{ ...first, title: "Renamed later" }], first.id)?.title, "Renamed later");
   assert.equal(savedRecap(history, "1"), null);
   assert.equal(savedRecap([], first.id), null);
 });

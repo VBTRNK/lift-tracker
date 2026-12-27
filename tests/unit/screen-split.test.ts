@@ -40,12 +40,13 @@ function homeRow(
   kind: "A" | "B" | "custom" | "import",
 ): HomeWorkoutSummary {
   if (kind === "A" || kind === "B") {
-    return { id, started_at, ended_at: started_at, source: "preset", routine_key: kind, exercises };
+    return { id, started_at, ended_at: started_at, title: `Workout ${kind}`, source: "preset", routine_key: kind, exercises };
   }
   return {
     id,
     started_at,
     ended_at: started_at,
+    title: "Made up",
     source: kind === "custom" ? "custom" : "strong_import",
     routine_key: null,
     exercises,
@@ -102,8 +103,8 @@ test("#16: HomeWorkoutSummary covers rotation, remembered variants, and cross-so
   assert.equal(templateFromPlan(ROUTINES.B, firstB, {}), null);
 });
 
-test("#16: loadHomeWorkouts reads the 6-column projection across all sources in (started_at, id) order", async () => {
-  assert.equal(HOME_WORKOUT_COLUMNS, "id, started_at, ended_at, routine_key, source, exercises");
+test("#16: loadHomeWorkouts reads the 7-column projection across all sources in (started_at, id) order", async () => {
+  assert.equal(HOME_WORKOUT_COLUMNS, "id, started_at, ended_at, title, routine_key, source, exercises");
   const rows: HomeWorkoutSummary[] = [
     homeRow("a1", "2026-01-01T10:00:00Z", [lift("leg_press", sets(100, 10))], "A"),
     homeRow("c1", "2026-01-02T10:00:00Z", [lift("leg_press", sets(105, 10))], "custom"),

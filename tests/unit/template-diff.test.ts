@@ -26,6 +26,7 @@ function presetSummary(
   return {
     id,
     started_at: "2026-03-10T17:00:00.000Z",
+    title: "Workout A",
     ended_at: "2026-03-10T17:45:00.000Z",
     source: "preset",
     routine_key: routineKey,
@@ -540,6 +541,7 @@ test("#33 2b: resolveTemplatePrompt gates strictly on ok routine, matching rev, 
   const customWorkout: HomeWorkoutSummary = {
     id: "w-custom",
     started_at: "2026-03-11T17:00:00.000Z",
+    title: "Made up",
     ended_at: "2026-03-11T17:30:00.000Z",
     source: "custom",
     routine_key: null,

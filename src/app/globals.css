@@ -26,6 +26,8 @@
   --text-notice--line-height: 1;
   --text-title: 1.875rem;
   --text-title--line-height: 1.15;
+  --text-figure: 2.375rem;
+  --text-figure--line-height: 1;
   --text-countdown: 2.875rem;
   --text-countdown--line-height: 0.8;
 }

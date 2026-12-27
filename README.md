@@ -10,12 +10,14 @@ In production for its owner.
 A phone-first workout logger for one owner, installable as a web app, split
 into three top-level screens (`Home`, `History`, `Weight`, as tabs at the
 bottom), with a live-only Settings page (`/settings`) behind the icon on Home
-and a routine editor (`/routines`). Home (`/`) resumes a workout in progress on
-this device first; otherwise it suggests the next routine in the owner's
-configured rotation, offers the other rotating routines, any non-rotating
-saved templates under `Other templates`, a custom workout, and `Edit
-routines`, remembering each preset's variant choices (such as the dip) from
-history. `/routines` creates, edits, reorders, toggles rotation on, resets
+and a routine editor (`/routines`). Home (`/`) shows the date and this week's
+workouts, and resumes a workout in progress on this device first; otherwise
+the next routine in the owner's configured rotation stands large, with its
+exercises, when it was last done and `Start`. The other routines and a custom
+workout are one line each, and a tap puts one in its place. A tap on an
+exercise with variants (such as the dip) takes the next one, and the last
+choice is remembered from history.
+`/routines` creates, edits, reorders, toggles rotation on, resets
 (for built-in A and B), or deletes stored routine templates (exercises,
 variants, sets, optional targets and rest, with catalogue or custom
 exercises) without touching active drafts or past finished workouts. History
@@ -50,8 +52,8 @@ for that day only, keeps every edit on the device through a reload, runs rest
 and timed-hold timers and finishes idempotently, so a retried save is never
 stored twice and an unconfirmed one stays locked until the server answers.
 Home then shows the duration, sets and PRs, linking to the session, and when
-a preset gained exercises or working sets it offers an inline prompt to update
-that routine template (with one-tap Undo). A local script imports a Strong
+a preset gained exercises or working sets it offers to update that routine
+(with one-tap Undo). A local script imports a Strong
 export (dry run by default). Everything runs behind email and password sign-in
 and a strict Content-Security-Policy; any account but the owner's sees "No
 access", and signing out hides every open page of that session at once, even
