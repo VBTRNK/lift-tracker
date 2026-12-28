@@ -35,6 +35,7 @@ function PendingContent({
  */
 export function NavLink({
   href,
+  replace = false,
   className,
   pendingLabel,
   icon,
@@ -45,6 +46,7 @@ export function NavLink({
   children,
 }: {
   href: string;
+  replace?: boolean;
   className: string;
   pendingLabel: string;
   /** Stays while the label beside it says the move is pending. */
@@ -81,6 +83,7 @@ export function NavLink({
     <>
       <SafeLink
         href={href}
+        replace={replace}
         className={className}
         aria-label={ariaLabel}
         aria-current={ariaCurrent}
