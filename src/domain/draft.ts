@@ -171,6 +171,8 @@ export type Removal =
 export type DraftAction =
   | { type: "set_value"; exercise: string; set: string; field: "weight" | "reps" | "duration"; text: string }
   | { type: "toggle_done"; exercise: string; set: string }
+  /** The last `Stop` of a timed hold: its seconds, and the set checked, in one change (#91). */
+  | { type: "hold_done"; exercise: string; set: string; seconds: number }
   | { type: "toggle_warmup"; exercise: string; set: string }
   | { type: "add_set"; exercise: string }
   | { type: "remove_set"; exercise: string; set: string }
@@ -1252,6 +1254,22 @@ export function applyDraftAction(
       );
       if (!next) return draft;
       // Undo would take the checked set with it.
+      return next.replaced?.key === action.exercise ? withoutReplaced(next) : next;
+    }
+    case "hold_done": {
+      const entry = draft.exercises.find((e) => e.key === action.exercise);
+      const set = entry?.sets.find((s) => s.key === action.set);
+      // Never unchecks a row, and never writes seconds a save would refuse.
+      if (entry?.metric_type !== "duration" || !set || set.done) return draft;
+      if (!Number.isInteger(action.seconds) || action.seconds < 1 || action.seconds > MAX_DURATION_SEC) return draft;
+      const next = updateSetAndTimer(
+        draft,
+        action.exercise,
+        action.set,
+        (s) => ({ ...s, duration: String(action.seconds), done: true }),
+        ctx.now,
+      );
+      if (!next) return draft;
       return next.replaced?.key === action.exercise ? withoutReplaced(next) : next;
     }
     case "toggle_warmup": {
