@@ -550,8 +550,9 @@ unstored drafts revised, and use without signal added, 2026-12-23 (#38);
 move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
 (#48); advisory progression cues added 2026-12-26 (#41); Home's screen
 without signal 2026-12-27 (#85); the bar's rest changes no longer remembered
-(#90, reverses #76), a question before removing an exercise (#92) and number
-fields that select on entry (#93) 2026-12-28.
+(#90, reverses #76), a question before removing an exercise (#92), number
+fields that select on entry (#93) and holds that wait for a tap (#91)
+2026-12-28.
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -760,24 +761,39 @@ Applies ADR-007 and ADR-008.
   with the keyboard's Next key, so typing replaces it; a second tap places the
   cursor (#93, `src/components/select-on-entry.ts`). The same on the edit
   screen and for a routine's targets, not on `/weight`.
-- Timed holds (#48, `src/domain/hold-timer.ts`) offer a `▶` button in the
+- Timed holds (#48, #91, `src/domain/hold-timer.ts`) offer a `▶` button in the
   empty load column of each unchecked timed row, using the typed seconds or
   the exercise's target minimum when blank. `▶` is off when the seconds are
   invalid, when blank without a target, while the rest bar shows (Skip or
-  Close rest first, so its controls stay intact), while another hold runs, or
-  while the draft is locked. A `single` hold runs 5 s to get ready then the
-  hold; `per_side` runs 5 s, side 1, 10 s to switch, then side 2. The
-  countdown uses the bottom bar with `Stop`, vibrates on each stage change
-  and completion while visible, and requests a screen wake lock where
-  supported. State stays on screen only (never stored in the draft), tied to
-  one row by its key and timed from fixed stage end instants. Leaving the app
-  or locking the screen cancels a running hold as "Interrupted" with `Close`,
-  leaving the field alone; `▶` stays enabled so the owner can retry directly
-  without closing first. Removing or checking the row, removing or replacing
-  the exercise, starting a rest, tapping Finish, losing the editor lock or
-  reloading ends it without filling anything. On completion it fills the
-  seconds only if the field is still blank and never checks the set: Done and
-  rest keep their existing rules.
+  Close rest first, so its controls stay intact), while another hold is open,
+  or while the draft is locked. A side runs 5 s to get ready, counts down and
+  then up as overtime (`+0:07`) until `Stop`. With `per_side`, side 1's time
+  then stays on the bar, and side 2 waits for its own tap without a time
+  limit. The last `Stop` writes the seconds over whatever the field has,
+  checks the set and starts the rest by the rules above, in one change
+  (`hold_done`). If the sides differ, the shorter one is saved, so a record
+  was held on both. Until 2026-12-28 every stage had a fixed end, a hold
+  filled only a blank field and never checked a set; that measured neither a
+  short nor a long hold.
+  - Nothing is saved without a tap. `Stop` saves the whole seconds the bar
+    shows: both come from one clock reading, up to the longest time a set may
+    have. `Cancel` (while getting ready, or before side 2) never saves, and
+    from side 2's lead-in it goes back to waiting. `Stop` within a side's
+    first second does the same, because there is nothing valid to save. For
+    400 ms after a tap on the bar no click does anything, because another
+    button, or `Finish workout`, can come under the finger.
+  - It vibrates when a side starts and at zero. A screen wake lock is
+    requested where supported while a side runs, not while side 2 waits.
+  - State stays on screen only (never stored in the draft), tied to one row by
+    its key. Leaving the app or locking the screen ends a running side as
+    "Interrupted" without a time. Side 1's time survives that, both while
+    waiting and during side 2. A tab that Chrome froze shows its hold again
+    if the stored draft is still the one it left, even if another tab had the
+    editing meanwhile and changed nothing. A tab that hands the editing over
+    while it runs drops its hold.
+  - Ends without saving: any rest that starts, also from another set of the
+    same exercise; checking or removing the row; removing or replacing the
+    exercise; Finish; a reload.
 - Advisory progression cues (#41, `src/domain/progression.ts`, Decisions
   `6a-A` and `6b-A`): expanded incomplete logger cards compute a single terse
   header line directly under `PR · Previous` (`Try 22 kg`, `Try 52,5 kg`,
@@ -1256,7 +1272,8 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
 
 ## ADR-016 — House style
 
-Date: 2026-12-27 (#85); blue added 2026-12-28 (#94).
+Date: 2026-12-27 (#85); blue added 2026-12-28 (#94), red for holds the same
+day (#91).
 Applies ADR-009 and ADR-013.
 
 One look for the whole app: black on white, large plain type, red for what
@@ -1267,9 +1284,10 @@ needs the owner now. It must read at arm's length between two sets.
   there, so a class outside the style does nothing. Shared classes are in
   `src/components/styles.ts`, the frame and tabs in `page-frame.ts`, the
   signs in `icon.tsx`.
-- Red (`now`): the next set, the main action, a problem, rest over, the
-  latest point in a large chart. A running rest isn't red. Save is grey until
-  there is something to save.
+- Red (`now`): the next set, the main action, a problem, rest over, a hold
+  at or past its set time or waiting for a tap, the latest point in a large
+  chart. A running rest isn't red. Save is grey until there is something to
+  save.
 - Black (`ink`): done or selected, and confirming a delete or a discard,
   with the way back beside it. Dark mode turns ink and paper around.
 - Grey fill: what can be tapped or typed in. On `/weight` the two fields stand

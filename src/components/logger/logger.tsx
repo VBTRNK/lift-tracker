@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { finishWorkout } from "@/app/actions/workouts";
 import { UnreadableDraft } from "@/components/kept-draft";
 import { ExerciseCard, UndoRow } from "@/components/logger/exercise-card";
-import { BottomBar } from "@/components/logger/bottom-bar";
+import { BottomBar, type HoldTap } from "@/components/logger/bottom-bar";
 import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { WorkoutFrame } from "@/components/logger/workout-frame";
 import { NavLink } from "@/components/nav-link";
@@ -46,12 +46,18 @@ import {
 import { formatElapsed } from "@/domain/format";
 import { progressionCue } from "@/domain/progression";
 import {
+  cancelHold,
   createHoldTimer,
   holdDuration,
   holdPhase,
   holdStillValid,
   holdVibration,
-  type HoldStageKind,
+  interruptHold,
+  isHoldOpen,
+  isHoldTicking,
+  startSecondSide,
+  stopHold,
+  untilHoldTick,
   type HoldTimer,
 } from "@/domain/hold-timer";
 import type { ExerciseSummaries } from "@/domain/summaries";
@@ -72,6 +78,22 @@ import { savedHref } from "@/lib/history-navigation";
 
 /** How long a send may go unanswered before Try again is offered (ADR-008). */
 const SEND_PATIENCE_MS = 10_000;
+/** How long a tap on the hold's bar keeps the next one from doing anything. */
+const HOLD_TAP_GUARD_MS = 400;
+
+/**
+ * The bar changes under the finger: `Stop` becomes `Side 2` or `Skip rest`, or
+ * goes and leaves `Finish workout` there. So the second half of a double tap
+ * must reach nothing, wherever it lands.
+ */
+function swallowNextClicks() {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener("click", swallow, true);
+  window.setTimeout(() => window.removeEventListener("click", swallow, true), HOLD_TAP_GUARD_MS);
+}
 
 interface Props {
   userId: string;
@@ -102,7 +124,12 @@ interface Editor {
   take: () => void;
   /** Sets what stores the latest version before a newer tab gets the editing. */
   onAsked: (store: () => boolean) => void;
+  /** Sets what hears the editing go and come back, before the next render. */
+  onChange: (hear: (change: EditorChange) => void) => void;
 }
+
+/** `frozen`: the browser froze this tab. `asked`: a newer tab took over. `held`: this tab edits again. */
+type EditorChange = "frozen" | "asked" | "held";
 
 /** Reads the draft only once no other tab is editing it, so it is their last version. */
 function LoggerOpening(props: Props) {
@@ -111,6 +138,7 @@ function LoggerOpening(props: Props) {
   const [turn, setTurn] = useState(0);
   const held = useRef(false);
   const mayLetGo = useRef(storeUnstoredDraft);
+  const hear = useRef<(change: EditorChange) => void>(() => {});
   const session = useSession();
   useEffect(() => {
     const set = (next: boolean) => {
@@ -119,8 +147,14 @@ function LoggerOpening(props: Props) {
     };
     const patience = window.setTimeout(() => setState((s) => (s === "opening" ? "waiting" : s)), HANDOVER_PATIENCE_MS);
     const close = editDraft(userId, {
-      onHeld: () => set(true),
-      onLost: () => set(false),
+      onHeld: () => {
+        set(true);
+        hear.current("held");
+      },
+      onLost: (asked) => {
+        set(false);
+        hear.current(asked ? "asked" : "frozen");
+      },
       // An ended session's page may not write, and nobody can go on in it (ADR-009).
       mayLetGo: () => session.ended() || mayLetGo.current(),
       onResume: () => setTurn((n) => n + 1),
@@ -135,6 +169,9 @@ function LoggerOpening(props: Props) {
   const onAsked = useCallback((store: () => boolean) => {
     mayLetGo.current = store;
   }, []);
+  const onChange = useCallback((next: (change: EditorChange) => void) => {
+    hear.current = next;
+  }, []);
   if (state === "opening") return <Opening />;
   if (state === "waiting") {
     return (
@@ -146,7 +183,7 @@ function LoggerOpening(props: Props) {
       </WorkoutFrame>
     );
   }
-  const editor = { held: state === "held", now, take: () => setTurn((n) => n + 1), onAsked };
+  const editor = { held: state === "held", now, take: () => setTurn((n) => n + 1), onAsked, onChange };
   return <LoggerLoaded {...props} editor={editor} />;
 }
 
@@ -230,7 +267,7 @@ function Session({
   const [serverProblems, setServerProblems] = useState<string[]>([]);
   const [discarding, setDiscarding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  // Timed-hold countdown (#48): screen-only, never written to localStorage.
+  // Timed hold (#48, #91): screen-only, never written to localStorage.
   const [hold, setHold] = useState<HoldTimer | null>(null);
   const [openSet, setOpenSet] = useState<string | null>(null);
   // View-local manual collapse for completed exercise cards (#28); never persisted.
@@ -272,13 +309,30 @@ function Session({
     [markStale, session, userId],
   );
 
-  const { now: editing, onAsked } = editor;
+  const { now: editing, onAsked, onChange } = editor;
   // Nothing is written when the phone has it all, as after a finish or discard.
   // "stale" lets go as well: the phone then holds a version this tab may not write over.
   useEffect(() => {
     onAsked(() => !hasUnstoredDraft() || store(draftRef.current) !== "memory");
     return () => onAsked(storeUnstoredDraft);
   }, [onAsked, store]);
+
+  // A frozen tab goes on with its hold once it wakes, but only over the draft
+  // it left: side 1's time waits, a running side was interrupted. A newer tab
+  // takes the workout without it (#91).
+  useEffect(() => {
+    onChange((change) => {
+      if (change === "frozen") setHold((current) => current && interruptHold(current));
+      else if (change === "asked") setHold(null);
+      else if (draftRef.current.submission === null) {
+        const read = readDraft(userId);
+        const same =
+          read.status === "draft" && read.draft.id === draftRef.current.id && read.storedRev === storedRev.current;
+        if (!same) markStale();
+      }
+    });
+    return () => onChange(() => {});
+  }, [markStale, onChange, userId]);
 
   /** Applies a change and stores it; null when nothing changed. */
   const dispatch = useCallback(
@@ -414,7 +468,9 @@ function Session({
   const stopped = stale ?? (editor.held || phase === "saved" ? null : "elsewhere");
   const locked = draft.submission !== null || stopped !== null;
   const activeHold = hold && holdStillValid(hold, draft, locked) ? hold : null;
-  const holdRunning = activeHold !== null && !activeHold.interrupted;
+  /** Not over yet, also while side 2 waits for its tap: no other hold may start. */
+  const holdRunning = activeHold !== null && isHoldOpen(activeHold);
+  const holdTicking = activeHold !== null && isHoldTicking(activeHold);
 
   const timer = draft.timer;
   const hasTimer = timer !== null;
@@ -446,93 +502,47 @@ function Session({
     };
   }, [hasSubmission, hasTimer, startedAt]);
 
-  // Run the hold timer against fixed stage end instants (#48, W3-15, W3-16).
+  // Steps the bar and gives the cues while a side runs (#48, #91). It never ends
+  // a side or saves by itself: only a tap does, or leaving the app.
   useEffect(() => {
-    if (!activeHold || activeHold.interrupted) return;
-    let settled = false;
-    let boundaryId: number | null = null;
-    let scheduledFor: number | null = null;
-    const initial = holdPhase(activeHold, Date.now());
-    let lastStage: HoldStageKind = initial.status === "running" ? initial.stage.kind : "prep";
-
+    if (!activeHold || activeHold.begins_at === null || !isHoldTicking(activeHold)) return;
+    const { begins_at } = activeHold;
+    let status = holdPhase(activeHold, Date.now()).status;
+    let id = 0;
     const interrupt = () => {
-      if (settled) return;
-      settled = true;
-      setHold((current) => (current === activeHold ? { ...current, interrupted: true } : current));
+      window.clearTimeout(id);
+      setHold((current) => (current === activeHold ? interruptHold(current) : current));
     };
-
-    const complete = () => {
-      if (settled) return;
-      settled = true;
-      const cue = holdVibration("done");
-      if (cue !== null) navigator.vibrate?.(cue);
-      const entry = draftRef.current.exercises.find((e) => e.key === activeHold.exercise_key);
-      const set = entry?.sets.find((s) => s.key === activeHold.set_key);
-      if (entry && set && !set.done && set.duration.trim() === "") {
-        dispatch({
-          type: "set_value",
-          exercise: activeHold.exercise_key,
-          set: activeHold.set_key,
-          field: "duration",
-          text: String(activeHold.duration_sec),
-        });
-      }
-      setHold((current) => (current === activeHold ? null : current));
-    };
-
-    const check = () => {
-      if (settled) return;
+    const step = () => {
       if (document.visibilityState !== "visible") {
         interrupt();
         return;
       }
       const current = Date.now();
       setNow(current);
-      const currentPhase = holdPhase(activeHold, current);
-      if (currentPhase.status === "done") {
-        complete();
-        return;
+      const next = holdPhase(activeHold, current).status;
+      if (next !== status) {
+        status = next;
+        const cue = holdVibration(next);
+        if (cue !== null) navigator.vibrate?.(cue);
       }
-      if (currentPhase.status === "running") {
-        if (currentPhase.stage.kind !== lastStage) {
-          lastStage = currentPhase.stage.kind;
-          const cue = holdVibration(currentPhase.stage.kind);
-          if (cue !== null) navigator.vibrate?.(cue);
-        }
-        if (scheduledFor !== currentPhase.stage.ends_at) {
-          scheduledFor = currentPhase.stage.ends_at;
-          if (boundaryId !== null) window.clearTimeout(boundaryId);
-          boundaryId = window.setTimeout(check, Math.max(0, currentPhase.stage.ends_at - current) + 5);
-        }
-      }
+      id = window.setTimeout(step, untilHoldTick(begins_at, current));
     };
-
     const onVisibility = () => {
       if (document.visibilityState === "hidden") interrupt();
     };
-
-    if (document.visibilityState === "hidden") {
-      boundaryId = window.setTimeout(interrupt, 0);
-    } else if (initial.status === "running") {
-      scheduledFor = initial.stage.ends_at;
-      boundaryId = window.setTimeout(check, Math.max(0, initial.stage.ends_at - Date.now()) + 5);
-    } else if (initial.status === "done") {
-      boundaryId = window.setTimeout(check, 0);
-    }
-    const tickId = window.setInterval(check, 200);
+    id = window.setTimeout(step, untilHoldTick(begins_at, Date.now()));
     document.addEventListener("visibilitychange", onVisibility);
-
     return () => {
-      settled = true;
-      if (boundaryId !== null) window.clearTimeout(boundaryId);
-      window.clearInterval(tickId);
+      window.clearTimeout(id);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [activeHold, dispatch]);
+  }, [activeHold]);
 
-  // Keep the screen awake during an active hold where the browser allows it (W3-15).
+  // Keep the screen awake while a side runs, overtime included, where the browser
+  // allows it (W3-15). Not while side 2 waits: that has no time limit.
   useEffect(() => {
-    if (!holdRunning || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+    if (!holdTicking || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
     let active = true;
     let sentinel: WakeLockSentinel | null = null;
     navigator.wakeLock
@@ -549,7 +559,7 @@ function Session({
       active = false;
       if (sentinel) void sentinel.release().catch(() => {});
     };
-  }, [holdRunning]);
+  }, [holdTicking]);
 
   const elapsedText = formatElapsed(workoutElapsed(draft, now));
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
@@ -579,6 +589,33 @@ function Session({
     },
     [holdRunning, locked],
   );
+
+  /**
+   * A tap on the hold's bar. `Stop` uses the `now` this render shows, never a
+   * fresh clock, so it saves exactly the time on the bar.
+   */
+  function tapHold(tap: HoldTap) {
+    if (!activeHold || staleRef.current || !editing()) return;
+    swallowNextClicks();
+    if (tap === "cancel") {
+      setHold(cancelHold(activeHold));
+    } else if (tap === "side_2") {
+      const current = Date.now();
+      setNow(current);
+      setHold(startSecondSide(activeHold, current));
+    } else {
+      const stopped = stopHold(activeHold, now);
+      setHold(stopped.hold);
+      if (stopped.save_sec !== null) {
+        dispatch({
+          type: "hold_done",
+          exercise: activeHold.exercise_key,
+          set: activeHold.set_key,
+          seconds: stopped.save_sec,
+        });
+      }
+    }
+  }
 
   function finish() {
     setHold(null);
@@ -722,10 +759,7 @@ function Session({
           <button
             type="button"
             className={`${buttonPrimary} self-start`}
-            onClick={() => {
-              setHold(null);
-              editor.take();
-            }}
+            onClick={editor.take}
           >
             Use this tab
           </button>
@@ -850,11 +884,11 @@ function Session({
 
       <BottomBar
         timer={locked ? null : timer}
-        hold={locked ? null : activeHold}
+        hold={activeHold}
         now={now}
         onAdjust={(seconds) => dispatch({ type: "timer_adjust", delta_sec: seconds })}
         onSkip={() => dispatch({ type: "timer_skip" })}
-        onStopHold={() => setHold(null)}
+        onHold={tapHold}
       />
     </WorkoutFrame>
   );
