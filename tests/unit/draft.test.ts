@@ -12,7 +12,6 @@ import {
   buildSubmission,
   checkedRowProblems,
   createDraft,
-  customTemplate,
   discardedText,
   editDraft,
   editSetSummary,
@@ -23,11 +22,11 @@ import {
   parseStoredDraft,
   presetTemplate,
   reconcileCollapsed,
+  removedSetsText,
   repeatTemplate,
   restRemaining,
   setRowState,
   shouldDeferPartialLoad,
-  timerExercise,
   toDraftExercises,
   toggleCollapsed,
   workoutElapsed,
@@ -35,7 +34,7 @@ import {
   type DraftAction,
   type LocalDraft,
 } from "../../src/domain/draft.ts";
-import { catalogueDefinition, type ExerciseDefinition } from "../../src/domain/exercises.ts";
+import { catalogueDefinition } from "../../src/domain/exercises.ts";
 import { formatClock, formatElapsed, formatTarget } from "../../src/domain/format.ts";
 import { ROUTINES } from "../../src/domain/routines.ts";
 import { summarize } from "../../src/domain/summaries.ts";
@@ -175,7 +174,7 @@ test("T6: a 150 s rest locked for 45 s has 105 s left, recomputed from the store
     { type: "set_value", exercise: press.key, set: set.key, field: "reps", text: "10" },
     { type: "toggle_done", exercise: press.key, set: set.key },
   );
-  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key, exercise_id: "incline_db_press" });
+  assert.deepEqual(state.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press" });
   const reloaded = parseStoredDraft(JSON.stringify(state)) as LocalDraft;
   assert.equal(restRemaining(reloaded.timer!, T0 + 45_000), 105);
   assert.equal(restRemaining(reloaded.timer!, T0 + 200_000), 0, "clamped to zero");
@@ -236,8 +235,6 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     ends_at: T0 + 2_000 + pull.rest_sec * 1000,
     duration_sec: pull.rest_sec,
     exercise_label: "Pull-up",
-    exercise_key: pull.key,
-    exercise_id: "pull_up",
   });
 
   // Ordinary corrections on an already-complete checked set—including clearing to blank or typing a
@@ -315,8 +312,6 @@ test("the timer (#23): completing a checked working set via edit or unmarking wa
     ends_at: afterPressExpired + 10_000 + curl.rest_sec * 1000,
     duration_sec: curl.rest_sec,
     exercise_label: "Seated leg curl",
-    exercise_key: entry(state, legCurl).key,
-    exercise_id: legCurl,
   });
 
   // Unmarking a checked incomplete warm-up waits until its missing field is entered.
@@ -1281,7 +1276,7 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     { type: "set_value", exercise: press.key, set: p1.key, field: "reps", text: "10" },
     [{ type: "toggle_done", exercise: press.key, set: p1.key }, T0],
   );
-  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press", exercise_key: press.key, exercise_id: "incline_db_press" });
+  assert.deepEqual(draft.timer, { ends_at: T0 + 150_000, duration_sec: 150, exercise_label: "Incline DB press" });
 
   // 1. Active overshoot: +15 s 5 s into 150 s leaves 160 s -> display max rises to 160 so the next tick moves (159/160).
   const overshot = run(draft, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 5_000]);
@@ -1331,8 +1326,8 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
   assert.equal(restRemaining(expiredMinus.timer!, expiredAt), 0);
   assert.equal(expiredMinus.timer?.duration_sec, 160);
 
-  // 5. Bar adjustments also move the exercise's rest_sec (#76: two +15 s here), and the next rest starts from it.
-  assert.equal(entry(restarted, "incline_db_press").rest_sec, 180);
+  // 5. Bar adjustments leave the exercise's rest_sec alone (#90), and the next rest starts from it.
+  assert.equal(entry(restarted, "incline_db_press").rest_sec, 150);
   const nextRest = run(
     restarted,
     { type: "set_value", exercise: press.key, set: p2.key, field: "weight", text: "20" },
@@ -1340,11 +1335,9 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
     [{ type: "toggle_done", exercise: press.key, set: p2.key }, expiredAt + 5_000],
   );
   assert.deepEqual(nextRest.timer, {
-    ends_at: expiredAt + 5_000 + 180_000,
-    duration_sec: 180,
+    ends_at: expiredAt + 5_000 + 150_000,
+    duration_sec: 150,
     exercise_label: "Incline DB press",
-    exercise_key: press.key,
-    exercise_id: "incline_db_press",
   });
 
   // 6. parseStoredDraft rejects malformed timer bounds (non-positive duration_sec or non-finite values).
@@ -1359,175 +1352,103 @@ test("#26 / F15: rest timer captures and persists display max on overshoot, post
   assert.equal(parseStoredDraft(badDuration), null, "non-finite duration_sec is rejected");
 });
 
-test("#76: the bar's ±15 s also change the rest of the exercise that started the countdown", () => {
+/** Incline DB press with set 1 done and set 2 filled in, so its 2:30 rest runs from T0. */
+function restingPress() {
   const id = "incline_db_press";
   const fresh = start();
   const press = entry(fresh, id);
-  const resting = run(
-    fresh,
-    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "20" },
-    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" },
-    { type: "toggle_done", exercise: press.key, set: press.sets[0].key },
-  );
+  const fill = (key: string): DraftAction[] => [
+    { type: "set_value", exercise: press.key, set: key, field: "weight", text: "20" },
+    { type: "set_value", exercise: press.key, set: key, field: "reps", text: "10" },
+  ];
+  const [first, second] = press.sets;
+  const state = run(fresh, ...fill(second.key), ...fill(first.key), { type: "toggle_done", exercise: press.key, set: first.key });
+  const next: DraftAction = { type: "toggle_done", exercise: press.key, set: second.key };
+  return { id, press, state, next };
+}
+
+test("#90: the bar's ±15 s and Skip change only the countdown, never an exercise's rest", () => {
+  const { press, state, next } = restingPress();
   const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
   const minus: DraftAction = { type: "timer_adjust", delta_sec: -15 };
-  const rest = (state: LocalDraft) => entry(state, id).rest_sec;
+  const skip: DraftAction = { type: "timer_skip" };
+  const over = T0 + 200_000;
+  // Name, taps, when, seconds left after them (null: no countdown).
+  const cases: [string, DraftAction[], number, number | null][] = [
+    ["plus", [plus], T0, 165],
+    ["minus", [minus], T0, 135],
+    ["several taps", [plus, plus, plus, minus], T0, 180],
+    ["down to zero", Array<DraftAction>(20).fill(minus), T0, 0],
+    ["past the card's limit", Array<DraftAction>(40).fill(plus), T0, 750],
+    ["plus once the rest is over", [plus], over, 15],
+    ["minus once the rest is over", [minus], over, 0],
+    ["skip", [skip], T0, null],
+    ["plus, then skip", [plus, skip], T0, null],
+    ["close once the rest is over", [skip], over, null],
+  ];
+  for (const [name, taps, at, left] of cases) {
+    const adjusted = run(state, ...taps.map((tap): [DraftAction, number] => [tap, at]));
+    assert.deepEqual(adjusted.exercises, state.exercises, `${name}: every card stays as it was`);
+    assert.equal(adjusted.timer && restRemaining(adjusted.timer, at), left, `${name}: the countdown`);
+    // The next set starts at the rest on the card again.
+    assert.equal(run(adjusted, [next, at + 1_000]).timer?.ends_at, at + 1_000 + press.rest_sec * 1000, name);
+  }
+});
 
-  // The planned rest is remembered, not the time left: 2:30 with 0:20 to go becomes 2:45, showing 0:35.
-  const late = run(resting, [plus, T0 + 130_000]);
-  assert.equal(rest(late), 165);
-  assert.equal(restRemaining(late.timer!, T0 + 130_000), 35);
-
-  // Two taps make 3:00, only for this exercise, and survive a reload; Skip changes nothing.
-  const three = parseStoredDraft(JSON.stringify(run(resting, plus, plus)))!;
-  assert.equal(rest(three), 180);
-  assert.deepEqual(
-    three.exercises.filter((e) => e.key !== press.key),
-    resting.exercises.filter((e) => e.key !== press.key),
-  );
-  assert.equal(rest(run(three, { type: "timer_skip" })), 180);
-  assert.equal(rest(run(three, minus)), 165);
-
-  // The next workout with this exercise starts at the remembered rest.
-  const nextWeek = applyRestDefaults(presetTemplate(ROUTINES.A, []), { [id]: rest(three) });
+test("#90: a rest changed on the card leaves the countdown alone, and counts for the next set and workout", () => {
+  const { id, press, state, next } = restingPress();
+  const changed = run(state, [{ type: "set_rest", exercise: press.key, rest_sec: 180 }, T0 + 10_000]);
+  assert.deepEqual(changed.timer, state.timer);
+  assert.equal(entry(changed, id).rest_sec, 180);
+  assert.deepEqual(run(changed, [next, T0 + 60_000]).timer, {
+    ends_at: T0 + 60_000 + 180_000,
+    duration_sec: 180,
+    exercise_label: "Incline DB press",
+  });
+  // The logger stores the card's rest per exercise; the next workout starts from it.
+  const nextWeek = applyRestDefaults(presetTemplate(ROUTINES.A, []), { [id]: entry(changed, id).rest_sec });
   assert.equal(nextWeek.exercises.find((e) => e.exercise_id === id)?.rest_sec, 180);
+});
 
-  // The card's limits hold: 0:15 and 10:00.
-  assert.equal(rest(run(resting, ...Array<DraftAction>(20).fill(minus))), 15);
-  assert.equal(rest(run(resting, ...Array<DraftAction>(40).fill(plus))), 600);
-
-  // The same exercise twice: only the card that started the rest changes.
-  const twice = run({ ...resting, exercises: [...resting.exercises, { ...press, key: "second", sets: [] }] }, plus);
-  assert.deepEqual(twice.exercises.filter((e) => e.exercise_id === id).map((e) => e.rest_sec), [165, 150]);
-
-  // A removed card, or a draft from before the key, changes only the countdown.
-  const removed = run(resting, { type: "remove_exercise", exercise: press.key });
-  const old = structuredClone(resting);
-  delete old.timer!.exercise_key;
-  for (const state of [removed, parseStoredDraft(JSON.stringify(old))!]) {
-    const adjusted = run(state, plus);
-    assert.equal(adjusted.timer?.ends_at, T0 + 165_000);
+test("#90: a draft of the #76 version, whose countdown names its card, opens and counts on", () => {
+  const { press, state } = restingPress();
+  for (const link of [
+    { exercise_key: press.key, exercise_id: press.exercise_id },
+    { exercise_key: "nope", exercise_id: press.exercise_id },
+    { exercise_key: 123, exercise_id: null },
+  ]) {
+    const old = parseStoredDraft(JSON.stringify({ ...state, timer: { ...state.timer, ...link } }));
+    assert.ok(old, JSON.stringify(link));
+    assert.equal(restRemaining(old.timer!, T0 + 45_000), 105);
+    const adjusted = run(old, [{ type: "timer_adjust", delta_sec: 15 }, T0 + 45_000]);
+    assert.equal(restRemaining(adjusted.timer!, T0 + 45_000), 120);
     assert.deepEqual(adjusted.exercises, state.exercises);
   }
 });
 
-test("#76: a malformed or inconsistent timer key keeps the draft and countdown, and changes no rest", () => {
-  const fresh = start();
-  const press = entry(fresh, "incline_db_press");
-  const curl = entry(fresh, legCurl);
-  const resting = run(
-    fresh,
-    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "weight", text: "20" },
-    { type: "set_value", exercise: press.key, set: press.sets[0].key, field: "reps", text: "10" },
-    { type: "toggle_done", exercise: press.key, set: press.sets[0].key },
-  );
-  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
-  const minus: DraftAction = { type: "timer_adjust", delta_sec: -15 };
-  const stored = (timer: object) => parseStoredDraft(JSON.stringify({ ...resting, timer: { ...resting.timer, ...timer } }));
-
-  const steps: [DraftAction, number][] = [[plus, 165_000], [minus, 135_000]];
-  const cases: [string, object][] = [
-    ...[123, 0, null, true, {}, [press.key]].map((key): [string, object] => [JSON.stringify(key), { exercise_key: key }]),
-    ["an empty key", { exercise_key: "" }],
-    ["an unknown key", { exercise_key: "nope" }],
-    ["another card's key", { exercise_key: curl.key }],
-    ["another card's label", { exercise_label: curl.label }],
-    ["a key without a label", { exercise_label: undefined }],
-    ...[123, null, {}].map((id): [string, object] => [`ID ${JSON.stringify(id)}`, { exercise_id: id }]),
-    ["another card's ID", { exercise_id: legCurl }],
-    ["a key without an ID", { exercise_id: undefined }],
-    ["another card's key and label", { exercise_key: curl.key, exercise_label: curl.label }],
-  ];
-  for (const [name, timer] of cases) {
-    const draft = stored(timer);
-    assert.ok(draft, `${name}: the draft opens`);
-    assert.deepEqual(draft.exercises, resting.exercises, name);
-    assert.equal(draft.timer?.ends_at, T0 + 150_000, name);
-    assert.equal(draft.timer?.duration_sec, 150, name);
-    for (const [action, ends] of steps) {
-      const adjusted = run(draft, action);
-      assert.equal(adjusted.timer?.ends_at, T0 + ends, `${name}: the countdown moves`);
-      assert.deepEqual(adjusted.exercises, resting.exercises, `${name}: no rest changes`);
-      assert.equal(timerExercise(adjusted), null, `${name}: nothing to remember`);
-    }
-  }
-  // A key that isn't text is dropped; the same draft with its own key still finds its card.
-  assert.equal("exercise_key" in stored({ exercise_key: 123 })!.timer!, false);
-  assert.equal(timerExercise(stored({})!)?.key, press.key);
+test("#92: the question before removing an exercise names its checked sets, and Undo restores them after a reload", () => {
+  const { id, press, state, next } = restingPress();
+  assert.equal(removedSetsText(entry(start(), id)), null);
+  assert.equal(removedSetsText(entry(state, id)), "Its checked set goes with it.");
+  const two = run(state, next);
+  assert.equal(removedSetsText(entry(two, id)), "Its 2 checked sets go with it.");
+  const removed = run(two, { type: "remove_exercise", exercise: press.key });
+  const back = run(parseStoredDraft(JSON.stringify(removed))!, { type: "undo" });
+  assert.deepEqual(back.exercises, two.exercises);
 });
 
-test("#76: a shared label never lets a wrong key change another exercise's rest", () => {
-  const pairs: [ExerciseDefinition, ExerciseDefinition][] = [
-    [
-      { id: "custom:reps:boxmarch", label: "Box march", unit_label: "kg", metric_type: "weight_reps" },
-      { id: "custom:hold:boxmarch", label: "Box march", unit_label: "s", metric_type: "duration", timing: "single" },
-    ],
-    [
-      catalogueDefinition("incline_db_press")!,
-      { ...catalogueDefinition("incline_db_press")!, id: "strong:incline_db_press" },
-    ],
+test("#93: typing over a selected number, without a blank step, updates linked sets and never restarts a rest", () => {
+  const { id, press, state } = restingPress();
+  const [first] = press.sets;
+  const type = (set: string, field: "weight" | "reps", text: string): [DraftAction, number] => [
+    { type: "set_value", exercise: press.key, set, field, text },
+    T0 + 30_000,
   ];
-  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
-  for (const [first, other] of pairs) {
-    assert.equal(first.label, other.label);
-    let state = run(
-      createDraft(customTemplate("Test"), "44444444-4444-4444-8444-444444444444", new Date(T0).toISOString()),
-      { type: "add_exercise", exercise: first, previous: null },
-      { type: "add_exercise", exercise: other, previous: null },
-    );
-    const own = entry(state, first.id);
-    const wrong = entry(state, other.id);
-    state = run(state, { type: "add_set", exercise: own.key });
-    const [set] = entry(state, first.id).sets;
-    state = run(
-      state,
-      { type: "set_value", exercise: own.key, set: set.key, field: "weight", text: "20" },
-      { type: "set_value", exercise: own.key, set: set.key, field: "reps", text: "10" },
-      { type: "toggle_done", exercise: own.key, set: set.key },
-    );
-    const reload = (timer: object) => parseStoredDraft(JSON.stringify({ ...state, timer: { ...state.timer, ...timer } }))!;
-
-    const corrupted = reload({ exercise_key: wrong.key });
-    const adjusted = run(corrupted, plus);
-    assert.equal(adjusted.timer!.ends_at, state.timer!.ends_at + 15_000, `${other.id}: the countdown moves`);
-    assert.deepEqual(adjusted.exercises, state.exercises, `${other.id}: no rest changes`);
-    assert.equal(timerExercise(adjusted), null);
-
-    // The valid key changes its own card only, also once Undo brings it back after a reload.
-    const removed = run(reload({}), { type: "remove_exercise", exercise: own.key });
-    const back = run(parseStoredDraft(JSON.stringify(removed))!, { type: "undo" });
-    for (const valid of [reload({}), back]) {
-      const next = run(valid, plus);
-      assert.equal(timerExercise(next)?.exercise_id, first.id);
-      assert.equal(entry(next, first.id).rest_sec, own.rest_sec + 15);
-      assert.equal(entry(next, other.id).rest_sec, wrong.rest_sec);
-    }
-  }
-});
-
-test("#76: after Undo of Remove or Replace, also across a reload, the bar changes its own card again", () => {
-  const fresh = start();
-  const press = entry(fresh, "incline_db_press");
-  const [first, second] = press.sets;
-  const resting = run(
-    fresh,
-    { type: "set_value", exercise: press.key, set: first.key, field: "weight", text: "20" },
-    { type: "set_value", exercise: press.key, set: first.key, field: "reps", text: "10" },
-    { type: "toggle_done", exercise: press.key, set: first.key },
-  );
-  assert.ok(second);
-  const plus: DraftAction = { type: "timer_adjust", delta_sec: 15 };
-  const reload = (state: LocalDraft) => parseStoredDraft(JSON.stringify(state))!;
-  // Replace needs a card without checked sets; the countdown stays when the set is unchecked.
-  const unchecked = run(resting, { type: "toggle_done", exercise: press.key, set: first.key });
-  const replaced = run(unchecked, { type: "replace_exercise", exercise: press.key, substitute: legPress, previous: null });
-  assert.ok(replaced.exercises.some((e) => e.exercise_id === "leg_press"));
-  for (const gone of [run(resting, { type: "remove_exercise", exercise: press.key }), replaced]) {
-    assert.deepEqual(run(gone, plus).exercises, gone.exercises, "only the countdown");
-    const back = run(reload(gone), { type: "undo" });
-    assert.equal(entry(run(back, plus), "incline_db_press").rest_sec, 165);
-    assert.equal(timerExercise(back)?.key, press.key);
-  }
+  // Set 1 is checked: "20" becomes "2", then "22", as the keys arrive.
+  const corrected = run(state, type(first.key, "weight", "2"), type(first.key, "weight", "22"), type(first.key, "reps", "9"));
+  assert.deepEqual(corrected.timer, state.timer);
+  // Set 2 was typed by hand, so it keeps its load; set 3 still follows set 1.
+  assert.deepEqual(entry(corrected, id).sets.map((s) => s.weight), ["22", "20", "22"]);
 });
 
 test("#25: formatElapsed floors with total minutes past an hour, clamps negative skew, and stays separate from formatClock", () => {

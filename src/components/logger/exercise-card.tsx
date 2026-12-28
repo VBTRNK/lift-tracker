@@ -6,6 +6,7 @@ import { ExercisePicker } from "@/components/logger/exercise-picker";
 import { ExerciseIcon } from "@/components/exercise-icon";
 import { Icon } from "@/components/icon";
 import { buttonSecondary, iconButton, mutedText, stepButton } from "@/components/styles";
+import { ConfirmPanel } from "@/components/ui";
 import { unshownPrevious, type RowComparison } from "@/domain/comparisons";
 import { exerciseIcon } from "@/domain/exercise-icons";
 import {
@@ -13,6 +14,7 @@ import {
   isReplaceable,
   MAX_REST_SEC,
   MIN_REST_SEC,
+  removedSetsText,
   REST_STEP_SEC,
   type DraftAction,
   type LocalExercise,
@@ -193,12 +195,16 @@ export function ExerciseCard({
   onToggleActions: (setKey: string) => void;
   onToggleCollapsed: () => void;
 }) {
-  const [picking, setPicking] = useState(false);
+  /** What stands open under the tools: the exercises to pick from, or the question before removing. Never both. */
+  const [panel, setPanel] = useState<"replace" | "remove" | null>(null);
   const replaceable = isReplaceable(entry);
   const previous = summary?.previous ?? null;
   const headingId = `${entry.key}-heading`;
   const complete = isExerciseComplete(entry);
   const showCollapsed = complete && collapsed;
+  // Closed for good, not hidden: it must not come back by itself after an unlock or a reopened card.
+  if (panel === "remove" && (locked || showCollapsed)) setPanel(null);
+  const removedSets = removedSetsText(entry);
   const targetText = formatTarget(entry.target);
   const headline = [prText(entry, rows), previous ? `Previous: ${formatShortDate(previous.started_at)}` : "First time"]
     .filter(Boolean)
@@ -262,7 +268,7 @@ export function ExerciseCard({
               </h2>
               <p className={mutedText}>{headline}</p>
               {cue ? (
-                <p className="text-meta font-bold">{cue}</p>
+                <p className="text-meta font-bold text-cue">{cue}</p>
               ) : null}
             </div>
             <ExerciseIcon name={exerciseIcon(entry.exercise_id, entry.metric_type)} />
@@ -377,8 +383,8 @@ export function ExerciseCard({
                   type="button"
                   className={toolButton}
                   aria-label={`Replace ${entry.label}`}
-                  aria-expanded={picking}
-                  onClick={() => setPicking(!picking)}
+                  aria-expanded={panel === "replace"}
+                  onClick={() => setPanel(panel === "replace" ? null : "replace")}
                   disabled={locked}
                 >
                   <Icon name="swap" />
@@ -388,21 +394,35 @@ export function ExerciseCard({
                 type="button"
                 className={`${trashButton} w-12`}
                 aria-label={`Remove ${entry.label}`}
-                onClick={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
+                aria-expanded={panel === "remove"}
+                // Only opens: with a toggle, a double tap would show nothing.
+                onClick={() => setPanel("remove")}
                 disabled={locked}
               >
                 <Icon name="trash" />
               </button>
             </span>
           </div>
-          {replaceable && picking ? (
+          {panel === "remove" && !locked ? (
+            <div className="pb-4">
+              <ConfirmPanel
+                confirmLabel="Remove exercise"
+                onConfirm={() => dispatch({ type: "remove_exercise", exercise: entry.key })}
+                onCancel={() => setPanel(null)}
+              >
+                <p>Remove {entry.label}?</p>
+                {removedSets ? <p>{removedSets}</p> : null}
+              </ConfirmPanel>
+            </div>
+          ) : null}
+          {replaceable && panel === "replace" ? (
             <div className="pb-4">
               <ExercisePicker
                 catalogue={LOGGABLE_CATALOGUE}
                 customs={customs}
                 replacing
                 onAdd={(substitute) => {
-                  setPicking(false);
+                  setPanel(null);
                   onReplace(substitute);
                 }}
               />

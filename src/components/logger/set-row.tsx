@@ -2,6 +2,7 @@
 
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
+import { selectOnEntry } from "@/components/select-on-entry";
 import { buttonSecondary, errorText, numberField, toggleButton } from "@/components/styles";
 import type { RowComparison } from "@/domain/comparisons";
 import {
@@ -179,7 +180,11 @@ export function SetRow({
               aria-invalid={rowState.loadInvalid}
               aria-describedby={rowState.problem ? problemId : undefined}
               value={set.weight}
-              onFocus={() => setLoadFocused(true)}
+              {...selectOnEntry}
+              onFocus={(event) => {
+                selectOnEntry.onFocus(event);
+                setLoadFocused(true);
+              }}
               onBlur={() => setLoadFocused(false)}
               onChange={change("weight")}
               disabled={locked}
@@ -194,6 +199,7 @@ export function SetRow({
             aria-invalid={rowState.countInvalid}
             aria-describedby={rowState.problem ? problemId : undefined}
             value={countText}
+            {...selectOnEntry}
             onChange={change(countField)}
             disabled={locked}
           />

@@ -41,10 +41,10 @@ const exerciseLine = "truncate text-meta";
 /**
  * The pinned bottom timer bar: rest timer (§4 "Timer", #26, F15) or timed-hold
  * countdown (#48). Rest counts to its stored deadline so a locked screen or
- * reload shows the time left, with buttons in fixed grid slots; ±15 s also
- * change the exercise's own rest, as on its card (#76). Rest and hold never
- * overlap: starting a hold is disabled while rest shows, and starting a rest
- * ends any hold.
+ * reload shows the time left, with buttons in fixed grid slots that change
+ * only this rest; the exercise's own rest is set on its card (#90). Rest and
+ * hold never overlap: starting a hold is disabled while rest shows, and
+ * starting a rest ends any hold.
  */
 export function BottomBar({
   timer,

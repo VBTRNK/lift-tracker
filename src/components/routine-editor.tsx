@@ -20,6 +20,7 @@ import {
   type LeaveTarget,
 } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
+import { selectOnEntry } from "@/components/select-on-entry";
 import { useSession } from "@/components/session-gate";
 import {
   buttonQuiet,
@@ -1142,6 +1143,7 @@ function OpenSlotPanel({
                 aria-label={mode === "seconds" ? "Fewest seconds" : "Fewest reps"}
                 aria-invalid={targetMinProblem ? true : undefined}
                 value={slot.targetMin}
+                {...selectOnEntry}
                 onChange={(event) => onChange({ ...slot, targetMin: event.target.value })}
               />
               <input
@@ -1153,6 +1155,7 @@ function OpenSlotPanel({
                 aria-label={mode === "seconds" ? "Most seconds" : "Most reps"}
                 aria-invalid={targetMaxProblem ? true : undefined}
                 value={slot.targetMax}
+                {...selectOnEntry}
                 onChange={(event) => onChange({ ...slot, targetMax: event.target.value })}
               />
             </span>

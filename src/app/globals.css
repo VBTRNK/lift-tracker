@@ -60,6 +60,8 @@
   --color-bar-track: var(--bar-track);
   /* The 4-week average, nothing else. */
   --color-average: var(--average);
+  /* The progression cue in the workout, nothing else. */
+  --color-cue: var(--cue);
   /* Marks in charts: more than planned, still to do, a day without a workout. */
   --color-extra: var(--extra);
   --color-open: var(--open);
@@ -81,6 +83,7 @@
   --bar-button: #383c42;
   --bar-track: #4b5057;
   --average: #e06a00;
+  --cue: #0057b8;
   --extra: #8a9099;
   --open: #7c838c;
   --empty: #e9ebed;
@@ -101,6 +104,7 @@
     --bar-button: #3c4046;
     --bar-track: #50555c;
     --average: #ff9a3d;
+    --cue: #6cb2ff;
     --extra: #7e858e;
     --open: #8a9099;
     --empty: #24272a;
