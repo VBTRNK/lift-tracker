@@ -105,6 +105,7 @@ export function EditWorkout(props: Props) {
         <header className="flex min-h-[62px] items-center gap-1.5 border-b-3 border-ink">
           <NavLink
             href={workoutHref(props.workout.id)}
+            replace
             ariaLabel="Back"
             pendingLabel="Opening History…"
             className={`${iconButton} -ml-2.5`}
@@ -213,6 +214,7 @@ function Editor({ userId, customs, today, ...opened }: Props) {
     if (action.type === "undo" && draft.undo?.kind === "exercise") {
       setOpenExerciseKey(draft.undo.exercise.key);
       setOpenSetKey(null);
+      focusElement(`exercise-${draft.undo.exercise.key}-close`, false);
     }
     const context = { now: Date.now(), newKey: () => crypto.randomUUID() };
     setDraft((current) => applyEditAction(current, action, context));
@@ -237,6 +239,7 @@ function Editor({ userId, customs, today, ...opened }: Props) {
     setAddingExercise(false);
     setOpenSetKey(null);
     setOpenExerciseKey(exerciseKey);
+    focusElement(`exercise-${exerciseKey}-close`, true);
   }
 
   async function save() {
@@ -310,6 +313,8 @@ function Editor({ userId, customs, today, ...opened }: Props) {
     }
   }
 
+  const backHref = phase === "deleted" ? historyHref() : workoutHref(workout.id);
+
   function handleDiscardPendingLeave() {
     const pending = pendingLeave;
     setPendingLeave(null);
@@ -317,7 +322,10 @@ function Editor({ userId, customs, today, ...opened }: Props) {
     if (typeof pending.target === "string") {
       dirtyRef.current = false;
       clearLeaveCheck(leaveCheckRef.current);
-      if (mayMove()) router.push(pending.target);
+      if (mayMove()) {
+        if (pending.target === backHref) router.replace(pending.target);
+        else router.push(pending.target);
+      }
     } else {
       pending.target();
     }
@@ -335,7 +343,8 @@ function Editor({ userId, customs, today, ...opened }: Props) {
         <div className="sticky top-0 z-10 -mx-4 bg-paper px-4">
           <header className="flex min-h-[62px] items-center gap-1.5">
             <NavLink
-              href={phase === "deleted" ? historyHref() : workoutHref(workout.id)}
+              href={backHref}
+              replace
               ariaLabel="Back"
               pendingLabel="Opening History…"
               className={`${iconButton} -ml-2.5`}
@@ -382,7 +391,8 @@ function Editor({ userId, customs, today, ...opened }: Props) {
       <div className="sticky top-0 z-10 -mx-4 bg-paper px-4">
         <header className="flex min-h-[62px] items-center gap-1.5">
           <NavLink
-            href={workoutHref(workout.id)}
+            href={backHref}
+            replace
             ariaLabel="Back"
             pendingLabel="Opening History…"
             className={`${iconButton} -ml-2.5`}
@@ -409,7 +419,9 @@ function Editor({ userId, customs, today, ...opened }: Props) {
                 }}
                 onKeyDown={(event) => {
                   if ((event.key === "Enter" || event.key === "Escape") && draft.title.trim() !== "") {
+                    event.preventDefault();
                     setRenaming(false);
+                    focusElement("edit-title-button", false);
                   }
                 }}
                 onBlur={() => {
@@ -420,6 +432,7 @@ function Editor({ userId, customs, today, ...opened }: Props) {
           ) : (
             <h1 className="min-w-0 flex-1 text-subtitle font-extrabold tracking-[-0.01em]">
               <button
+                id="edit-title-button"
                 type="button"
                 disabled={locked}
                 onClick={() => {
@@ -490,11 +503,13 @@ function Editor({ userId, customs, today, ...opened }: Props) {
                 {!isOpen ? (
                   <li>
                     <button
+                      id={`exercise-${entry.key}-open`}
                       type="button"
                       aria-expanded="false"
                       onClick={() => {
                         setOpenExerciseKey(entry.key);
                         setOpenSetKey(null);
+                        focusElement(`exercise-${entry.key}-close`, false);
                       }}
                       className={`grid min-h-[60px] w-full grid-cols-[5rem_minmax(0,1fr)_auto] items-center py-2 text-left ${
                         prevWasOpen && !hasUndoBefore ? "" : "border-t border-line"
@@ -532,6 +547,7 @@ function Editor({ userId, customs, today, ...opened }: Props) {
                     onClose={() => {
                       setOpenExerciseKey(null);
                       setOpenSetKey(null);
+                      focusElement(`exercise-${entry.key}-open`, false);
                     }}
                     onToggleSetActions={(setKey) => setOpenSetKey((current) => (current === setKey ? null : setKey))}
                     dispatch={dispatch}
@@ -676,6 +692,7 @@ function OpenExercisePanel({
           <Icon name="open" className="-mr-1 size-5 rotate-180 text-muted" strokeWidth={2.4} />
         </span>
         <button
+          id={`exercise-${entry.key}-close`}
           type="button"
           aria-label={`Close ${label}`}
           aria-expanded="true"
@@ -776,7 +793,9 @@ function EditSetRow({
   dispatch: (action: DraftAction) => void;
 }) {
   const [loadFocused, setLoadFocused] = useState(false);
-  const [revealedAtSave, setRevealedAtSave] = useState(saveAttempt);
+  // Start below `saveAttempt` so a closed exercise opened by Save reveals a
+  // partial load ("-", "+", "12,") immediately even while focused (B1).
+  const [revealedAtSave, setRevealedAtSave] = useState(saveAttempt - 1);
   const timed = entry.metric_type === "duration";
   const grid = editRowGrid[timed ? "duration" : "load"];
   const name = number === null ? "Warm-up set" : `Set ${number}`;
