@@ -548,8 +548,10 @@ S7); rest-timer rules revised 2026-12-20 (#23, #27); durable Undo revised
 2026-12-20 (#56); set-1 load cascade added 2026-12-20 (#29); unreadable and
 unstored drafts revised, and use without signal added, 2026-12-23 (#38);
 move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
-(#48); advisory progression cues added 2026-12-26 (#41); bar rest changes
-remembered 2026-12-26 (#76); Home's screen without signal 2026-12-27 (#85).
+(#48); advisory progression cues added 2026-12-26 (#41); Home's screen
+without signal 2026-12-27 (#85); the bar's rest changes no longer remembered
+(#90, reverses #76), a question before removing an exercise (#92) and number
+fields that select on entry (#93) 2026-12-28.
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -697,9 +699,14 @@ Applies ADR-007 and ADR-008.
   begun but not finished (the lowest one, if there are several), else the
   first open set from the top. A checked set is never open, also with a value
   missing. Nothing is marked while the draft is locked, and nothing is stored.
-- Removing a set or an exercise needs no confirmation: a single Undo slot
-  (the last removal, its position and keys) is stored and validated inside
-  the local draft so it survives a reload and a second removal replaces it;
+- Removing a set needs no confirmation. Removing an exercise from the active
+  workout always asks first, inline on its card (#92), because its logged sets
+  go with it and Undo holds only the last removal. The question says how many
+  checked sets go. It never stands beside the open Replace picker, and closes
+  when the draft is locked or the card collapses.
+- Undo of a removal is a single slot (the last removal, its position and
+  keys), stored and validated inside the local draft so it survives a reload;
+  a second removal replaces it;
   older drafts without the field default to no Undo. Dismissing Undo bumps
   the draft revision so it stays dismissed across reloads, and freezing a
   finish clears it. Undo restores the item without touching the rest
@@ -743,13 +750,16 @@ Applies ADR-007 and ADR-008.
   incomplete from an already-complete row cleared mid-correction; when the
   flag is absent, the logger conservatively treats the row as not awaiting
   rest (editing it leaves any timer untouched until the row is unchecked and
-  checked again). The bar's ±15 s move the time left and, like the card's, the
-  rest of the exercise that started it, for its next sets and later workouts
-  (#76). When that card can't be identified (removed, replaced, or a stored
-  key that is malformed or disagrees with the countdown's exercise ID or
-  label), only the countdown moves and the draft still opens. The ID is
-  needed because two exercises can share a label. At zero it vibrates once if
+  checked again). The bar's ±15 s, Skip and Close change only the running
+  countdown; the card is the only place in the workout that changes an
+  exercise's rest, and it leaves a running countdown alone (#90). From
+  2026-12-26 to 2026-12-28 the bar changed both (#76). That went back because
+  one longer breather silently became the new default. At zero it vibrates once if
   the page is visible; nothing rings on a locked screen.
+- Entering a load, reps or seconds field selects the whole number, by tap or
+  with the keyboard's Next key, so typing replaces it; a second tap places the
+  cursor (#93, `src/components/select-on-entry.ts`). The same on the edit
+  screen and for a routine's targets, not on `/weight`.
 - Timed holds (#48, `src/domain/hold-timer.ts`) offer a `▶` button in the
   empty load column of each unchecked timed row, using the typed seconds or
   the exercise's target minimum when blank. `▶` is off when the seconds are
@@ -1246,7 +1256,7 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
 
 ## ADR-016 — House style
 
-Date: 2026-12-27 (#85).
+Date: 2026-12-27 (#85); blue added 2026-12-28 (#94).
 Applies ADR-009 and ADR-013.
 
 One look for the whole app: black on white, large plain type, red for what
@@ -1264,7 +1274,8 @@ needs the owner now. It must read at arm's length between two sets.
   with the way back beside it. Dark mode turns ink and paper around.
 - Grey fill: what can be tapped or typed in. On `/weight` the two fields stand
   on a line instead: what is typed there is that page's large figure. Orange
-  (`average`): a 4-week average, nothing else.
+  (`average`): a 4-week average, nothing else. Blue (`cue`): the progression
+  cue in the workout, nothing else; its words say it without the colour.
 - Lists are lines: a 3 px rule above a part, a 1 px line between rows. No
   boxes, shadows or rounded corners. One joined switch for every either/or.
 - Public Sans through `next/font/google`: downloaded at build time and served

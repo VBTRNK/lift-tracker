@@ -16,6 +16,7 @@ import {
   type LeaveTarget,
 } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
+import { selectOnEntry } from "@/components/select-on-entry";
 import { useSession } from "@/components/session-gate";
 import {
   buttonPrimary,
@@ -850,7 +851,11 @@ function EditSetRow({
             aria-describedby={described}
             value={set.weight}
             disabled={locked}
-            onFocus={() => setLoadFocused(true)}
+            {...selectOnEntry}
+            onFocus={(event) => {
+              selectOnEntry.onFocus(event);
+              setLoadFocused(true);
+            }}
             onBlur={() => setLoadFocused(false)}
             onChange={(event) => change("weight", event.target.value)}
           />
@@ -865,6 +870,7 @@ function EditSetRow({
           aria-describedby={described}
           value={timed ? set.duration : set.reps}
           disabled={locked}
+          {...selectOnEntry}
           onChange={(event) => change(timed ? "duration" : "reps", event.target.value)}
         />
       </div>

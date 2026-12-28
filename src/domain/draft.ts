@@ -105,10 +105,6 @@ export interface RestTimer {
   duration_sec: number;
   /** The exercise whose set started it, for the pinned bar's label. */
   exercise_label?: string;
-  /** Its card, whose rest the bar's ±15 s also change (#76); absent on older drafts. */
-  exercise_key?: string;
-  /** That card's exercise: a label can name several, so only the ID confirms the key. */
-  exercise_id?: string;
 }
 
 export type LocalDraft = WorkoutOrigin & {
@@ -196,6 +192,7 @@ export type DraftAction =
   | { type: "undo" }
   | { type: "dismiss_undo" }
   | { type: "set_note"; text: string }
+  /** The running countdown only; the exercise's own rest is `set_rest` (#90). */
   | { type: "timer_adjust"; delta_sec: number }
   | { type: "timer_skip" }
   /** Freezes a finish built with `buildSubmission`. */
@@ -863,22 +860,17 @@ export function discardedText(doneSets: number): string {
   return `The workout and its ${doneSets} checked ${doneSets === 1 ? "set" : "sets"} are deleted from this device.`;
 }
 
+/** What goes along when an exercise is removed; null when none of its sets is checked. */
+export function removedSetsText(entry: LocalExercise): string | null {
+  const done = entry.sets.filter((set) => set.done).length;
+  if (done === 0) return null;
+  return done === 1 ? "Its checked set goes with it." : `Its ${done} checked sets go with it.`;
+}
+
 /** The line under Finish: what it saves. */
 export function finishHint(doneSets: number): string {
   if (doneSets === 0) return "Check the sets you did to save them.";
   return `Saves ${doneSets} checked ${doneSets === 1 ? "set" : "sets"}.`;
-}
-
-/**
- * The card whose set started the countdown, for the bar's ±15 s (#76); null
- * when it is gone or its key, exercise ID and label don't agree, so no other
- * exercise's rest changes. Checked on use: Undo can bring a removed card back.
- */
-export function timerExercise(draft: LocalDraft): LocalExercise | null {
-  const { timer } = draft;
-  if (timer?.exercise_key === undefined) return null;
-  const entry = draft.exercises.find((e) => e.key === timer.exercise_key);
-  return entry && entry.exercise_id === timer.exercise_id && entry.label === timer.exercise_label ? entry : null;
 }
 
 /** Seconds left, clamped to zero. */
@@ -1211,8 +1203,6 @@ function updateSetAndTimer(
         ends_at: now + nextEntry.rest_sec * 1000,
         duration_sec: nextEntry.rest_sec,
         exercise_label: nextEntry.label,
-        exercise_key: nextEntry.key,
-        exercise_id: nextEntry.exercise_id,
       }
     : null;
   return { ...nextDraft, timer };
@@ -1436,12 +1426,7 @@ export function applyDraftAction(
         wasExpired && remaining > 0
           ? remaining
           : Math.max(draft.timer.duration_sec, remaining);
-      const next = { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
-      // The planned rest of the card that started it moves by the same step (#76).
-      const source = timerExercise(draft);
-      return source
-        ? mapExercise(next, source.key, (e) => ({ ...e, rest_sec: clampRest(e.rest_sec + action.delta_sec) }))
-        : next;
+      return { ...draft, timer: { ...draft.timer, ends_at, duration_sec } };
     }
     case "timer_skip":
       return { ...draft, timer: null };
@@ -1746,12 +1731,6 @@ export function parseStoredDraft(text: string): LocalDraft | null {
     rev: typeof value.rev === "number" ? value.rev : 0,
     undo: value.undo === undefined ? null : (value.undo as Removal | null),
   };
-  // A key or ID that isn't text only loses the link to its card: the workout and countdown stay (#76).
-  if (draft.timer && (typeof draft.timer.exercise_key !== "string" || typeof draft.timer.exercise_id !== "string")) {
-    draft.timer = { ...draft.timer };
-    delete draft.timer.exercise_key;
-    delete draft.timer.exercise_id;
-  }
   const rawTemplateRev = value.template_revision;
   if (
     value.source === "preset" &&
