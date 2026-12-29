@@ -22,9 +22,14 @@ export function loginHref(sessionId: string): string {
   return `/login?ended=${encodeURIComponent(sessionId)}`;
 }
 
-/** `/login`, asking whether anyone is signed in; if not, this session is over too. */
-export function askAgainHref(sessionId: string): string {
-  return `/login?was=${encodeURIComponent(sessionId)}`;
+/** `/login`, asking whether anyone is signed in; if not, these sessions are over too. */
+export function askAgainHref(...sessionIds: string[]): string {
+  return `/login?${sessionIds.map((id) => `was=${encodeURIComponent(id)}`).join("&")}`;
+}
+
+/** The sessions `?was=` names: at most two, the phone's snapshot's and the notification's. */
+export function askedSessions(was: string | string[] | undefined): string[] {
+  return [...new Set([was ?? []].flat().filter(isSessionId))].slice(0, 2);
 }
 
 // Also kept in memory: when storage refuses the write, this tab still knows.
@@ -46,6 +51,11 @@ function notify(): void {
 
 export function isSignedOut(sessionId: string): boolean {
   return memory.has(sessionId) || storedIds().includes(sessionId);
+}
+
+/** The sessions this tab put on the list itself, also when storage refused them. */
+export function listedHere(): string[] {
+  return [...memory];
 }
 
 /** Stores a session on the list. False when storage is full or blocked: only this tab knows then. */

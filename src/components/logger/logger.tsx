@@ -22,6 +22,7 @@ import {
   noticeRule,
 } from "@/components/styles";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
+import { WorkoutOwner } from "@/components/workout-notification";
 import { rowComparisons } from "@/domain/comparisons";
 import { LOGGABLE_CATALOGUE, withOpenExercises, type ExerciseDefinition } from "@/domain/exercises";
 import {
@@ -105,7 +106,13 @@ interface Props {
 /** The active workout (§4). Opens only this owner's draft on this device. */
 export function Logger(props: Props) {
   const isClient = useIsClient();
-  return isClient ? <LoggerOpening {...props} /> : <Opening />;
+  if (!isClient) return <Opening />;
+  return (
+    <>
+      <WorkoutOwner userId={props.userId} />
+      <LoggerOpening {...props} />
+    </>
+  );
 }
 
 function Opening() {

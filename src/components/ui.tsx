@@ -14,6 +14,38 @@ export function useIsClient(): boolean {
   );
 }
 
+/** An on/off setting. Its words stand beside it, so `label` is for a screen reader. */
+export function Switch({
+  label,
+  checked,
+  disabled = false,
+  onToggle,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className="-mr-2 flex h-11 w-[62px] shrink-0 items-center justify-center disabled:opacity-60"
+    >
+      <span
+        aria-hidden="true"
+        className={`flex h-7 w-[46px] items-center p-1 ${checked ? "justify-end bg-ink" : "justify-start bg-fill"}`}
+      >
+        <span className={`size-5 ${checked ? "bg-paper" : "bg-muted"}`} />
+      </span>
+    </button>
+  );
+}
+
 /**
  * An inline confirmation, not a modal: the consequence in words, Cancel
  * beside the action, focus on Cancel so a stray tap does nothing.

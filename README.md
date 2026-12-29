@@ -46,7 +46,9 @@ trend of the weight (7-day rolling average) or the waist over 30 days, 90 days,
 6 months or everything, and every weigh-in, swiped to delete. Settings copies
 or downloads an AI-ready Markdown digest (30 days, 90 days or all history),
 downloads a full JSON backup (routines, workouts and
-weigh-ins), manages the routine list and signs out. The logger (`/workout`) marks
+weigh-ins), manages the routine list, turns the silent notification during a
+workout on or off (its start or the end of the rest, with a tap back to the
+workout; off at first) and signs out. The logger (`/workout`) marks
 the set to do next and shows each exercise's PR and Previous (plus
 a terse advisory progression cue such as `Try 22 kg` or `Try +5 s` when every
 working set last time hit the top of the target range), prefills loads from
