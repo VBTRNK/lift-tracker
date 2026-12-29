@@ -16,6 +16,7 @@ import {
   readDraft,
   readRestDefaults,
   storeUnstoredDraft,
+  subscribeDraft,
   writeDraft,
   writeRestDefault,
 } from "../../src/lib/draft-storage.ts";
@@ -398,4 +399,30 @@ test("#29 (R1-1): surviving source keeps driving its follower across localStorag
     ctx,
   );
   assert.deepEqual(afterWarmupEditB.exercises[0].sets.map((s) => s.weight), ["19", "27", "27"]);
+});
+
+test("every write and removal is announced, a refused or stale one as what it is, and a listener can't break it", () => {
+  const heard: string[] = [];
+  const stops = [
+    subscribeDraft(() => {
+      throw new Error("listener");
+    }),
+    subscribeDraft((userId) => {
+      const read = readDraft(userId);
+      heard.push(read.status === "draft" ? `${read.draft.rev} ${read.stored}` : read.status);
+    }),
+  ];
+  assert.equal(writeDraft(user, draft(A, 0), null), "stored");
+  assert.equal(writeDraft(user, draft(B, 0), null), "stale");
+  store.refuse = true;
+  assert.equal(writeDraft(user, draft(A, 1), 0), "memory");
+  store.refuse = false;
+  assert.equal(writeDraft(user, draft(A, 1), 0), "stored");
+  assert.equal(clearDraft(user, A, 0), false);
+  assert.equal(clearDraft(user, A, 1), true);
+  store.setItem(draftKey(user), "{broken");
+  assert.equal(clearUnreadable(user, "{broken"), true);
+  for (const stop of stops) stop();
+  writeDraft(user, draft(A, 0), null);
+  assert.deepEqual(heard, ["0 true", "1 false", "1 true", "none", "none"]);
 });

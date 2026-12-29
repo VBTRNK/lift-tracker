@@ -15,6 +15,26 @@ import { clampRest, parseStoredDraft, type LocalDraft } from "../domain/draft.ts
 /** Per user, the newest copy storage refused, and the revision it was to replace (null: none). */
 const memory = new Map<string, { draft: LocalDraft; base: number | null }>();
 const listeners = new Set<() => void>();
+const draftListeners = new Set<(userId: string) => void>();
+
+/** Calls back after this tab wrote or removed a workout, on the phone or only in its memory. */
+export function subscribeDraft(listener: (userId: string) => void): () => void {
+  draftListeners.add(listener);
+  return () => {
+    draftListeners.delete(listener);
+  };
+}
+
+/** What listens never gets in the way of the write itself. */
+function changed(userId: string): void {
+  for (const listener of [...draftListeners]) {
+    try {
+      listener(userId);
+    } catch {
+      // The write is done either way.
+    }
+  }
+}
 
 /** Calls back after every write or removal that may change `hasUnstoredDraft()`. */
 export function subscribeUnstoredDraft(listener: () => void): () => void {
@@ -155,12 +175,14 @@ export function writeDraft(userId: string, draft: LocalDraft, expectedRev: numbe
     try {
       storage()?.setItem(draftKey(userId), JSON.stringify(draft));
       setMemory(userId, null);
+      changed(userId);
       return "stored";
     } catch {
       // Full or blocked storage: keep it in memory, and the caller warns.
     }
   }
   setMemory(userId, { draft, base: expectedRev });
+  changed(userId);
   return "memory";
 }
 
@@ -178,6 +200,7 @@ export function clearDraft(userId: string, id: string, rev: number | null): bool
   } catch {
     return false;
   }
+  changed(userId);
   return true;
 }
 
@@ -190,6 +213,7 @@ export function clearUnreadable(userId: string, text: string): boolean {
     const store = storage();
     if (!store || store.getItem(draftKey(userId)) !== text) return false;
     store.removeItem(draftKey(userId));
+    changed(userId);
     return true;
   } catch {
     return false;

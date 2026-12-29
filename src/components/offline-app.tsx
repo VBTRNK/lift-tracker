@@ -19,6 +19,7 @@ import {
 } from "@/components/page-frame";
 import { SessionGate } from "@/components/session-gate";
 import { useIsClient } from "@/components/ui";
+import { WorkoutReturn } from "@/components/workout-notification";
 import { offlineView, type OfflineView } from "@/lib/offline-path";
 import { readSnapshot } from "@/lib/offline-snapshot-read";
 
@@ -60,6 +61,7 @@ function Loaded() {
   return (
     <OfflineContext value={true}>
       <SessionGate sessionId={snapshot.sessionId} frame={shellFrame}>
+        <WorkoutReturn here={view === "workout"} />
         {view === "workout" ? (
           <Logger userId={snapshot.userId} summaries={snapshot.summaries} customs={snapshot.customs} />
         ) : (

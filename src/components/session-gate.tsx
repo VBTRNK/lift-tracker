@@ -6,11 +6,13 @@ import { readSnapshotHeader } from "@/lib/offline-snapshot";
 import {
   askAgainHref,
   checkSignedOut,
+  isSessionId,
   isSignedOut,
   loginHref,
   markSignedOut,
   subscribeSignedOut,
 } from "@/lib/signed-out";
+import { notificationSession } from "@/lib/workout-notification";
 
 const SessionContext = createContext<string | null>(null);
 
@@ -115,13 +117,20 @@ export function MarkSignedOut({ sessionId }: { sessionId: string }) {
 
 /**
  * `/login` found nobody signed in, but not whose session that was. If the
- * phone still keeps a session's data for use offline, it asks the server once
- * more, now naming that session: this answer may be older than a sign-in.
+ * phone still keeps a session's data for use offline, or shows its workout in
+ * a notification, it asks the server once more, now naming those sessions:
+ * this answer may be older than a sign-in.
  */
-export function AskAboutSnapshot() {
+export function AskAboutSessions() {
   useEffect(() => {
-    const snapshot = readSnapshotHeader();
-    if (snapshot) window.location.replace(askAgainHref(snapshot.sessionId));
+    let gone = false;
+    void notificationSession().then((shown) => {
+      const ids = new Set([readSnapshotHeader()?.sessionId, shown].filter(isSessionId));
+      if (!gone && ids.size > 0) window.location.replace(askAgainHref(...ids));
+    });
+    return () => {
+      gone = true;
+    };
   }, []);
   return null;
 }

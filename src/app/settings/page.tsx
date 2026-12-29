@@ -6,13 +6,15 @@ import { RetryButton } from "@/components/retry-button";
 import { SettingsRoutines } from "@/components/settings-routines";
 import { SignOutButton } from "@/components/sign-out-button";
 import { heading } from "@/components/styles";
+import { NotificationSwitch } from "@/components/workout-notification";
 import { readAsOwner } from "@/lib/access";
 import { loadRoutines, type RoutinesRead } from "@/lib/routines";
 
 export const metadata: Metadata = { title: "Settings · Lift Tracker" };
 
 /**
- * Routines, export and Sign out (#85 S5b, ADR-015): live-only, owner-only.
+ * Routines, export, the workout notification (#31) and Sign out (#85 S5b,
+ * ADR-015): live-only, owner-only.
  * Isolates routine read failures so Export and Sign out stay usable even when
  * routines can't be loaded.
  */
@@ -62,6 +64,7 @@ export default async function SettingsPage() {
         )}
         <ExportSection />
         <div className="border-t-3 border-ink pl-20">
+          <NotificationSwitch userId={read.userId} />
           <SignOutButton sessionId={read.sessionId} row />
         </div>
       </div>

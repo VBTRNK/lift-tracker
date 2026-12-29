@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DataUnavailable, NotOwner } from "@/components/access-gate";
 import { Logger } from "@/components/logger/logger";
 import { SessionGate } from "@/components/session-gate";
+import { WorkoutReturn } from "@/components/workout-notification";
 import { readAsOwner } from "@/lib/access";
 import { loadWorkoutSummaries } from "@/lib/history";
 import { loggerData } from "@/lib/offline-data";
@@ -28,6 +29,7 @@ export default async function WorkoutPage() {
 
   return (
     <SessionGate sessionId={read.sessionId} frame="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pt-4 pb-16">
+      <WorkoutReturn here />
       <Logger userId={read.userId} {...loggerData(read.data.summaries.rows, read.data.routines)} />
     </SessionGate>
   );

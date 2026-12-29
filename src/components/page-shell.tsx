@@ -17,6 +17,7 @@ import {
 } from "@/components/page-frame";
 import { GatedSlot, SessionGate, SessionScope } from "@/components/session-gate";
 import { iconButton } from "@/components/styles";
+import { WorkoutReturn } from "@/components/workout-notification";
 
 export function PageShell({
   children,
@@ -143,7 +144,14 @@ export function PageShell({
           </nav>
         ) : null}
       </SessionScope>
-      {sessionId ? <SessionGate sessionId={sessionId}>{children}</SessionGate> : children}
+      {sessionId ? (
+        <SessionGate sessionId={sessionId}>
+          <WorkoutReturn />
+          {children}
+        </SessionGate>
+      ) : (
+        children
+      )}
     </main>
   );
 }

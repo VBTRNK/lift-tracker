@@ -3,9 +3,12 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import {
+  askAgainHref,
+  askedSessions,
   checkSignedOut,
   isSessionId,
   isSignedOut,
+  listedHere,
   loginHref,
   markSignedOut,
   SIGNED_OUT_KEY,
@@ -94,4 +97,24 @@ test("the sign-in address names the session, and only a UUID counts as one", () 
   assert.equal(loginHref(a), `/login?ended=${a}`);
   assert.equal(new URL(loginHref(a), "https://x.test").searchParams.get("ended"), a);
   for (const value of [undefined, null, "", "abc", [a], `${a} `]) assert.equal(isSessionId(value), false);
+});
+
+test("/login asks about at most two sessions, once each, and drops what isn't one", () => {
+  const [a, b, c] = [nextSession(), nextSession(), nextSession()];
+  const asked = (href: string) => {
+    const was = new URL(href, "https://app.test").searchParams.getAll("was");
+    return askedSessions(was.length > 1 ? was : was[0]);
+  };
+  assert.equal(askAgainHref(a, b), `/login?was=${a}&was=${b}`);
+  assert.deepEqual(asked(askAgainHref(a)), [a]);
+  assert.deepEqual(asked(askAgainHref(a, b)), [a, b]);
+  assert.deepEqual(asked(askAgainHref(a, a, "nobody", b, c)), [a, b]);
+  assert.deepEqual([askedSessions(undefined), askedSessions("nobody"), askedSessions([""])], [[], [], []]);
+});
+
+test("the sessions listed here are known, also when storage refuses them", () => {
+  const a = nextSession();
+  refuse = true;
+  markSignedOut(a);
+  assert.ok(listedHere().includes(a));
 });

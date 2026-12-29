@@ -28,7 +28,8 @@ Date: 2026-12-18
 ## ADR-002 — Stack and where the CSP lives
 
 Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30); the
-offline copy and its worker added 2026-12-23 (#38)
+offline copy and its worker added 2026-12-23 (#38); the notification during a
+workout, and with it a new rollback, 2026-12-29 (#31)
 
 - Stack: Next.js 16.5 (App Router), React 19.3, TypeScript strict, Tailwind
   CSS 4, ESLint (`eslint-config-next`), Node 24, set up as in
@@ -58,29 +59,80 @@ offline copy and its worker added 2026-12-23 (#38)
   any more and removes its cache. Two builds are kept, so a page still open on
   the older one keeps its files. One browser lock covers all of it, failure
   included.
-- `public/sw.js`, hand-written, handles two things: build files (a complete
-  copy, else the network) and page loads except `/login` (the network, and
-  after a failure or 5 seconds without headers a redirect to
-  `/offline#<path>`). It caches nothing itself. A stream that has started is
-  never cut off, and without a complete copy there is no limit. The proxy
+- `public/sw.js`, hand-written, handles build files (a complete copy, else
+  the network) and page loads except `/login` (the network, and after a
+  failure or 5 seconds without headers a redirect to `/offline#<path>`), and
+  the notification below. It puts nothing in a cache. A stream that has started
+  is never cut off, and without a complete copy there is no limit. The proxy
   leaves the session alone on `/sw.js`, which the browser checks beside a
   page load.
 - The policy is unchanged. The cached page keeps the header it came with, so
   its nonce repeats across offline loads: acceptable for fixed, anonymous
   HTML without user input.
-- Undoing it takes more than a revert, because the worker stays installed and
-  old windows keep writing. The rollback PR keeps ADR-009's list and
-  ADR-013's draft rules, and does two things. `/` first sets
-  `lift-tracker:offline:off` to `1`, which every snapshot write and refresh
-  checks, then inside the lock `lift-tracker:offline` removes every
-  `lift-tracker:offline:v1:*` key and every `lt-shell-*` cache.
-  `public/sw.js` becomes the two lines below. A later return uses version 2
-  of the keys.
-
-  ```js
-  self.addEventListener("install", () => self.skipWaiting());
-  self.addEventListener("activate", (event) => event.waitUntil(self.registration.unregister()));
-  ```
+- The notification during a workout (#31; what it says is in ADR-013) is
+  shown and closed only by the worker, one step after the other, because a
+  page can fall asleep halfway. Pages (`src/lib/workout-notification.ts`) only
+  say that something `changed`, or that sessions `ended`. The worker then asks
+  the newest of them for the state now, and throws the answer away when
+  another `changed` came in meanwhile. So no clock or order of messages
+  decides. What it remembers goes when Chrome stops it, and the next `changed`
+  begins again. One thing stays, as an empty cache by its name
+  (`lift-tracker:notification:owed`): that a notification still has to come,
+  because the text was changed or the worker itself closed it. Without that
+  the next worker would take the empty place for one that was swiped away. A
+  worker reads this note once and then goes by its own memory. When it closes
+  a notification it does so and asks for the note in one JavaScript step, so
+  that a swipe while the note is written doesn't count as its own close. Only
+  one between the browser's list and that close does.
+- When the browser refuses a show, the older text closes too, everything that
+  was waiting goes on, and the next `changed` tries again.
+- Every page says `hello` to the worker and then holds a browser lock,
+  `lift-tracker:app:<window id>` in the installed app or
+  `lift-tracker:tab:<window id>`, for as long as it is open. A tap sends an
+  app window a message and brings it forward; the page moves itself, behind
+  its own guards. Without an app window it opens `/workout`, but only when
+  every open window is a tab of this version. A window that doesn't say what
+  it is within 3 seconds is never brought forward or loaded over, because it
+  may hold something unsaved: the notification then closes, after any show
+  still under way. Once that window is gone, the first `changed` from a page
+  that can name the workout (Home, the logger or Settings; not History) brings
+  it back. At most one window is touched.
+- Nothing is shown while a page from before #31 can take part, because it
+  can't correct the notification. The worker checks before each show that
+  every window has its lock and that the offline copy it would serve carries
+  `data-notification` on `<html>`. It checks again when it serves a copy
+  without that mark, and then holds everything for 10 seconds, until that page
+  counts as an open window; and when a page is left, because Back can restore
+  an old one without a load. The page that is left says so twice, because
+  Chrome loses the message of a page it keeps for Back, and the beacon of one
+  it discards while the worker sleeps. The beacon, an empty
+  `sendBeacon("/notification-left")`, is answered by the worker and never
+  reaches the server.
+- The worker stays installed, and old windows and copies live on, so undoing
+  one half takes more than a revert. `public/sw.js` has a constant for each;
+  it never unregisters, and either way it keeps answering
+  `/notification-left` for pages that are still open.
+  - Only the offline copy: `OFFLINE_COPY` becomes `false`. The PR keeps
+    ADR-009's list and ADR-013's draft rules, and `/` first sets
+    `lift-tracker:offline:off` to `1`, which every snapshot write and refresh
+    checks, then inside the lock `lift-tracker:offline` removes every
+    `lift-tracker:offline:v1:*` key and every `lt-shell-*` cache. A later
+    return uses version 2 of the keys.
+  - Only the notification: `NOTIFICATION` becomes `false` and the pages' side
+    is reverted. The worker then closes it when it takes over and at every
+    message, and shows nothing. A leftover tap closes it and still follows the
+    rule above: an app that holds its lock comes forward, and only tabs that
+    hold theirs let the app open. Once every open window runs the reverted
+    pages, which hold none, the app opens only when no window is open.
+- Limits: Chrome can kill a worker while it works. A show that lands after
+  that stays until the next `changed`, message or tap, and one that was held
+  back or refused waits for the next `changed` from a page that can name the
+  workout. If the worker stops after a show but before the note is removed, or
+  the phone keeps refusing to remove it until then, one that was swiped away
+  can come back once. If the phone refuses to write the note, a stop forgets
+  what was owed. In the first minutes after the update, Back before a new
+  page's script runs can bring an old page beside a wrong text, if another
+  window had a change waiting.
 - `agentRules: false` in `next.config.ts`: otherwise `next dev` appends a
   managed block to `AGENTS.md`.
 
@@ -88,7 +140,7 @@ offline copy and its worker added 2026-12-23 (#38)
 
 Date: 2026-12-18 (scaffold; owner's Decision 1: A); the copy on the phone
 added 2026-12-23 (#38); export added 2026-12-25 (#37); routine templates
-added 2026-12-25 (#33)
+added 2026-12-25 (#33); the notification added 2026-12-29 (#31)
 
 - App data is private to its owner: every table in `lift_tracker` has a user
   column tied to `auth.uid()`, and RLS lets only that user select, insert,
@@ -107,6 +159,12 @@ added 2026-12-25 (#33)
   reads fail or any stored routine is unreadable), and the end of its session
   removes it (ADR-009). It is not encrypted: the phone's own lock protects
   it, as it does the draft.
+- The notification during a workout (#31) hands Android the workout's title,
+  its start time or the end of the rest, and out of sight the user and session
+  ids. No loads, sets or notes. It shows in Android's list, in its
+  notification history if that is on, and on the lock screen if the phone's
+  settings allow it. It goes to no server and into no cache, and is off until
+  the owner turns it on.
 - The snapshot carries the time its history read began. A read that began
   after a save contains it, so the later start wins, whichever answer arrives
   last. Two servers' clocks can disagree by a little; the next Home corrects
@@ -324,7 +382,8 @@ S7, ADR-015); when a finish unlocks, and drafts without signal, revised
 
 ## ADR-009 — Sign-in and the no-inline-style rule
 
-Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
+Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38);
+the notification's session 2026-12-29 (#31)
 
 - Server code identifies the user with `getUser()` or `getClaims()`, never
   `getSession()`, whose contents come from the cookie unverified.
@@ -349,9 +408,14 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   is repeated if a late write takes that room first. A write removes other
   sessions' snapshots only once its own is stored and its session still live.
 - `/login` can find nobody signed in without knowing whose session that was.
-  If the phone still has a snapshot, it asks again with `/login?was=<its
-  session>`: nobody signed in now means that session is over too, and anyone
-  signed in goes on to Home.
+  If the phone still has a snapshot, or shows a workout in a notification, it
+  asks once more with `/login?was=<session>`, twice if those are of two
+  sessions: nobody signed in now means they are over too, and anyone signed in
+  goes on to Home. A `/login` that names a session never asks again.
+- The end of a session also closes its notification (#31), on every page that
+  lists it or finds it listed. The worker remembers ended sessions for as long
+  as it runs and ignores any answer that names one, so a slow window can't
+  bring it back.
 - `SessionGate` wraps every owner page. It shows nothing until its script has
   read the list, then watches it: a listed session's page, open or arriving
   late, is replaced by "Signed out." and `Sign in`. The draft writers check
@@ -376,7 +440,7 @@ Date: 2026-12-18 (#7); ended sessions and outages added 2026-12-23 (#38)
   from `is_allowed()`.
 - Limits: a session ended elsewhere takes effect here at the next clear
   answer from the server, and when storage refuses the list, only the tab
-  that signed out knows until then. A workout that is only in an open tab's
+  that signed out knows until then, and the worker while it runs. A workout that is only in an open tab's
   memory can't be stored once its session has ended elsewhere, in another tab
   included. A session refreshed by a request that
   answers after a newer sign-in can still replace that one's cookies.
@@ -552,7 +616,7 @@ move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
 without signal 2026-12-27 (#85); the bar's rest changes no longer remembered
 (#90, reverses #76), a question before removing an exercise (#92), number
 fields that select on entry (#93) and holds that wait for a tap (#91)
-2026-12-28.
+2026-12-28; the notification 2026-12-29 (#31).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -812,6 +876,25 @@ Applies ADR-007 and ADR-008.
   and hides as soon as the card is complete, collapsed (`#28`), or working
   set 1's valid load already exceeds `previous`'s load (or valid hold duration
   already exceeds `previous`'s minimum hold).
+- A silent notification shows the workout under way (#31,
+  `src/domain/workout-notification.ts`; how it is kept right is in ADR-002).
+  Its title is the workout's, its text `Started 18:05`, `Rest until 18:42:30`
+  while a rest runs, or `Rest over`. There is no countdown: a web app can't
+  have one there. It is off until the owner turns on `Workout notification` in
+  Settings; only that tap asks Android, and the choice stays on this phone
+  (`lift-tracker:notification:v1`).
+  - It says only what the phone has stored. While a window has a change the
+    phone refused, that window holds the browser lock
+    `lift-tracker:unstored` and nothing is shown, because other windows still
+    read the older version. A frozen finish, a discard and a sign-out close
+    it; a finish the server refuses brings it back.
+  - The end of the rest is said by one plain timer in the page. While Android
+    has the app asleep the text stays `Rest until …`, which is still true, and
+    opening any page corrects it. It makes no sound.
+  - Swiped away, it stays away until its text changes, or the app is opened
+    anew. A tap returns to the workout and leaves the notification. From
+    another page that is an ordinary move, with the same questions about an
+    unstored workout or unsaved changes; on the logger nothing happens.
 - Finish follows ADR-008. The frozen finish is sent only once the device
   has stored it; when storage refuses, nothing is sent and the owner
   chooses Try again (store, then send) or Back to editing. There is no

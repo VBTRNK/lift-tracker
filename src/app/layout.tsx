@@ -3,6 +3,7 @@ import { Public_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { OfflineReady } from "@/components/offline-mode";
+import { WorkoutNotification } from "@/components/workout-notification";
 import "./globals.css";
 
 // Downloaded at build time and served from here, so `font-src 'self'` holds and
@@ -30,11 +31,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // Render per request so every page gets the request's CSP nonce.
   await connection();
 
+  // `data-notification` tells the worker that this page, or the offline copy
+  // of it, can correct the notification during a workout (ADR-002).
   return (
-    <html lang="en" className={publicSans.variable}>
+    <html lang="en" className={publicSans.variable} data-notification="1">
       <body className="min-h-dvh antialiased">
         {children}
         <OfflineReady />
+        <WorkoutNotification />
       </body>
     </html>
   );

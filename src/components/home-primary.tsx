@@ -45,6 +45,7 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { buttonBar, buttonSecondary, errorText, field, noticeRule } from "@/components/styles";
 import { TemplateUpdatePrompt } from "@/components/template-update-prompt";
 import { ConfirmPanel, useIsClient } from "@/components/ui";
+import { WorkoutOwner } from "@/components/workout-notification";
 import { editDraft, HANDOVER_PATIENCE_MS } from "@/lib/draft-editor";
 import {
   clearDraft,
@@ -104,7 +105,12 @@ export function HomePrimary(props: Props) {
       </section>
     );
   }
-  return <Primary {...props} />;
+  return (
+    <>
+      <WorkoutOwner userId={props.userId} />
+      <Primary {...props} />
+    </>
+  );
 }
 
 function startedText({ started_at, done_sets }: DraftSummary, today: string): string {

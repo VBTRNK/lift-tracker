@@ -32,7 +32,7 @@ import {
   switchButton,
   switchGroup,
 } from "@/components/styles";
-import { ConfirmPanel, useIsClient } from "@/components/ui";
+import { ConfirmPanel, Switch, useIsClient } from "@/components/ui";
 import { exerciseIcon } from "@/domain/exercise-icons";
 import {
   catalogueDefinition,
@@ -653,24 +653,12 @@ function EditorShell({ mode, routineKey, userId, initialItems, customs }: Props)
             </button>
           </>
         ) : null}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={editor.inRotation}
-          aria-label="In the rotation"
+        <Switch
+          label="In the rotation"
+          checked={editor.inRotation}
           disabled={locked}
-          onClick={() => mutateEditor((current) => ({ ...current, inRotation: !current.inRotation }))}
-          className="-mr-2 flex h-11 w-[62px] shrink-0 items-center justify-center disabled:opacity-60"
-        >
-          <span
-            aria-hidden="true"
-            className={`flex h-7 w-[46px] items-center p-1 ${
-              editor.inRotation ? "justify-end bg-ink" : "justify-start bg-fill"
-            }`}
-          >
-            <span className={`size-5 ${editor.inRotation ? "bg-paper" : "bg-muted"}`} />
-          </span>
-        </button>
+          onToggle={() => mutateEditor((current) => ({ ...current, inRotation: !current.inRotation }))}
+        />
       </div>
 
       {/* Exercises list: one open at a time (5a, 5c, 5d, E2). */}
