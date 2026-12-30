@@ -17,7 +17,11 @@ export const TABS: readonly { id: PrimaryTab; href: string; label: string; pendi
  */
 export const shellFrame =
   "relative mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))]";
+/** Home's single-screen frame (live and `/offline`): owns viewport height once, no `gap-6` (ADR-014). */
+export const homeFrame =
+  "relative mx-auto flex min-h-dvh w-full max-w-xl flex-col px-4 pb-[calc(72px+0.75rem+env(safe-area-inset-bottom))]";
 export const pageHeader = "flex min-h-[62px] items-center justify-between gap-3";
+export const homeHeader = "flex min-h-[48px] shrink-0 items-center justify-between gap-3";
 export const pageTitle = "min-w-0 text-title font-extrabold tracking-[-0.02em] wrap-anywhere";
 /** Home's title, the date: small, because the workout below it is the large one. */
 export const pageDate = "min-w-0 text-control font-bold";

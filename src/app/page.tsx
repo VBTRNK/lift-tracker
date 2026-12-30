@@ -75,6 +75,7 @@ export default async function Home({
           week={week}
           recap={recap}
         />
+        {null}
       </PageShell>
     );
   }

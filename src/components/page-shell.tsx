@@ -4,6 +4,8 @@ import { Icon } from "@/components/icon";
 import { MoveBlocked } from "@/components/move-guard";
 import { NavLink } from "@/components/nav-link";
 import {
+  homeFrame,
+  homeHeader,
   pageDate,
   pageHeader,
   pageSubtitle,
@@ -65,11 +67,12 @@ export function PageShell({
   /** The content has a Sign out, so the warning about a refused move adds none. */
   ownSignOut?: boolean;
 }) {
+  const isHome = activeTab === "home" && !sub;
   return (
-    <main className={shellFrame}>
+    <main className={isHome ? homeFrame : shellFrame}>
       <SessionScope sessionId={sessionId ?? null}>
         {hideHeader ? null : (
-          <header className={`${pageHeader} -mb-6`}>
+          <header className={isHome ? homeHeader : `${pageHeader} -mb-6`}>
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {backNode ??
                 (back ? (

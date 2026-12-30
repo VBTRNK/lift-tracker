@@ -11,13 +11,17 @@ A phone-first workout logger for one owner, installable as a web app, split
 into four top-level screens (`Home`, `History`, `Progress`, `Weight`, as tabs
 at the bottom), with a live-only Settings page (`/settings`) behind the icon
 on Home that lists the owner's routines alongside Export and Sign out, and a
-single-routine editor (`/routines?key=`). Home (`/`) shows the date and
-this week's workouts, and resumes a workout in progress on this device first;
-otherwise the next routine in the owner's configured rotation stands large,
-with its exercises, when it was last done and `Start`. The other routines and
-a custom workout are one line each, and a tap puts one in its place. A tap on
-an exercise with variants (such as the dip) takes the next one, and the last
-choice is remembered from history. Settings lists each routine with its place
+single-routine editor (`/routines?key=`). Home (`/`) shows the date and a
+7-day dated punchcard of this week's workouts, and resumes a workout in
+progress on this device first; otherwise a horizontal rotation rail sits above
+the previewed routine (rotating routines in canonical order connected by
+arrows, off-rotation routines after a divider, and a dashed `+` Custom tile
+pinned on the right, with a red top bar on the next routine). Each exercise
+shows its pictogram, set-blocks (`■` planned, `□` optional) and target, with
+2-option short variants as inline switches (`Machine | BW`,
+`Standing | Leg-press`) and 3+ or longer variants in a native picker,
+remembering the last choice from history, and a bottom-pinned `Start` bar.
+Settings lists each routine with its place
 in the rotation (blank outside it), `+ New routine`, default restore and
 unreadable-row repair, while `/routines?key=` edits one routine at a time
 (one exercise open at a time, sticky `←` and `Save`, unsaved-changes prompt on

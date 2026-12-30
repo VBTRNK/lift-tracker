@@ -34,9 +34,12 @@ export function HomeDate({ rendered }: { rendered: string | null }) {
   return today === null ? "Home" : formatToday(today);
 }
 
-const square = "flex size-7.5 items-center justify-center font-bold";
-
-/** Monday to Sunday: black is done, the red outline is today. */
+/**
+ * Monday to Sunday dated punchcard (ADR-015): done cells invert to ink with
+ * paper text (and a red inset ring only when today is also done), open/active
+ * today uses red text and a red inset ring, past rest days carry a diagonal
+ * hatch, and coming days stay plain paper.
+ */
 export function HomeWeek({
   workouts,
   rendered,
@@ -51,31 +54,48 @@ export function HomeWeek({
   return (
     <ol
       aria-label="This week"
-      className="grid grid-cols-7 justify-items-center border-t-3 border-b border-t-ink border-b-line pt-2.5 pb-3"
+      className="grid shrink-0 grid-cols-7 divide-x divide-line border-2 border-ink"
     >
       {weekDays(workouts, today).map((day, i) => {
-        const { date, letter, when } = day;
-        const isToday = when === "today";
+        const isToday = day.when === "today";
         const busy = isToday ? draft : null;
+        const isDone = day.letter !== null && busy === null;
+
+        const cellClass = isDone
+          ? `bg-ink text-paper${isToday ? " inset-ring-2 inset-ring-now" : ""}`
+          : isToday
+            ? "bg-paper text-now-text inset-ring-2 inset-ring-now"
+            : day.when === "past"
+              ? "rest-hatch text-muted"
+              : "bg-paper text-muted";
+
+        const numClass = isDone ? "opacity-75" : "";
+
         return (
-          <li key={date} aria-current={isToday ? "date" : undefined} className="flex flex-col items-center gap-1.5">
-            <span className={`text-meta font-semibold ${isToday ? "text-now-text" : "text-muted"}`}>
-              <span aria-hidden="true">{WEEKDAYS[i][0]}</span>
-              <span className="sr-only">
-                {WEEKDAYS[i]}: {dayText(day, busy)}
-              </span>
+          <li
+            key={day.date}
+            aria-current={isToday ? "date" : undefined}
+            className={`flex h-12 flex-col justify-between px-1.5 py-1 ${cellClass}`}
+          >
+            <span className="sr-only">
+              {WEEKDAYS[i]} {day.day}: {dayText(day, busy)}
             </span>
-            {letter !== null && busy === null ? (
-              <span aria-hidden="true" className={`${square} bg-ink text-paper`}>
-                {letter}
+            <span
+              aria-hidden="true"
+              className="flex items-baseline justify-between gap-0.5 text-small leading-none tabular-nums"
+            >
+              <span className="font-extrabold">{WEEKDAYS[i][0]}</span>
+              <span className={`font-normal ${numClass}`}>{day.day}</span>
+            </span>
+            {isDone ? (
+              <span aria-hidden="true" className="self-end text-base leading-none font-extrabold">
+                {day.letter}
               </span>
             ) : isToday ? (
-              <span aria-hidden="true" className={`${square} border-2 border-now text-now-text`}>
-                {busy}
+              <span aria-hidden="true" className="self-end text-base leading-none font-extrabold">
+                {busy ?? "·"}
               </span>
-            ) : (
-              <span className={`h-7.5 w-px ${when === "past" ? "bg-muted" : ""}`} />
-            )}
+            ) : null}
           </li>
         );
       })}

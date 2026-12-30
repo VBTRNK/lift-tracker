@@ -211,18 +211,22 @@ function Row({
   return (
     <section
       aria-label="Template update"
-      className="grid min-h-[54px] grid-cols-[5rem_minmax(0,1fr)_auto] items-center py-1.5"
+      className="flex min-h-[54px] flex-col gap-1 py-2"
     >
-      <span className="font-bold">Routine</span>
-      <div className="wrap-anywhere">{children}</div>
-      <div className="pl-3">{button}</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          <span className="block text-small font-bold text-muted">Routine</span>
+          {children}
+        </div>
+        {button ? <div className="shrink-0">{button}</div> : null}
+      </div>
       {error ? (
-        <p role="alert" className={`col-span-2 col-start-2 pt-1 text-meta ${errorText}`}>
+        <p role="alert" className={`pt-0.5 text-meta ${errorText}`}>
           {error}
         </p>
       ) : null}
       {editRoutines ? (
-        <div className="col-span-2 col-start-2">
+        <div>
           <NavLink href="/settings" className={buttonQuiet} pendingLabel="Opening Settings…">
             Edit routines
           </NavLink>

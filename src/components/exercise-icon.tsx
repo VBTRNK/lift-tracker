@@ -3,6 +3,7 @@
 import { ICONS, type IconName, type IconShape } from "@/domain/exercise-icons";
 
 const SIZES = {
+  xs: "size-6",
   sm: "size-[34px]",
   md: "size-10",
   lg: "size-11",
