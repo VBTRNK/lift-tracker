@@ -8,6 +8,8 @@ import { Logger } from "@/components/logger/logger";
 import { useMayMove } from "@/components/move-guard";
 import { OfflineContext, OfflineRetry } from "@/components/offline-mode";
 import {
+  homeFrame,
+  homeHeader,
   pageDate,
   pageHeader,
   pageTitle,
@@ -66,7 +68,7 @@ function Loaded() {
           <Logger userId={snapshot.userId} summaries={snapshot.summaries} customs={snapshot.customs} />
         ) : (
           <Frame shows={shows}>
-            <div className="flex flex-col">
+            <div className="flex flex-1 flex-col">
               <NoConnection />
               {view === "home" ? (
                 <HomePrimary
@@ -99,9 +101,10 @@ function NoConnection() {
 /** `shows` adds the tabs; there are none before the snapshot is read, or without one. */
 function Frame({ shows, children }: { shows?: OfflineView; children?: ReactNode }) {
   const tab = shows && TABS.find((tab) => isActive(tab, shows));
+  const isHome = shows?.view === "home";
   return (
-    <main className={shellFrame}>
-      <header className={`${pageHeader} -mb-6`}>
+    <main className={isHome ? homeFrame : shellFrame}>
+      <header className={isHome ? homeHeader : `${pageHeader} -mb-6`}>
         {tab?.id === "home" ? (
           <h1 className={pageDate}>
             <HomeDate rendered={null} />

@@ -1,6 +1,6 @@
-// Home's rules (#85): the variants and the suggestion as the start screen
-// shows them, this week's letters, when a routine was last done, and which
-// workout stands in the big place. Invented data only.
+// Home's rules (#85, Pictogram Signal v3): variants, suggestion, dated
+// punchcard week, rotation rail ordering and monogram collisions, inline switch
+// vs picker collapse, and set totals. Invented data only.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -9,16 +9,17 @@ import { chosenVariants, presetPlan } from "../../src/domain/draft.ts";
 import { formatDayIn, formatToday } from "../../src/domain/format.ts";
 import {
   dayText,
-  homePlaces,
+  homeRail,
   lastDone,
-  lastText,
-  nextVariant,
+  railMonograms,
+  routineTotalSets,
   slotText,
   titleLetter,
+  variantControl,
   weekDays,
   weekWorkouts,
   workoutLetter,
-  type HomePlaces,
+  type HomeRail,
 } from "../../src/domain/home.ts";
 import { nextPreset } from "../../src/domain/rotation.ts";
 import { DEFAULT_ROUTINE_LIST, type Routine } from "../../src/domain/routines.ts";
@@ -63,49 +64,106 @@ test("#85 V2: nothing is suggested before a rotating workout is finished, or whe
   assert.equal(nextPreset([b], [A, B]), "A");
 });
 
-test("#85: a tap takes the next variant, the first one while none is chosen, and goes round", () => {
-  const [choice] = presetPlan(B, []).choices;
-  assert.equal(nextVariant(choice, null), "chest_dip_machine");
-  assert.equal(nextVariant(choice, "chest_dip_machine"), "chest_dip_bw");
-  assert.equal(nextVariant(choice, "chest_dip_bw"), "chest_dip_machine");
-  const three = { options: ["x", "y", "z"].map((id) => ({ id, label: id })) };
-  assert.deepEqual(["x", "y", "z", "gone"].map((id) => nextVariant(three, id)), ["y", "z", "x", "x"]);
+test("variantControl: 2 short derived labels use inline switch; 3+ or >11-char labels collapse to picker", () => {
+  assert.deepEqual(
+    variantControl([{ label: "Chest dip (machine)" }, { label: "Chest dip (BW)" }]),
+    { kind: "switch", labels: ["Machine", "BW"] },
+  );
+  assert.deepEqual(
+    variantControl([{ label: "Standing calf raise" }, { label: "Leg-press calf raise" }]),
+    { kind: "switch", labels: ["Standing", "Leg-press"] },
+  );
+  assert.deepEqual(
+    variantControl([{ label: "Cable fly low" }, { label: "Cable fly high" }]),
+    { kind: "switch", labels: ["Low", "High"] },
+  );
+  assert.deepEqual(
+    variantControl([{ label: "Row" }, { label: "Pull" }]),
+    { kind: "switch", labels: ["Row", "Pull"] },
+  );
+  // Workout A finisher (Decision 1 = a): no shared affix, 16 chars -> picker
+  assert.deepEqual(
+    variantControl([{ label: "Copenhagen plank" }, { label: "Adductor squeeze" }]),
+    { kind: "picker" },
+  );
+  // 3+ variants always collapse to picker
+  assert.deepEqual(
+    variantControl([
+      { label: "Standing calf raise" },
+      { label: "Seated calf raise" },
+      { label: "Leg-press calf raise" },
+    ]),
+    { kind: "picker" },
+  );
+  // Derived label > 11 chars collapses to picker
+  assert.deepEqual(
+    variantControl([{ label: "Barbell squat" }, { label: "Bulgarian split squat" }]),
+    { kind: "picker" },
+  );
+  // Case-insensitive duplicate derived labels fall back to picker
+  assert.deepEqual(
+    variantControl([{ label: "Dip (machine)" }, { label: "Dip (Machine)" }]),
+    { kind: "picker" },
+  );
 });
 
-test("#85: a line says sets and target, or just the sets", () => {
+test("#85: a line says sets and target, or just the sets; routineTotalSets sums slots", () => {
   assert.deepEqual(B.slots.slice(0, 2).map(slotText), ["3×6–10", "3×10–15"]);
   assert.equal(slotText(A.slots[6]), "1×15–20s");
   assert.equal(slotText({ sets: 3, target: { min: 8, max: 8, unit: "reps" } }), "3×8");
   assert.equal(slotText({ sets: 3, target: null }), "3 sets");
   assert.equal(slotText({ sets: 1, target: null }), "1 set");
+  assert.equal(routineTotalSets(A), 15);
+  assert.equal(routineTotalSets(B), 16);
 });
 
-/** The places as text: what is large, then the lines; * marks the suggestion. */
-function read({ shown, isNext, lines }: HomePlaces): string {
-  const name = (one: Routine | "custom", next: boolean) => (one === "custom" ? "custom" : one.key) + (next ? "*" : "");
-  const others = lines.map((line) => (line === "custom" ? line : name(line.routine, line.isNext)));
-  return [shown === null ? "-" : name(shown, isNext), ...others].join(" ");
+/** Compact string of rail state: `shown | rotating | other`, `*` = next, `[...]` = selected. */
+function readRail({ shown, isNext, rotating, other }: HomeRail): string {
+  const head =
+    shown === null ? "-" : (shown === "custom" ? "custom" : shown.key) + (isNext ? "*" : "");
+  const tile = (t: HomeRail["rotating"][number]) => {
+    const core = `${t.routine.key}:${t.monogram}${t.isNext ? "*" : ""}`;
+    return t.isSelected ? `[${core}]` : core;
+  };
+  return `${head} | ${rotating.map(tile).join(" ")} | ${other.map(tile).join(" ")}`.trim();
 }
 
-test("#85 1c, V2: the picked workout is large, else the suggestion; the others keep one order", () => {
+test("homeRail keeps canonical (position, key) order while marking suggested and selected tiles", () => {
   const C: Routine = { ...A, key: "r_00000001", title: "Workout C", position: 2 };
   const off: Routine = { ...A, key: "r_00000002", title: "Travel", position: 0, in_rotation: false };
   const all = [off, C, B, A];
 
-  assert.equal(read(homePlaces([A, B], "B", null)), "B* A custom");
-  assert.equal(read(homePlaces([A, B], "B", "A")), "A B* custom");
-  assert.equal(read(homePlaces([A, B], "B", "B")), "B* A custom");
-  assert.equal(read(homePlaces([A, B], "B", "custom")), "custom A B*");
+  assert.equal(readRail(homeRail([A, B], "B", null)), "B* | A:A [B:B*] |");
+  assert.equal(readRail(homeRail([A, B], "B", "A")), "A | [A:A] B:B* |");
+  assert.equal(readRail(homeRail([A, B], "B", "B")), "B* | A:A [B:B*] |");
+  assert.equal(readRail(homeRail([A, B], "B", "custom")), "custom | A:A B:B* |");
 
-  assert.equal(read(homePlaces(all, "B", null)), "B* A r_00000001 r_00000002 custom", "outside the rotation comes after it");
-  assert.equal(read(homePlaces(all, "B", "r_00000002")), "r_00000002 A B* r_00000001 custom");
+  assert.equal(
+    readRail(homeRail(all, "B", null)),
+    "B* | A:A [B:B*] r_00000001:C | r_00000002:T",
+    "rotating stays in position order, off-rotation separated after",
+  );
+  assert.equal(
+    readRail(homeRail(all, "B", "r_00000002")),
+    "r_00000002 | A:A B:B* r_00000001:C | [r_00000002:T]",
+  );
 
-  assert.equal(read(homePlaces([A, B], null, null)), "- A B custom", "nothing to suggest");
-  assert.equal(read(homePlaces([A, B], null, "A")), "A B custom");
-  assert.equal(read(homePlaces([], null, null)), "- custom", "routines can't be read");
-  assert.equal(read(homePlaces([], null, "custom")), "custom");
-  assert.equal(read(homePlaces([A, B], "B", "r_deleted")), "B* A custom", "a picked routine deleted meanwhile");
-  assert.equal(read(homePlaces([A], "B", null)), "- A custom", "a suggestion that isn't there");
+  assert.equal(readRail(homeRail([A, B], null, null)), "- | A:A B:B |", "nothing to suggest");
+  assert.equal(readRail(homeRail([A, B], null, "A")), "A | [A:A] B:B |");
+  assert.equal(readRail(homeRail([], null, null)), "- |  |", "routines can't be read");
+  assert.equal(readRail(homeRail([], null, "custom")), "custom |  |");
+  assert.equal(readRail(homeRail([A, B], "B", "r_deleted")), "B* | A:A [B:B*] |", "a picked routine deleted meanwhile");
+  assert.equal(readRail(homeRail([A], "B", null)), "- | A:A |", "a suggestion that isn't there");
+});
+
+test("railMonograms disambiguates colliding letters with letter + 1-based index (N1)", () => {
+  assert.deepEqual(railMonograms([{ title: "Workout A" }, { title: "Workout B" }]), ["A", "B"]);
+  assert.deepEqual(railMonograms([{ title: "Workout 1" }, { title: "Workout 2" }]), ["W1", "W2"]);
+  assert.deepEqual(railMonograms([{ title: "Push 1" }, { title: "Push 2" }]), ["P1", "P2"]);
+  assert.deepEqual(
+    railMonograms([{ title: "Workout A" }, { title: "Upper A" }, { title: "Workout B" }]),
+    ["A1", "A2", "B"],
+  );
 });
 
 test("#85 1f: a letter is the title's last word if that is one letter, else its first letter", () => {
@@ -148,7 +206,7 @@ test("#85 1f: every mark of the week has words, and done and in progress differ"
   assert.equal(dayText({ letter: null, when: "coming" }), "to come");
 });
 
-test("#85 1f: the week runs from Monday to today, in Amsterdam, with a day's later workout", () => {
+test("#85 1f: the week runs from Monday to today, in Amsterdam, with a day's later workout and day numbers", () => {
   const at = (time: string, kind: "A" | "B" | "custom" | "import") => workout(time, [row], kind);
   const list = [
     at("2026-12-20T22:59:00Z", "B"), // Sunday 23:59
@@ -166,9 +224,14 @@ test("#85 1f: the week runs from Monday to today, in Amsterdam, with a day's lat
   assert.equal(week([twice, twice]), "| A | | | | []");
   // A screen left open overnight: the same rows, a new day and a new week.
   assert.equal(week(list, NOW, "2026-12-28"), "[] . . . . . .");
+  const crossYear = weekDays([], "2027-01-01");
   assert.deepEqual(
-    weekDays([], "2027-01-01").map((day) => day.date),
+    crossYear.map((day) => day.date),
     ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"],
+  );
+  assert.deepEqual(
+    crossYear.map((day) => day.day),
+    [28, 29, 30, 31, 1, 2, 3],
   );
 });
 
@@ -205,9 +268,6 @@ test("#85: when a routine was last done, with the year only if it isn't this one
     A: { date: "2025-12-01", duration: "1h" },
     B: { date: "2026-12-23", duration: "55m" },
   });
-  assert.equal(lastText(last.B, TODAY), "Last 23 Dec, 55m");
-  assert.equal(lastText(last.A, TODAY), "Last 1 Dec 2025, 1h");
-  assert.equal(lastText({ date: "2026-12-23", duration: null }, TODAY), "Last 23 Dec");
   assert.equal(formatDayIn("2026-12-23", "2027-01-02"), "23 Dec 2026");
   assert.equal(formatToday(TODAY), "Sunday 27 December");
 });

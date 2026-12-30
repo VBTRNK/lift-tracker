@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, useTransition, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type Ref } from "react";
 import { localDate } from "@/domain/attendance";
 import {
   applyRestDefaults,
@@ -16,23 +16,27 @@ import {
   type DraftTemplate,
   type PresetPlan,
 } from "@/domain/draft";
-import { formatDayIn, formatTime } from "@/domain/format";
+import { exerciseIcon } from "@/domain/exercise-icons";
+import { formatDay, formatDayIn, formatTarget, formatTime } from "@/domain/format";
 import {
-  homePlaces,
-  lastText,
-  nextVariant,
-  OTHER_LETTER,
+  homeRail,
+  MAX_DRAFT_SQUARES,
+  MAX_LOAD_STRIP_SETS,
+  MAX_SLOT_SQUARES,
+  routineTotalSets,
   slotText,
-  titleLetter,
+  variantControl,
   workoutLetter,
   type LastDone,
   type Place,
+  type RailRoutine,
   type WeekWorkout,
 } from "@/domain/home";
 import { setsText, type SavedRecap } from "@/domain/recap";
 import { slotExerciseDefinition, type Routine } from "@/domain/routines";
 import type { RoutineKey } from "@/domain/types";
 import { MAX_TITLE_LENGTH } from "@/domain/validate";
+import { ExerciseIcon } from "@/components/exercise-icon";
 import { HomeWeek, useToday } from "@/components/home-week";
 import { Icon } from "@/components/icon";
 import { UnreadableDraft, UnstoredDraft } from "@/components/kept-draft";
@@ -89,14 +93,14 @@ interface Props {
 /**
  * Home below its title: this week, then its main action (§4 "Primary
  * action"). Resume this device's draft first, never replace it silently;
- * otherwise start the suggested preset, another one, or a custom workout
- * (ADR-014).
+ * otherwise show the rotation rail and start the previewed preset or custom
+ * workout (ADR-014).
  */
 export function HomePrimary(props: Props) {
   const isClient = useIsClient();
   if (!isClient) {
     return (
-      <section aria-labelledby="primary-heading" className="flex flex-col">
+      <section aria-labelledby="primary-heading" className="flex flex-1 flex-col">
         {props.week ? <HomeWeek workouts={props.week.workouts} rendered={props.week.today} /> : null}
         <h2 id="primary-heading" className="sr-only">
           Workout
@@ -316,32 +320,53 @@ function Primary({
     const summary = summarizeDraft(read.draft);
     const discarded = discardedText(summary.done_sets);
     return (
-      <section aria-labelledby="primary-heading" className="flex flex-col">
+      <section aria-labelledby="primary-heading" className="flex flex-1 flex-col">
         {top}
-        <BigPlace
-          label="Now"
-          title={summary.title}
-          text={summary.pending ? "Finished on this device." : startedText(summary, today)}
-        >
-          {summary.pending ? (
-            <p className={`pt-1.5 ${errorText}`}>{read.stored ? "Save not confirmed" : "Not saved yet"}</p>
+        <div className="mt-3 flex flex-col gap-2 border-2 border-now p-4">
+          <div className="flex items-center gap-1.5 text-small font-bold text-now-text">
+            <span aria-hidden="true" className="size-2 bg-now" />
+            Now
+          </div>
+          <h2 id="primary-heading" className="text-title font-extrabold tracking-[-0.02em] wrap-anywhere">
+            {summary.title}
+          </h2>
+          <p className="text-meta text-muted">
+            {summary.pending ? "Finished on this device." : startedText(summary, today)}
+          </p>
+          {summary.done_sets > 0 ? (
+            <div aria-hidden="true" className="flex flex-wrap items-center gap-1 pt-1">
+              {summary.done_sets <= MAX_DRAFT_SQUARES ? (
+                Array.from({ length: summary.done_sets }, (_, i) => (
+                  <span key={i} className="size-2.5 bg-ink" />
+                ))
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-small font-bold text-muted tabular-nums">
+                  <span className="size-2.5 bg-ink" />×{summary.done_sets}
+                </span>
+              )}
+            </div>
           ) : null}
-        </BigPlace>
-        {read.stored ? (
-          <NavLink
-            href="/workout"
-            className={`${buttonBar} -mx-4 flex-row-reverse`}
-            pendingLabel="Opening workout…"
-            offline={{ to: "/workout", className: "ml-17" }}
-            icon={<Icon name="forward" className="size-7" strokeWidth={2.4} />}
-          >
-            {summary.pending ? "Open to retry the save" : "Resume"}
-          </NavLink>
-        ) : (
-          <UnstoredDraft opening={starting} onRetry={storeAgain} />
-        )}
-        {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
-          <div className="mt-4">
+          {summary.pending ? (
+            <p className={`pt-0.5 ${errorText}`}>
+              {read.stored ? "Save not confirmed" : "Not saved yet"}
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-3 flex flex-col gap-3">
+          {read.stored ? (
+            <NavLink
+              href="/workout"
+              className={`${buttonBar} flex-row-reverse`}
+              pendingLabel="Opening workout…"
+              offline={{ to: "/workout" }}
+              icon={<Icon name="forward" className="size-6" strokeWidth={2.4} />}
+            >
+              {summary.pending ? "Open to retry the save" : `Resume ${summary.title}`}
+            </NavLink>
+          ) : (
+            <UnstoredDraft opening={starting} onRetry={storeAgain} />
+          )}
+          {confirming && confirming.id === read.draft.id && confirming.rev === read.storedRev ? (
             <ConfirmPanel confirmLabel="Discard workout" onConfirm={discard} onCancel={cancel}>
               <p>Discard this workout?</p>
               <p>
@@ -350,45 +375,47 @@ function Primary({
                   : `${discarded} Nothing was saved to your history.`}
               </p>
             </ConfirmPanel>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="min-h-[54px] border-b border-line pl-20 text-left disabled:opacity-60"
-            disabled={discarding}
-            onClick={() => {
-              setNotice(null);
-              setDiscarding(true);
-            }}
-          >
-            Discard…
-          </button>
-        )}
-        {/* Settings is out of reach until this is stored (move-guard.tsx), and its Sign out with it. */}
-        {!read.stored && !offline && session.id ? (
-          <div className="mt-4">
-            <SignOutButton sessionId={session.id} />
-          </div>
-        ) : null}
+          ) : (
+            <button
+              type="button"
+              className="min-h-[48px] border-b border-line text-left font-medium disabled:opacity-60"
+              disabled={discarding}
+              onClick={() => {
+                setNotice(null);
+                setDiscarding(true);
+              }}
+            >
+              Discard…
+            </button>
+          )}
+          {/* Settings is out of reach until this is stored (move-guard.tsx), and its Sign out with it. */}
+          {!read.stored && !offline && session.id ? (
+            <div className="pt-1">
+              <SignOutButton sessionId={session.id} />
+            </div>
+          ) : null}
+        </div>
       </section>
     );
   }
 
   if (read.status === "unreadable") {
     return (
-      <section aria-labelledby="primary-heading" className="flex flex-col">
+      <section aria-labelledby="primary-heading" className="flex flex-1 flex-col">
         {top}
-        <BigPlace title="In progress" small />
+        <h2 id="primary-heading" className="pt-4 pb-3 text-title font-extrabold tracking-[-0.02em]">
+          In progress
+        </h2>
         <UnreadableDraft userId={userId} text={read.text} onChange={() => setRead(readDraft(userId))} />
       </section>
     );
   }
 
   return (
-    <section aria-labelledby="primary-heading" className="flex flex-col">
+    <section aria-labelledby="primary-heading" className="flex flex-1 flex-col">
       {top}
       {saved ? (
-        <div className="flex flex-col divide-y divide-line border-b-3 border-ink">
+        <div className="flex shrink-0 flex-col divide-y divide-line border-b-3 border-ink">
           <SavedBanner recap={saved.recap} />
           {!offline && saved.templatePrompt ? (
             <TemplateUpdatePrompt prompt={saved.templatePrompt} />
@@ -411,48 +438,11 @@ function Primary({
   );
 }
 
-/** What this screen is about: the workout in large type, with its label in the left column. */
-function BigPlace({
-  label,
-  title,
-  text,
-  small = false,
-  headingRef,
-  children,
-}: {
-  label?: string;
-  title: string;
-  text?: string;
-  /** For words that aren't a workout's name. */
-  small?: boolean;
-  headingRef?: Ref<HTMLHeadingElement>;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline pt-4 pb-3">
-      <span className="font-bold text-now-text">{label}</span>
-      <h2
-        id="primary-heading"
-        ref={headingRef}
-        tabIndex={-1}
-        className={`${small ? "text-title" : "text-figure"} font-extrabold tracking-[-0.02em] wrap-anywhere`}
-      >
-        {title}
-      </h2>
-      <div className="col-start-2">
-        {text ? <p className="pt-1.5 text-meta text-muted">{text}</p> : null}
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const line = "grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center text-left";
-const swapSign = "size-[22px]";
-
 /**
- * One workout in the big place with its exercises and Start, and a line for
- * each other one. A tap on a line only swaps them: nothing starts.
+ * Pictogram Signal v3 start screen: canonical `(position, key)` rotation rail
+ * above the previewed workout (with `[+]` Custom pinned right), live exercise
+ * pictograms and set-blocks on consistent 2-line rows, inline 2-variant
+ * switches or collapsed pickers on the right, and a bottom-pinned Start bar.
  */
 function StartScreen({
   routines,
@@ -479,27 +469,29 @@ function StartScreen({
 }) {
   const offline = useOffline();
   const [picked, setPicked] = useState<Place | null>(null);
-  /** The variants tapped so far, per routine: another workout in between keeps them. */
+  /** The variants picked so far, per routine: switching routines in between keeps them. */
   const [variants, setVariants] = useState<Record<string, Record<string, string>>>({});
   const [title, setTitle] = useState("");
   /** What Start needs first; gone with the next change. */
   const [problem, setProblem] = useState<string | null>(null);
   const titleId = useId();
-  const big = useRef<HTMLHeadingElement>(null);
+  const customHeading = useRef<HTMLHeadingElement>(null);
+  const selectedTile = useRef<HTMLButtonElement>(null);
 
-  const { shown, isNext, lines } = homePlaces(routines, suggested, picked);
+  const { shown, isNext, rotating, other } = homeRail(routines, suggested, picked);
   const routine = shown === "custom" ? null : shown;
   const own = (routine && variants[routine.key]) ?? {};
 
-  function pick(place: Place) {
+  // Bring the initially suggested tile into view when the rail overflows (R3-N1).
+  useEffect(() => {
+    selectedTile.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, []);
+
+  function pick(place: Place, element?: HTMLElement | null) {
     setPicked(place);
     setProblem(null);
+    element?.scrollIntoView({ inline: "nearest", block: "nearest" });
   }
-
-  // The tapped line is gone, and the big place may be above the screen.
-  useEffect(() => {
-    if (picked !== null) big.current?.focus();
-  }, [picked]);
 
   function start() {
     if (routine) {
@@ -512,8 +504,7 @@ function StartScreen({
     const trimmed = title.trim();
     if (trimmed !== "" && [...trimmed].length <= MAX_TITLE_LENGTH) return onStart(customTemplate(trimmed));
     setProblem(trimmed === "" ? "Give the workout a title." : `At most ${MAX_TITLE_LENGTH} characters.`);
-    // The message stands with the field, which can be above the screen.
-    big.current?.scrollIntoView({ block: "nearest" });
+    customHeading.current?.scrollIntoView({ block: "nearest" });
   }
 
   const problemText = problem ? (
@@ -522,144 +513,293 @@ function StartScreen({
     </p>
   ) : null;
 
+  const routineLast = routine ? last[routine.key] : undefined;
+  const totalSets = routine ? routineTotalSets(routine) : 0;
+
   return (
-    <>
+    <div className="flex flex-1 flex-col">
       {routinesError ? (
-        <div role="alert" className="flex min-h-[62px] items-center gap-3 border-b border-line py-2">
+        <div role="alert" className="flex min-h-[54px] shrink-0 items-center gap-3 border-b border-line py-2">
           <p className="flex-1 font-semibold">Routines can&apos;t be loaded right now.</p>
           <div>
             <RetryButton />
           </div>
         </div>
       ) : null}
+
+      {/* Spatial rotation rail: [A] → [B] | [U]  [+] */}
+      <div className="flex shrink-0 items-center justify-between gap-2 pt-2.5 pb-0.5">
+        <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pt-0.5 pb-2.5">
+          {rotating.map((tile, index) => (
+            <div key={tile.routine.key} className="flex shrink-0 items-center gap-1.5">
+              {index > 0 ? (
+                <Icon name="forward" className="size-3.5 shrink-0 text-muted" strokeWidth={2.2} />
+              ) : null}
+              <RailButton
+                tile={tile}
+                buttonRef={tile.isSelected ? selectedTile : undefined}
+                last={last[tile.routine.key]}
+                today={today}
+                disabled={starting}
+                onPick={(el) => pick(tile.routine.key, el)}
+              />
+            </div>
+          ))}
+          {other.length > 0 ? (
+            <>
+              {rotating.length > 0 ? (
+                <span aria-hidden="true" className="mx-0.5 h-6 shrink-0 border-l border-line" />
+              ) : null}
+              {other.map((tile) => (
+                <RailButton
+                  key={tile.routine.key}
+                  tile={tile}
+                  last={last[tile.routine.key]}
+                  today={today}
+                  disabled={starting}
+                  onPick={(el) => pick(tile.routine.key, el)}
+                />
+              ))}
+            </>
+          ) : null}
+        </div>
+
+        <div className="shrink-0 pt-0.5 pb-2.5">
+          <button
+            type="button"
+            aria-pressed={shown === "custom"}
+            disabled={starting}
+            onClick={(event) => pick("custom", event.currentTarget)}
+            className={`relative flex size-[46px] items-center justify-center border-2 focus-visible:-outline-offset-3 disabled:opacity-60 ${
+              shown === "custom"
+                ? "border-ink bg-ink text-paper [--focus:var(--paper)]"
+                : "border-dashed border-ink bg-paper text-ink"
+            }`}
+          >
+            <span className="sr-only">Custom workout</span>
+            <Icon name="plus" className="size-5" strokeWidth={2.4} />
+            {shown === "custom" ? (
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-[6px] left-1/2 size-2.5 -translate-x-1/2 rotate-45 bg-ink"
+              />
+            ) : null}
+          </button>
+        </div>
+      </div>
+
+      {/* Active workout stage */}
       {routine ? (
-        <BigPlace
-          label={isNext ? "Next" : undefined}
-          title={routine.title}
-          text={last[routine.key] ? lastText(last[routine.key], today) : undefined}
-          headingRef={big}
-        />
-      ) : (
-        <BigPlace
-          title={shown === "custom" ? "Custom" : "Choose a workout"}
-          small={shown === null}
-          headingRef={big}
-        />
-      )}
-      {routine ? (
-        <SlotLines
-          routine={routine}
-          plan={plans[routine.key]}
-          picked={own}
-          disabled={starting}
-          onPick={(slot, id) => {
-            setVariants((all) => ({ ...all, [routine.key]: { ...all[routine.key], [slot]: id } }));
-            setProblem(null);
-          }}
-        />
-      ) : null}
-      {shown === "custom" ? (
-        <div className="flex flex-col gap-1.5 pb-4 pl-20">
-          <label htmlFor={titleId} className="text-meta font-semibold text-muted">
-            Title
-          </label>
-          <input
-            id={titleId}
-            className={field}
-            value={title}
-            autoComplete="off"
-            aria-invalid={problem ? true : undefined}
-            onChange={(event) => {
-              setTitle(event.target.value);
+        <div
+          className={`flex flex-1 flex-col border-t-3 pt-2 ${isNext ? "border-now" : "border-ink"}`}
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <h2
+              id="primary-heading"
+              className="min-w-0 flex-1 text-title font-extrabold tracking-[-0.02em] wrap-anywhere"
+            >
+              {routine.title}
+            </h2>
+            {routineLast?.duration ? (
+              <span className="inline-flex shrink-0 items-center gap-1 text-small font-bold text-muted tabular-nums">
+                <Icon name="clock" className="size-3.5" strokeWidth={2.2} />
+                {routineLast.duration}
+              </span>
+            ) : null}
+          </div>
+
+          {totalSets <= MAX_LOAD_STRIP_SETS ? (
+            <div className="pt-1.5">
+              <span className="sr-only">{setsText(totalSets)}</span>
+              <div aria-hidden="true" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {routine.slots.map((slot) => (
+                  <SetBlocks
+                    key={slot.slot}
+                    count={slot.sets}
+                    optional={slot.kind === "optional"}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="pt-1 text-small font-bold text-muted">{setsText(totalSets)}</p>
+          )}
+
+          <SlotLines
+            routine={routine}
+            plan={plans[routine.key]}
+            picked={own}
+            disabled={starting}
+            onPick={(slot, id) => {
+              setVariants((all) => ({ ...all, [routine.key]: { ...all[routine.key], [slot]: id } }));
               setProblem(null);
             }}
           />
-          {problemText}
+        </div>
+      ) : shown === "custom" ? (
+        <div className="flex flex-1 flex-col">
+          <div className="flex flex-col gap-3 border-2 border-dashed border-ink p-4">
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden="true" className="flex size-8 items-center justify-center bg-fill">
+                <Icon name="plus" className="size-5" strokeWidth={2.4} />
+              </span>
+              <h2
+                id="primary-heading"
+                ref={customHeading}
+                className="text-title font-extrabold tracking-[-0.02em]"
+              >
+                Custom
+              </h2>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={titleId} className="text-meta font-semibold text-muted">
+                Title
+              </label>
+              <input
+                id={titleId}
+                className={field}
+                value={title}
+                autoComplete="off"
+                aria-invalid={problem ? true : undefined}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  setProblem(null);
+                }}
+              />
+              {problemText}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col border-t-3 border-ink pt-3">
+          <h2 id="primary-heading" className="text-title font-extrabold tracking-[-0.02em]">
+            Choose a workout
+          </h2>
+        </div>
+      )}
+
+      {invalidRoutines.length > 0 ? (
+        <div className="mt-2 flex flex-col divide-y divide-line border-t border-b border-line">
+          {invalidRoutines.map((bad) => (
+            <div key={bad.key} role="alert" className="flex min-h-[54px] items-center gap-3 py-2">
+              <p className="flex-1 font-semibold wrap-anywhere">{bad.title} couldn&apos;t be read.</p>
+              {offline ? null : (
+                <NavLink href="/settings" className={buttonSecondary} pendingLabel="Opening Settings…">
+                  Edit routines
+                </NavLink>
+              )}
+            </div>
+          ))}
         </div>
       ) : null}
+
       {shown ? (
-        // Always in view: above the tabs while its own list is longer than the
-        // screen, at the top once the other workouts below it have filled it.
-        <div className="sticky top-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 -mx-4 flex flex-col bg-paper">
-          {routine && problemText ? <div className="pt-1.5 pr-4 pb-2.5 pl-24">{problemText}</div> : null}
+        // Bottom-pinned above the 72 px tab bar (ADR-014, B2): rests at the
+        // bottom when everything fits and stays pinned on longer routines.
+        <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 -mx-4 mt-auto flex flex-col bg-paper px-4 pt-2 pb-1">
+          {routine && problemText ? <div className="pb-2">{problemText}</div> : null}
           {starting ? (
             <>
               <p role="status" className="sr-only">
                 Opening workout…
               </p>
-              <OpenOffline to="/workout" className="ml-21" />
+              <OpenOffline to="/workout" />
             </>
           ) : null}
           <button type="button" className={buttonBar} disabled={starting} onClick={start}>
-            {starting ? "Opening workout…" : "Start"}
-            <Icon name="forward" className="size-7" strokeWidth={2.4} />
+            <span className="min-w-0 truncate">
+              {starting ? "Opening workout…" : routine ? `Start ${routine.title}` : "Start custom workout"}
+            </span>
+            <Icon name="forward" className="size-6" strokeWidth={2.4} />
           </button>
         </div>
       ) : null}
-      <div className={`flex flex-col divide-y divide-line border-b border-line ${shown ? "" : "border-t"}`}>
-        {lines.map((one) =>
-          one === "custom" ? null : (
-            <PlaceLine
-              key={one.routine.key}
-              label={one.isNext ? "Next" : titleLetter(one.routine.title)}
-              isNext={one.isNext}
-              title={one.routine.title}
-              date={last[one.routine.key] ? formatDayIn(last[one.routine.key].date, today) : null}
-              disabled={starting}
-              onPick={() => pick(one.routine.key)}
-            />
-          ),
-        )}
-        {invalidRoutines.map((bad) => (
-          <div key={bad.key} role="alert" className="flex min-h-[62px] items-center gap-3 py-2">
-            <p className="flex-1 font-semibold wrap-anywhere">{bad.title} couldn&apos;t be read.</p>
-            {offline ? null : (
-              <NavLink href="/settings" className={`${buttonSecondary} scroll-mt-20`} pendingLabel="Opening Settings…">
-                Edit routines
-              </NavLink>
-            )}
-          </div>
-        ))}
-        {lines.includes("custom") ? (
-          <PlaceLine label={OTHER_LETTER} title="Custom" disabled={starting} onPick={() => pick("custom")} />
-        ) : null}
-      </div>
-    </>
+    </div>
   );
 }
 
-function PlaceLine({
-  label,
-  isNext = false,
-  title,
-  date = null,
+function RailButton({
+  tile,
+  buttonRef,
+  last,
+  today,
   disabled,
   onPick,
 }: {
-  label: string;
-  isNext?: boolean;
-  title: string;
-  date?: string | null;
+  tile: RailRoutine;
+  buttonRef?: Ref<HTMLButtonElement>;
+  last?: LastDone;
+  today: string;
   disabled: boolean;
-  onPick: () => void;
+  onPick: (element: HTMLButtonElement) => void;
 }) {
+  const lastShort = last ? formatDay(last.date) : null;
+  const lastSpoken = last ? formatDayIn(last.date, today) : null;
   return (
-    // The margin keeps a focused line clear of a Start pinned at the top.
-    <button type="button" className={`${line} min-h-[54px] scroll-mt-20 py-1.5`} disabled={disabled} onClick={onPick}>
-      <span aria-hidden={!isNext} className={`font-bold ${isNext ? "text-now-text" : ""}`}>
-        {label}
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-pressed={tile.isSelected}
+      disabled={disabled}
+      onFocus={(event) => event.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" })}
+      onClick={(event) => onPick(event.currentTarget)}
+      className={`relative flex min-h-[46px] min-w-[54px] shrink-0 flex-col items-center justify-center border-2 px-2 py-1 focus-visible:-outline-offset-3 disabled:opacity-60 ${
+        tile.isSelected
+          ? "border-ink bg-ink text-paper [--focus:var(--paper)]"
+          : "border-line bg-paper text-ink"
+      }`}
+    >
+      <span className="sr-only">
+        {tile.routine.title}
+        {tile.isNext ? ", next" : ""}
+        {lastSpoken ? `, last ${lastSpoken}` : ""}
       </span>
-      <span className="wrap-anywhere">{title}</span>
-      <span className="flex items-center gap-2.5 pl-3 text-meta whitespace-nowrap text-muted">
-        {date}
-        <Icon name="swap" className={swapSign} />
-        <span className="sr-only">Choose</span>
+      {tile.isNext ? <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[4px] bg-now" /> : null}
+      <span aria-hidden="true" className="mt-0.5 text-control leading-none font-extrabold">
+        {tile.monogram}
       </span>
+      {lastShort ? (
+        <span
+          aria-hidden="true"
+          className={`mt-0.5 text-small leading-none font-semibold whitespace-nowrap ${
+            tile.isSelected ? "opacity-75" : "text-muted"
+          }`}
+        >
+          {lastShort}
+        </span>
+      ) : null}
+      {tile.isSelected ? (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-[6px] left-1/2 size-2.5 -translate-x-1/2 rotate-45 bg-ink"
+        />
+      ) : null}
     </button>
   );
 }
 
-/** Every exercise with its sets; one with variants is a button that takes the next one. */
+/** Decorative set-blocks: solid ink for planned sets, hollow outline for optional sets. */
+function SetBlocks({ count, optional }: { count: number; optional: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-[3px]">
+      {Array.from({ length: count }, (_, i) => (
+        <span
+          key={i}
+          className={
+            optional
+              ? "inline-block size-[7px] border border-open"
+              : "inline-block size-[7px] bg-ink"
+          }
+        />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Every exercise shares one 2-line left lockup (`ExerciseIcon` + name over
+ * set-blocks and target), leaving the right lane strictly for variant controls.
+ */
 function SlotLines({
   routine,
   plan,
@@ -675,39 +815,139 @@ function SlotLines({
 }) {
   const chosen = chosenVariants(plan, picked);
   return (
-    <ul className="flex flex-col divide-y divide-line border-t border-line pb-1">
+    <ul className="mt-2 flex flex-col divide-y divide-line border-t border-line">
       {routine.slots.map((slot) => {
         const choice = plan.choices.find((one) => one.slot === slot.slot);
-        const sets = <span className="pr-2 text-meta font-semibold wrap-anywhere">{slotText(slot)}</span>;
-        if (!choice) {
-          const [id] = slot.exercise_ids;
-          return (
-            <li key={slot.slot} className={`${line} min-h-[44px] py-1`}>
-              {sets}
-              <span className="wrap-anywhere">{slotExerciseDefinition(slot, id)?.label ?? id}</span>
-            </li>
-          );
-        }
-        const current = chosen[choice.slot];
+        const current = choice ? chosen[choice.slot] : null;
+        const activeId = choice ? (current ?? choice.options[0].id) : slot.exercise_ids[0];
+        const definition = slotExerciseDefinition(slot, activeId);
+        const iconName = exerciseIcon(activeId, definition?.metric_type ?? "weight_reps");
+        const isOptional = slot.kind === "optional";
+        const unchosen = choice !== undefined && current === null;
+        const heading = choice ? choice.label : (definition?.label ?? activeId);
+        const target = formatTarget(slot.target);
+        const control = choice ? variantControl(choice.options) : null;
+
         return (
-          <li key={slot.slot} className="flex flex-col">
-            <button
-              type="button"
-              className={`${line} min-h-[44px] py-1`}
-              disabled={disabled}
-              onClick={() => onPick(choice.slot, nextVariant(choice, current))}
+          <li
+            key={slot.slot}
+            className={`flex items-center gap-2.5 ${choice ? "min-h-[52px] py-1" : "min-h-[40px] py-1"}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex size-8 shrink-0 items-center justify-center ${
+                unchosen
+                  ? "border-2 border-now text-now-text"
+                  : isOptional
+                    ? "border border-dashed border-line"
+                    : "bg-empty"
+              }`}
             >
-              {sets}
-              {current === null ? (
-                <span className={`wrap-anywhere ${errorText}`}>Choose the {choice.label.toLowerCase()}</span>
-              ) : (
-                <span className="wrap-anywhere">{choice.options.find((option) => option.id === current)?.label}</span>
-              )}
-              <span className="pl-3">
-                <Icon name="swap" className={swapSign} />
-                {current === null ? null : <span className="sr-only">Swap</span>}
+              <ExerciseIcon name={iconName} size="xs" />
+            </span>
+
+            <div className="min-w-0 flex-1">
+              <span
+                className={`block leading-snug font-bold wrap-anywhere ${unchosen ? "text-now-text" : ""}`}
+              >
+                {heading}
               </span>
-            </button>
+              <span className="sr-only">
+                {slotText(slot)}
+                {isOptional ? ", optional" : ""}
+              </span>
+              <span
+                aria-hidden="true"
+                className="mt-0.5 flex flex-wrap items-center gap-1.5 text-small leading-none font-bold text-muted tabular-nums"
+              >
+                {slot.sets <= MAX_SLOT_SQUARES ? (
+                  <>
+                    <SetBlocks count={slot.sets} optional={isOptional} />
+                    <span>{target ?? setsText(slot.sets)}</span>
+                  </>
+                ) : (
+                  <>
+                    <SetBlocks count={1} optional={isOptional} />
+                    <span>
+                      ×{slot.sets}
+                      {target ? ` · ${target}` : " sets"}
+                    </span>
+                  </>
+                )}
+              </span>
+            </div>
+
+            {choice && control ? (
+              control.kind === "switch" ? (
+                <div
+                  role="group"
+                  aria-label={choice.label}
+                  className={`inline-flex shrink-0 border-2 ${unchosen ? "border-now" : "border-ink"}`}
+                >
+                  {choice.options.map((option, index) => {
+                    const active = current === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={disabled}
+                        onClick={() => onPick(choice.slot, option.id)}
+                        className={`min-h-[44px] min-w-[44px] px-2.5 text-small font-bold whitespace-nowrap focus-visible:-outline-offset-3 disabled:opacity-60 ${
+                          index > 0
+                            ? unchosen
+                              ? "border-l border-now"
+                              : "border-l border-ink"
+                            : ""
+                        } ${
+                          active
+                            ? "bg-ink text-paper [--focus:var(--paper)]"
+                            : unchosen
+                              ? "bg-paper text-now-text"
+                              : "bg-paper text-ink"
+                        }`}
+                      >
+                        {control.labels[index]}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="relative shrink-0">
+                  <select
+                    aria-label={choice.label}
+                    value={current ?? ""}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      if (event.target.value) onPick(choice.slot, event.target.value);
+                    }}
+                    className={`min-h-[44px] max-w-[174px] appearance-none border-2 pr-7 pl-2.5 text-small font-bold disabled:opacity-60 ${
+                      unchosen
+                        ? "border-now bg-paper text-now-text"
+                        : "border-ink bg-fill text-ink"
+                    }`}
+                  >
+                    {unchosen ? (
+                      <option value="" disabled>
+                        Choose…
+                      </option>
+                    ) : null}
+                    {choice.options.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    name="open"
+                    className={`pointer-events-none absolute top-1/2 right-1.5 size-4 -translate-y-1/2 ${
+                      unchosen ? "text-now-text" : "text-ink"
+                    }`}
+                    strokeWidth={2.4}
+                  />
+                </div>
+              )
+            ) : null}
           </li>
         );
       })}

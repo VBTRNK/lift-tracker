@@ -932,7 +932,8 @@ Applies ADR-007 and ADR-008.
 Date: 2026-12-18 (#7, S4); one-off swaps added 2026-12-23 (#45); stored
 arbitrary-N routine templates and `/routines` editor added 2026-12-25 (#33,
 Decision 2B); Home with one workout in the big place and routines list moved
-to Settings 2026-12-27 (#85).
+to Settings 2026-12-27 (#85); Home redesigned with rotation rail, pictograms,
+set-blocks and inline variant controls 2026-12-29.
 Applies ADR-007 and ADR-013.
 
 - Routine templates live in `lift_tracker.routine_templates` (up to 20 per
@@ -1004,25 +1005,37 @@ Applies ADR-007 and ADR-013.
   restored-at-revision-`1` two-tab note above remains accepted because prompts
   are additive-only and explicitly confirmed.
 - Without a draft, Home suggests the next rotating routine in `(position, key)`
-  order after the latest finished rotating preset (`nextPreset`). One workout
-  stands in the big place, with every exercise and one Start
-  (`src/domain/home.ts`): the suggested one, marked `Next`, until the owner
-  taps another line, which only swaps them and starts nothing. Start is pinned,
-  so it stays in view however long either list is; what scrolls behind it comes
-  clear by scrolling, as with the tabs. The lines keep one order: the rotation,
-  routines outside it, Custom. Before any rotating preset is finished (or when
-  none rotate) nothing is large and there is no Start until a tap. Non-rotating
+  order after the latest finished rotating preset (`nextPreset`). Above the
+  active workout stands a horizontal rotation rail (`homeRail` in
+  `src/domain/home.ts`): rotating routines stay in canonical `(position, key)`
+  order (`[A] → [B]`) connected by arrows, routines outside the rotation
+  follow after a vertical rule without arrows, and a dashed `[+]` Custom tile
+  stays pinned on the right. Colliding routine letters disambiguate with a
+  1-based index (`W1`, `W2`). The suggested routine carries a red top bar; the
+  selected tile inverts to ink and points into the workout stage below; a tap
+  only switches the preview and starts nothing, keeping keyboard focus on the
+  pressed tile. Before any rotating preset is finished (or when none rotate)
+  no tile is selected and there is no Start until a tap. Non-rotating
   templates, deleted templates, custom workouts and imported sessions never
-  disrupt the rotation. A routine that can't be read keeps its line, with the
-  way to `/settings`; when none can be loaded, Retry and Custom stay.
+  disrupt the rotation. Start (naming the selected workout) and its error text
+  stay pinned at the bottom above the 72 px tab bar (dropping the earlier
+  `top-0` pin because switching moved above the workout). A routine that
+  can't be read shows an alert row with the way to `/settings`; when none can
+  be loaded, Retry and Custom stay.
 - A routine slot with variants names its choice (B's dip and calf raise, A's
-  finisher). Home shows one variant per slot, the one the latest finished
-  session of that routine logged, derived from history with nothing stored, and
-  a tap on the line takes the next one; a B that skipped the dip leaves the dip
-  before it in effect. The dip has no default: until one is tapped for this
-  start or found in a finished B, its line says "Choose the dip" and Start asks
-  for it. The choice is made before the draft exists, so the draft and finish
-  state machines are unchanged.
+  finisher). Each exercise row on Home pairs its `ExerciseIcon` pictogram
+  (updating live when a variant changes) with a consistent 2-line left lockup
+  (name over set-blocks and target), leaving the right lane for variant
+  controls (`variantControl` in `src/domain/home.ts`): 2-option slots whose
+  derived differentiating labels fit within 11 characters render an inline
+  2-button switch (`Machine | BW`, `Standing | Leg-press`); 3+ options or
+  longer labels (such as A's `Copenhagen plank` / `Adductor squeeze` finisher)
+  collapse to a native `<select>` picker with a disabled `Choose…` option while
+  unchosen. The latest logged variant is remembered from history with nothing
+  stored; a B that skipped the dip leaves the dip before it in effect. The dip
+  has no default: until one is chosen for this start or found in a finished B,
+  it highlights in red and Start asks for it. The choice is made before the
+  draft exists, so the draft and finish state machines are unchanged.
 - Replace in an open preset (ADR-013) is a one-off: the substitute stores
   `substitute_for`, the ID the slot started with, and Home's choice reads the
   substitute as that exercise, so the next session shows the usual variant.
@@ -1088,12 +1101,23 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
   `Progress` tab. Each page's title is its own name; Home's is the date:
   - `/` (Home): start or resume a workout, below this week, reading
     `HomeWorkoutSummary` across all sources with no weigh-in reads. The week
-    runs from Monday to today and shows a letter per day, from the title a
-    workout was saved with: its last word if that is one letter, else its first
-    letter, and `+` for a custom or imported workout, or one whose routine was
-    deleted. Of two on a day the later one shows. It counts distinct workouts
-    up to today in Amsterdam (`counted`, `src/domain/attendance.ts`), and
-    follows the clock, because the installed app can stay open overnight.
+    renders as a 7-cell Monday-to-Sunday dated punchcard (bold weekday letter
+    and day number at the top of each cell): done days invert to ink with paper
+    text and the saved workout's letter (its last word if one letter, else its
+    first letter, and `+` for a custom, imported, or deleted-routine workout;
+    of two on a day the later one shows), past rest days carry a diagonal
+    hatch, today carries a red inset ring (with paper text when today is also
+    done, red text and active draft letter or dot when open/in progress), and
+    coming days stay plain paper. It counts distinct workouts up to today in
+    Amsterdam (`counted`, `src/domain/attendance.ts`), and follows the clock,
+    because the installed app can stay open overnight. On Home's exercise list
+    and header load strip, filled ink squares denote planned sets and hollow
+    squares denote optional slots (and in the active draft card, filled squares
+    capped at 12 denote completed sets) — an intentional local distinction from
+    `/progress`, where filled squares are done sets and hollow squares are
+    remaining sets. Home owns a single `min-h-dvh` frame (`homeFrame`, live and
+    `/offline`) so a 7-exercise routine with 2 routines and Custom fits on one
+    Pixel 8 screen without scrolling while longer lists still scroll cleanly.
     Legacy `/?exercise=<id>` links redirect to `/progress/lift?exercise=<id>`
     (preserving `history=all`), and `/?exercise=` or `/?history=all` redirect
     to `/history` (`oldLink`, `src/lib/history-navigation.ts`). A confirmed
@@ -1356,7 +1380,7 @@ redesigned 2026-12-27 (#85). Applies ADR-007, ADR-009 and ADR-013.
 ## ADR-016 — House style
 
 Date: 2026-12-27 (#85); blue added 2026-12-28 (#94), red for holds the same
-day (#91).
+day (#91); Home rest-day hatch, pictograms and set-blocks added 2026-12-29.
 Applies ADR-009 and ADR-013.
 
 One look for the whole app: black on white, large plain type, red for what
@@ -1379,8 +1403,12 @@ needs the owner now. It must read at arm's length between two sets.
   cue in the workout, nothing else; its words say it without the colour.
 - Lists are lines: a 3 px rule above a part, a 1 px line between rows. No
   boxes, shadows or rounded corners. One joined switch for every either/or.
+  Home's punchcard week uses `@utility rest-hatch` (backed by semantic
+  `--hatch` in light and dark mode) for past rest days, and reuses
+  `ExerciseIcon` pictograms and set-blocks for scanability.
 - Public Sans through `next/font/google`: downloaded at build time and served
   from the app itself, so `font-src 'self'` stands and the offline copy has
   it. Equal-width digits in tables, timers and fields.
-- Targets are at least 44 px. One focus ring for everything: 3 px in ink, or
-  white on black and red (`on-dark`).
+- Targets are at least 44 px. One focus ring for everything: 3 px in ink,
+  white on red (`on-dark`), or `--paper` on `bg-ink` surfaces
+  (`[--focus:var(--paper)]`) so light and dark modes keep contrast.
