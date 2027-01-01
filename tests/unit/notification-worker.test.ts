@@ -1165,7 +1165,7 @@ test("page loads and build files: the network, the copy without signal, and noth
   assert.equal(((await load("/_next/static/a.js", "no-cors")) as { from: string }).from, "lt-shell-a-100");
   assert.equal(await load("/_next/static/new.js", "no-cors"), online);
   assert.equal(await load("/login"), undefined);
-  assert.equal(await load("/icons/icon-192.png", "no-cors"), undefined);
+  assert.equal(await load("/icons/loaded-bar-192.png", "no-cors"), undefined);
   assert.equal(((await load("/offline")) as { from: string }).from, "lt-shell-a-100");
 
   world.network = () => Promise.reject(new TypeError("no signal"));

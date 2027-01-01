@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   description:
     "A personal workout log with repeatable routines, lift records and weight trends.",
   robots: { index: false, follow: false },
-  icons: { icon: "/icons/icon-192.png" },
+  icons: { icon: "/icons/loaded-bar-192.png" },
 };
 
 export const viewport: Viewport = {
