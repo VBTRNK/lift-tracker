@@ -73,6 +73,60 @@ function unusable(what: string): Response {
   return Response.json({ message: `Unusable ${what} answer` }, { status: 599 });
 }
 
+type AuthDiagnosticReason = "non_json_error" | "unusable_refresh" | "unusable_jwks";
+
+type AuthDiagnostic = {
+  reason: AuthDiagnosticReason;
+  pathname: string;
+  status: number;
+  contentType: string | null;
+  cfRay?: string;
+  cfMitigated?: string;
+};
+
+function parseUrl(input: RequestInfo | URL): URL | null {
+  try {
+    return new URL(input instanceof Request ? input.url : input);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a request pathname targets Supabase Auth (`/auth/v1/...`). */
+function isAuthPath(pathname: string): boolean {
+  return /(?:^|\/)auth\/v1(?:\/|$)/.test(pathname);
+}
+
+/** Whether a Content-Type header declares JSON (`application/json` or a `+json` media type). */
+function isJsonContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const mediaType = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return mediaType === "application/json" || /^[^/\s]+\/[^/\s]+\+json$/.test(mediaType);
+}
+
+/**
+ * Logs one structured warning with a strict allow-list of non-sensitive fields
+ * so gateway challenges and unusable Auth answers stay diagnosable without
+ * leaking secrets, headers, query parameters, bodies, or user data (ADR-003).
+ */
+function logAuthDiagnostic(
+  reason: AuthDiagnosticReason,
+  pathname: string,
+  response: Response,
+): void {
+  const diagnostic: AuthDiagnostic = {
+    reason,
+    pathname,
+    status: response.status,
+    contentType: response.headers.get("content-type"),
+  };
+  const cfRay = response.headers.get("cf-ray")?.trim();
+  if (cfRay) diagnostic.cfRay = cfRay;
+  const cfMitigated = response.headers.get("cf-mitigated")?.trim();
+  if (cfMitigated) diagnostic.cfMitigated = cfMitigated;
+  console.warn("[auth-fetch]", JSON.stringify(diagnostic));
+}
+
 /**
  * auth-js trusts two successful answers without looking inside. A refresh
  * without a usable session signs the owner out, or replaces a good cookie: it
@@ -82,19 +136,30 @@ function unusable(what: string): Response {
  */
 export async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init);
-  if (!response.ok) return response;
-  const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input);
+  const url = parseUrl(input);
+  if (!response.ok) {
+    if (url && isAuthPath(url.pathname) && !isJsonContentType(response.headers.get("content-type"))) {
+      logAuthDiagnostic("non_json_error", url.pathname, response);
+    }
+    return response;
+  }
+  if (!url) return response;
+  const { pathname, searchParams } = url;
   const body = (): Promise<unknown> =>
     response
       .clone()
       .json()
       .catch(() => null);
   if (pathname.endsWith("/auth/v1/token") && searchParams.get("grant_type") === "refresh_token") {
-    return hasSession(await body()) ? response : unusable("refresh");
+    if (hasSession(await body())) return response;
+    logAuthDiagnostic("unusable_refresh", pathname, response);
+    return unusable("refresh");
   }
   if (pathname.endsWith("/auth/v1/.well-known/jwks.json")) {
     const keys = await usableKeys(await body());
-    return keys ? Response.json({ keys }) : unusable("signing-key");
+    if (keys) return Response.json({ keys });
+    logAuthDiagnostic("unusable_jwks", pathname, response);
+    return unusable("signing-key");
   }
   return response;
 }

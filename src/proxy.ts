@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildContentSecurityPolicy, createNonce } from "@/lib/csp";
+import { shouldSkipSessionRefresh } from "@/lib/proxy-paths";
 import { updateSession } from "@/lib/supabase/proxy";
 
 // The only source of the Content-Security-Policy header (ADR-002): vercel.json
@@ -16,12 +17,11 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("Content-Security-Policy", contentSecurityPolicy);
 
-  // The browser checks the worker's script beside a page load: only one of the
-  // two may refresh the session.
-  const response =
-    request.nextUrl.pathname === "/sw.js"
-      ? NextResponse.next({ request: { headers: requestHeaders } })
-      : await updateSession(request, requestHeaders);
+  // Static assets fetched beside a page load or without credentials skip
+  // session refresh so only the page refreshes the session (ADR-002, ADR-009).
+  const response = shouldSkipSessionRefresh(request.nextUrl.pathname)
+    ? NextResponse.next({ request: { headers: requestHeaders } })
+    : await updateSession(request, requestHeaders);
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
   // Personal data must never be cached by browsers or intermediaries (ADR-003).
   response.headers.set("Cache-Control", "private, no-store");

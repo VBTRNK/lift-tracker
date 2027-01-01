@@ -29,7 +29,9 @@ Date: 2026-12-18
 
 Date: 2026-12-18 (scaffold); function region pinned 2026-12-20 (#30); the
 offline copy and its worker added 2026-12-23 (#38); the notification during a
-workout, and with it a new rollback, 2026-12-29 (#31)
+workout, and with it a new rollback, 2026-12-29 (#31); static manifest,
+favicon and icon paths added to the proxy's session-refresh skip 2027-01-01
+(#103)
 
 - Stack: Next.js 16.5 (App Router), React 19.3, TypeScript strict, Tailwind
   CSS 4, ESLint (`eslint-config-next`), Node 24, set up as in
@@ -64,8 +66,11 @@ workout, and with it a new rollback, 2026-12-29 (#31)
   failure or 5 seconds without headers a redirect to `/offline#<path>`), and
   the notification below. It puts nothing in a cache. A stream that has started
   is never cut off, and without a complete copy there is no limit. The proxy
-  leaves the session alone on `/sw.js`, which the browser checks beside a
-  page load.
+  leaves the session alone on `/sw.js`, `/manifest.webmanifest`,
+  `/favicon.ico` and `/icons/*` (checked beside a page load or without
+  credentials, #103), while keeping `config.matcher` unchanged so every
+  response—404s included—still gets the CSP and `Cache-Control: private,
+  no-store`.
 - The policy is unchanged. The cached page keeps the header it came with, so
   its nonce repeats across offline loads: acceptable for fixed, anonymous
   HTML without user input.
