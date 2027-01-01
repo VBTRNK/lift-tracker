@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { beforeEach, test } from "node:test";
 import { createDraft, presetPlan, presetTemplate, templateFromPlan } from "../../src/domain/draft.ts";
+import { withSecondsPerSet } from "../../src/domain/finish-estimate.ts";
 import { DEFAULT_ROUTINES, ROUTINES, type Routine } from "../../src/domain/routines.ts";
 import { dropUnstoredDraft, subscribeUnstoredDraft, writeDraft } from "../../src/lib/draft-storage.ts";
 import {
@@ -87,6 +88,41 @@ test("a snapshot reads back whole, and a start from it equals the live one", () 
     presetTemplate(ROUTINES.A, history).exercises.map((entry) => entry.sets.map((set) => set.weight)),
   );
   assert.deepEqual(read!.plans.A, JSON.parse(JSON.stringify(presetPlan(ROUTINES.A, history))));
+  assert.equal(read!.plans.A.recent?.length, 1);
+});
+
+test("a copy from before the estimated finish, or with a broken part of it, still opens (#47)", () => {
+  const good = JSON.parse(JSON.stringify(buildSnapshot(USER, nextSession(), history)));
+  for (const recent of [undefined, null, "x", [null]]) {
+    const plans = { ...good.plans, A: { ...good.plans.A, recent } };
+    const read = parseSnapshot(JSON.stringify({ ...good, plans }));
+    assert.ok(read, JSON.stringify(recent));
+    assert.equal("sec_per_set" in withSecondsPerSet(templateFromPlan(ROUTINES.A, read.plans.A)!, read.plans.A.recent), false);
+  }
+});
+
+test("a broken rest count in the copy never stops Start or changes the estimate (#47)", () => {
+  const good = JSON.parse(JSON.stringify(buildSnapshot(USER, nextSession(), history)));
+  const [row] = good.plans.A.recent;
+  /** Start without signal: the stored text, read back, then what Home does with it. */
+  const start = (recent: unknown) => {
+    const read = parseSnapshot(JSON.stringify({ ...good, plans: { ...good.plans, A: { ...good.plans.A, recent } } }));
+    assert.ok(read);
+    return createDraft(
+      withSecondsPerSet(templateFromPlan(ROUTINES.A, read.plans.A)!, read.plans.A.recent),
+      "11111111-1111-4111-8111-111111111111",
+      "2026-03-09T17:00:00.000Z",
+    );
+  };
+  const usual = start([row]);
+  assert.ok(usual.sec_per_set);
+  for (const count of [-20, { toString: null }, {}, "1", 0.5, null]) {
+    const bad = { ...row, rests: { ...row.rests, incline_db_press: count } };
+    const alone = start([bad]);
+    assert.equal("sec_per_set" in alone, false, JSON.stringify(count));
+    assert.deepEqual(alone.exercises, usual.exercises);
+    assert.equal(start([bad, row]).sec_per_set, usual.sec_per_set, JSON.stringify(count));
+  }
 });
 
 test("it holds no notes or workout titles", () => {

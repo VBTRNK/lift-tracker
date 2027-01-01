@@ -8,8 +8,8 @@ export interface NotificationText {
   body: string;
 }
 
-/** "18:05", or "18:42:30" with seconds. */
-function clock(at: number, seconds: boolean, timeZone?: string): string {
+/** "18:05", or "18:42:30" with seconds, in the phone's own time zone. */
+export function clock(at: number, seconds: boolean, timeZone?: string): string {
   return new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
