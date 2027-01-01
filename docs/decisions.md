@@ -925,7 +925,9 @@ Applies ADR-007 and ADR-008.
   announcer sets its one inline style through the CSSOM, which
   `style-src` doesn't govern; no CSP violation is reported.
 - The manifest is `src/app/manifest.ts`; `scripts/generate-icons.mjs`
-  draws the icons, white on black, inside the maskable safe zone.
+  draws the icons, a loaded bar in dark mode's colours whose plates are sets
+  (done, now, still to do), inside the maskable safe zone. A changed drawing
+  gets a new file name, because Chrome can miss a change under the same one.
 
 ## ADR-014 — Presets, variant choices and custom workouts
 
