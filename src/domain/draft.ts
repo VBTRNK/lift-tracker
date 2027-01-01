@@ -6,6 +6,7 @@
 
 import { loadKey, parseCount, parseDecimal } from "./decimal.ts";
 import { catalogueDefinition, unitLabelFor, type ExerciseDefinition } from "./exercises.ts";
+import { isSecondsPerSet, recentWorkouts, type RecentWorkout } from "./finish-estimate.ts";
 import { formatDecimal, formatLoad } from "./format.ts";
 import { compareByStart } from "./history.ts";
 import { previousFor, type PreviousPerformance } from "./previous.ts";
@@ -134,6 +135,11 @@ export type LocalDraft = WorkoutOrigin & {
    * (R2-N5).
    */
   template_revision?: number;
+  /**
+   * What one set takes without its rest, from the routine's latest workouts at
+   * Start (#47). Absent when they can't tell. Dropped silently if malformed.
+   */
+  sec_per_set?: number;
   /** Last removal Undo can restore (single durable slot, ADR-013). */
   undo: Removal | null;
   /** The last Replace, while Undo can take it back; never beside `undo` (#45, ADR-013). */
@@ -323,6 +329,8 @@ export interface PresetPlan {
   /** Each variant's last performance of any source; empty without prefill. */
   previous: Record<string, PreviousPerformance | null>;
   choices: SlotChoice[];
+  /** The routine's latest workouts, for the estimated finish (#47); absent in older copies on the phone. */
+  recent?: RecentWorkout[];
 }
 
 /**
@@ -373,7 +381,7 @@ export function presetPlan(routine: Routine, history: readonly HomeWorkoutSummar
         ]
       : [],
   );
-  return { routine_key: routine.key, prefill, previous, choices };
+  return { routine_key: routine.key, prefill, previous, choices, recent: recentWorkouts(history, routine.key) };
 }
 
 /** The variant each slot starts with: the owner's pick, else the remembered one, else the first. */
@@ -1760,5 +1768,6 @@ export function parseStoredDraft(text: string): LocalDraft | null {
   } else {
     delete draft.template_revision;
   }
+  if (value.source !== "preset" || !isSecondsPerSet(value.sec_per_set)) delete draft.sec_per_set;
   return isUsableReplacement(value.replaced, draft) ? draft : withoutReplaced(draft);
 }

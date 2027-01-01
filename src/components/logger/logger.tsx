@@ -44,6 +44,7 @@ import {
   type LocalExercise,
   type LocalSet,
 } from "@/domain/draft";
+import { estimatedFinish } from "@/domain/finish-estimate";
 import { formatElapsed } from "@/domain/format";
 import { progressionCue } from "@/domain/progression";
 import {
@@ -63,6 +64,7 @@ import {
 } from "@/domain/hold-timer";
 import type { ExerciseSummaries } from "@/domain/summaries";
 import type { Workout } from "@/domain/types";
+import { clock } from "@/domain/workout-notification";
 import { editDraft, HANDOVER_PATIENCE_MS, whenNobodyEdits } from "@/lib/draft-editor";
 import {
   clearDraft,
@@ -569,6 +571,7 @@ function Session({
   }, [holdTicking]);
 
   const elapsedText = formatElapsed(workoutElapsed(draft, now));
+  const finishAt = locked ? null : estimatedFinish(draft, now);
   const rows = useMemo(() => rowComparisons(draft, summaries), [draft, summaries]);
   const summary = summarizeDraft(draft);
 
@@ -732,10 +735,15 @@ function Session({
       onLeave={leave}
       offline={{ to: "/", className: "order-last col-span-full" }}
       elapsed={
-        <p>
-          <span className="sr-only">Elapsed </span>
-          {elapsedText}
-        </p>
+        <>
+          <p>
+            <span className="sr-only">Elapsed </span>
+            {elapsedText}
+          </p>
+          {finishAt === null ? null : (
+            <p className="text-small font-semibold whitespace-nowrap">Finish ~{clock(finishAt, false)}</p>
+          )}
+        </>
       }
       status={
         stopped ? null : (

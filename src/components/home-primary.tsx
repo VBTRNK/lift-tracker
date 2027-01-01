@@ -17,6 +17,7 @@ import {
   type PresetPlan,
 } from "@/domain/draft";
 import { exerciseIcon } from "@/domain/exercise-icons";
+import { withSecondsPerSet } from "@/domain/finish-estimate";
 import { formatDay, formatDayIn, formatTarget, formatTime } from "@/domain/format";
 import {
   homeRail,
@@ -253,7 +254,8 @@ function Primary({
   function start(template: DraftTemplate) {
     if (starting || session.ended()) return;
     const withRests = applyRestDefaults(template, readRestDefaults(userId));
-    const draft = createDraft(withRests, crypto.randomUUID(), new Date().toISOString());
+    const recent = plans[withRests.routine_key ?? ""]?.recent;
+    const draft = createDraft(withSecondsPerSet(withRests, recent), crypto.randomUUID(), new Date().toISOString());
     // Never over a draft that exists, such as one another tab just started.
     // A refused write keeps the draft in memory, and this page offers Retry.
     const result = writeDraft(userId, draft, null);

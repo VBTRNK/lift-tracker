@@ -36,7 +36,7 @@ export function WorkoutFrame({
             Home
           </NavLink>
           <h1 className="min-w-0 text-center text-heading font-bold wrap-anywhere">{title}</h1>
-          <div className="justify-self-end text-heading font-bold tabular-nums">{elapsed}</div>
+          <div className="justify-self-end text-right text-heading font-bold tabular-nums">{elapsed}</div>
           {status}
         </div>
       </header>

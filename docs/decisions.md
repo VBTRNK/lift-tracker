@@ -145,7 +145,8 @@ favicon and icon paths added to the proxy's session-refresh skip 2027-01-01
 
 Date: 2026-12-18 (scaffold; owner's Decision 1: A); the copy on the phone
 added 2026-12-23 (#38); export added 2026-12-25 (#37); routine templates
-added 2026-12-25 (#33); the notification added 2026-12-29 (#31)
+added 2026-12-25 (#33); the notification added 2026-12-29 (#31); recent
+workout lengths added 2027-01-01 (#47)
 
 - App data is private to its owner: every table in `lift_tracker` has a user
   column tied to `auth.uid()`, and RLS lets only that user select, insert,
@@ -159,10 +160,11 @@ added 2026-12-25 (#33); the notification added 2026-12-29 (#31)
   signal (`lift-tracker:offline:v1:<session id>`,
   `src/lib/offline-snapshot.ts`). It holds the user id, the session id and
   what Home and the logger show (stored routine titles and templates, past
-  sets, records, exercise names), and no notes, finished workout titles or
-  weigh-ins. Only a verified render of `/` writes it (skipping when routine
-  reads fail or any stored routine is unreadable), and the end of its session
-  removes it (ADR-009). It is not encrypted: the phone's own lock protects
+  sets, records, exercise names, and of each routine's latest workouts how
+  long they took, their number of sets and their rests per exercise), and no
+  notes, finished workout titles or weigh-ins. Only a verified render of `/`
+  writes it (skipping when routine reads fail or any stored routine is
+  unreadable), and the end of its session removes it (ADR-009). It is not encrypted: the phone's own lock protects
   it, as it does the draft.
 - The notification during a workout (#31) hands Android the workout's title,
   its start time or the end of the rest, and out of sight the user and session
@@ -621,7 +623,8 @@ move and Replace added 2026-12-23 (#35, #45); hold timer added 2026-12-24
 without signal 2026-12-27 (#85); the bar's rest changes no longer remembered
 (#90, reverses #76), a question before removing an exercise (#92), number
 fields that select on entry (#93) and holds that wait for a tap (#91)
-2026-12-28; the notification 2026-12-29 (#31).
+2026-12-28; the notification 2026-12-29 (#31); the estimated finish
+2027-01-01 (#47).
 Applies ADR-007 and ADR-008.
 
 - Home resumes this device's draft first and never replaces it silently;
@@ -881,6 +884,22 @@ Applies ADR-007 and ADR-008.
   and hides as soon as the card is complete, collapsed (`#28`), or working
   set 1's valid load already exceeds `previous`'s load (or valid hold duration
   already exceeds `previous`'s minimum hold).
+- The header estimates the finish (#47, `src/domain/finish-estimate.ts`): now,
+  the open sets at the routine's usual seconds per set, the rests still to
+  start, and what is left of the running one. The goal is 5 to 10 minutes off
+  at most, not a promise.
+  - Seconds per set is the median of (duration − planned rests) / sets over
+    the routine's latest five workouts. Those don't keep their rests, so the
+    new workout's stand in (the phone's own included; 90 s for an exercise it
+    doesn't have). It is worked out at Start and kept in the draft
+    (`sec_per_set`): done again after a changed rest, it would cancel that out.
+  - Optional sets count until deleted. A checked set has a rest only once it
+    is valid, as above.
+  - Without a usable workout (imports belong to no routine), with no set open
+    or while the logger is locked, nothing shows. Both stored parts are
+    optional, without a version bump. Start skips a past workout in the plans'
+    `recent` that is broken in any part; the offline copy itself still opens.
+    Reading the draft drops a broken `sec_per_set` and keeps the rest.
 - A silent notification shows the workout under way (#31,
   `src/domain/workout-notification.ts`; how it is kept right is in ADR-002).
   Its title is the workout's, its text `Started 18:05`, `Rest until 18:42:30`
